@@ -36,7 +36,7 @@ export function V20Dashboard(props: { children: React.ReactNode }) {
       {/* 右上角属地闭环 chip：圆角胶囊、浅绿底、fixed top */}
       <div
         style={{
-          position: "fixed", top: 14, right: 24, zIndex: 100,
+          position: "fixed", top: 64, right: 24, zIndex: 100,
           display: "inline-flex", alignItems: "center", gap: 6,
           padding: "6px 14px", borderRadius: 999,
           background: "rgba(53,185,133,0.14)",
@@ -478,7 +478,7 @@ export function V20Stats(props: { children: React.ReactNode }) {
       {/* 注入 V2.0 口径角标层 —— 叠加在 V1.3 图表之上，不干扰原有交互 */}
       <div
         style={{
-          position: "fixed", top: 14, right: 24, zIndex: 99,
+          position: "fixed", top: 64, right: 24, zIndex: 99,
           display: "flex", flexDirection: "column", gap: 8,
           pointerEvents: "none", // 不拦截 V1.3 内部交互
         }}
@@ -555,9 +555,6 @@ export function V20Workbench(props: { children: React.ReactNode }) {
           style={{ width: 280, height: 34 }}
         />
         <Btn v="primary" onClick={onQuery}>查询</Btn>
-        <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>
-          本地聊天记录键：{WB_CHAT_KEY}
-        </span>
       </div>
 
       {/* 主体区 */}

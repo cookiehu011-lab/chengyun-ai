@@ -42,19 +42,82 @@ export function slaStatus(t: TenantState, c: CaseRec): { label: string; warn: bo
   return { label: `剩余 ${fmtDur(ms)}`, warn, over }
 }
 
-/** 案件主处理人显示串 */
+/** 案件主处理人显示串（按当前环节的等待方显示，避免办理人错位） */
 export function handlerLabel(t: TenantState, c: CaseRec): string {
-  if (c.subStage === "DISPOSE_WAIT_CLAIM") return "待岗位认领"
-  if (c.handlerId) {
-    const n = t.accounts.find(a => a.id === c.handlerId)?.name ?? ""
-    return `${n} 处置中`
+  if (c.subStage === "ACCEPT_POOL") return "待受理岗领取"
+  if (c.subStage === "ACCEPT_HANDLING") {
+    const n = c.acceptorId ? t.accounts.find(a => a.id === c.acceptorId)?.name ?? "" : ""
+    return n ? `${n} 受理中` : "受理办理中"
   }
-  if (c.acceptorId) {
-    const n = t.accounts.find(a => a.id === c.acceptorId)?.name ?? ""
-    return `${n} 受理中`
+  if (c.subStage === "ACCEPT_DUTY_REVIEW") return "值班长复核"
+  if (c.subStage === "ACCEPT_VOID_REVIEW") return "待审核人审批"
+  if (c.subStage === "DISPOSE_WAIT_CLAIM") {
+    const p = c.postId ? t.posts.find(x => x.id === c.postId)?.name ?? "" : ""
+    return p ? `${p}·待认领` : "待岗位认领"
   }
-  if (c.subStage === "ACCEPT_POOL") return "待领取"
-  return SUBSTAGE_LABEL[c.subStage]
+  if (c.subStage === "DISPOSE_DOING") {
+    const n = c.handlerId ? t.accounts.find(a => a.id === c.handlerId)?.name ?? "" : ""
+    return n ? `${n} 处置中` : "现场处置中"
+  }
+  if (c.subStage === "VERIFY_UNIT_SELF") return "待单位自核"
+  if (c.subStage === "VERIFY_WAIT_APPLY_CLOSE") return "待申请结案"
+  if (c.subStage === "VERIFY_DISTRICT_CLOSE") {
+    const n = c.verifyReviewerId ? t.accounts.find(a => a.id === c.verifyReviewerId)?.name ?? "" : ""
+    return n ? `${n} 核查中` : "待核查员领取"
+  }
+  if (c.subStage === "VERIFY_WAIT_SUPPLEMENT") return "待责任单位补齐"
+  if (c.subStage === "VERIFY_FIELD_CHECK") {
+    const n = c.fieldTask?.assignedToId ? t.accounts.find(a => a.id === c.fieldTask!.assignedToId)?.name ?? "" : ""
+    return n ? `${n} 外场核查` : "外场待回传"
+  }
+  if (c.subStage === "VERIFY_VOID_REVIEW") return "待审核人审批"
+  if (c.subStage === "VERIFY_LOCAL_LOOP") return "待负责人核查"
+  return "—"
+}
+
+/** 列表「当前情况」列：柔和中文状态短词（清零英文枚举码） */
+export function situationText(c: CaseRec): { text: string; type: "normal" | "info" | "warning" | "readonly" } {
+  switch (c.subStage) {
+    case "ACCEPT_POOL": return { text: "待立案受理", type: "info" }
+    case "ACCEPT_HANDLING": return { text: "受理办理中", type: "normal" }
+    case "ACCEPT_DUTY_REVIEW": return { text: "待值班长复核", type: "warning" }
+    case "ACCEPT_VOID_REVIEW": return { text: "待审作废申请", type: "warning" }
+    case "DISPOSE_WAIT_CLAIM": return { text: "待岗位认领", type: "info" }
+    case "DISPOSE_DOING": return { text: "现场处置中", type: "normal" }
+    case "VERIFY_UNIT_SELF": return { text: "待单位自核", type: "normal" }
+    case "VERIFY_WAIT_APPLY_CLOSE": return { text: "待申请结案", type: "normal" }
+    case "VERIFY_DISTRICT_CLOSE": return { text: "待结案审核", type: "info" }
+    case "VERIFY_WAIT_SUPPLEMENT": return { text: "待补齐材料", type: "warning" }
+    case "VERIFY_FIELD_CHECK": return { text: "待外场核查回传", type: "normal" }
+    case "VERIFY_VOID_REVIEW": return { text: "待审作废申请", type: "warning" }
+    case "VERIFY_LOCAL_LOOP": return { text: "待闭环确认", type: "normal" }
+  }
+  if (c.subStage === "ENDED_ARCHIVE") {
+    const map: Record<string, { text: string; type: "readonly" }> = {
+      结案: { text: "已结案", type: "readonly" },
+      作废: { text: "已作废", type: "readonly" },
+      无效: { text: "已判无效", type: "readonly" },
+      "专项无问题": { text: "专项·无问题", type: "readonly" },
+    }
+    return map[c.result] ?? { text: "已归档", type: "readonly" }
+  }
+  return { text: SUBSTAGE_LABEL[c.subStage] ?? "—", type: "normal" }
+}
+
+/** 五页签列表映射：待作废审核从待受理/待核查中拆回独立页签 */
+export function listTabOf(c: CaseRec): "accept" | "dispose" | "verify" | "voidreview" {
+  if (c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") return "voidreview"
+  if (c.subStage.startsWith("ACCEPT")) return "accept"
+  if (c.subStage.startsWith("DISPOSE")) return "dispose"
+  return "verify"
+}
+
+/** 作废申请发起环节文案 */
+export function voidOriginLabel(o: CaseRec["voidOrigin"]): string {
+  if (o === "FROM_ACCEPT") return "发起于 受理立案阶段"
+  if (o === "FROM_DISPOSE") return "发起于 现场处置阶段"
+  if (o === "FROM_CLOSE_REVIEW") return "发起于 结案审核阶段"
+  return "—"
 }
 
 /** 处置轮次 / 返回次数 串 */

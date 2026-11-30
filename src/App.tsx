@@ -17001,7 +17001,7 @@ function AIWorkbench() {
               <span style={{ color: T.primary }}>{wbRulesOpen ? "▾" : "▸"}</span>
               本页规则
               <span style={{ fontSize: 10, color: T.textMuted, fontWeight: 400 }}>
-                只查询与成稿，不办理 · 数字均为示例（点开看本期要有 / 不要做）
+                只查询与成稿，不办理 · 数字均为示例
               </span>
             </button>
             {wbRulesOpen && (
@@ -18660,8 +18660,8 @@ function TopNav({
         WebkitBackdropFilter: "blur(20px)",
         borderBottom: `1px solid var(--topbar-border)`,
         boxShadow: "var(--topbar-shadow)",
-        paddingLeft: 22,
-        paddingRight: 22,
+        paddingLeft: 16,
+        paddingRight: 16,
         gap: 0,
         zIndex: 10,
       }}
@@ -18672,7 +18672,7 @@ function TopNav({
           display: "flex",
           alignItems: "center",
           gap: 12,
-          marginRight: 36,
+          marginRight: 20,
           flexShrink: 0,
         }}
       >
@@ -18723,13 +18723,13 @@ function TopNav({
           width: 1,
           height: 24,
           backgroundColor: T.border,
-          marginRight: 24,
+          marginRight: 16,
           flexShrink: 0,
         }}
       />
 
       {/* Nav items */}
-      <nav style={{ display: "flex", alignItems: "center", gap: 3, flex: 1 }}>
+      <nav style={{ display: "flex", alignItems: "center", gap: 2, flex: 1, minWidth: 0 }}>
         {navList.map((item) => {
           const isActive = activeModule === item.id
           return (
@@ -18740,7 +18740,7 @@ function TopNav({
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                padding: "7px 14px",
+                padding: "7px 10px",
                 borderRadius: 9,
                 border: "none",
                 cursor: "pointer",
@@ -18783,7 +18783,7 @@ function TopNav({
           )
         })}
       {/* V2.0 三大控制器（顶栏右侧） */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
         {/* 控制器1：多租户 + 账号切换器 */}
         <select
           value={currentTenantId}
@@ -18791,7 +18791,8 @@ function TopNav({
           style={{
             height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
             background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
-            outline: "none",
+            outline: "none", maxWidth: 120, minWidth: 0,
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
           }}
           title="切换租户"
         >
@@ -18803,7 +18804,8 @@ function TopNav({
           style={{
             height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
             background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
-            outline: "none", minWidth: 140,
+            outline: "none", maxWidth: 120, minWidth: 0,
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
           }}
           title="切换账号"
         >
@@ -18817,15 +18819,15 @@ function TopNav({
           onClick={onToggleApp}
           title="右侧分屏展示治理 App 仿真器"
           style={{
-            display: "flex", alignItems: "center", gap: 6,
-            padding: "4px 10px", borderRadius: 16,
+            display: "flex", alignItems: "center", gap: 4,
+            padding: "4px 8px", borderRadius: 16,
             border: `1px solid ${appOpen ? T.primary : T.border}`,
             background: appOpen ? `${T.primary}18` : "var(--chip-bg)",
             color: appOpen ? T.primary : T.textSub, fontSize: 11, fontWeight: 600,
             cursor: "pointer", whiteSpace: "nowrap",
           }}
         >
-          📱 治理 App
+          治理App
           <span style={{
             fontSize: 10, fontWeight: 700,
             color: appOpen ? "#FFFFFF" : T.text,
@@ -18853,7 +18855,7 @@ function TopNav({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 14,
+          gap: 10,
           flexShrink: 0,
         }}
       >
@@ -18862,7 +18864,7 @@ function TopNav({
             display: "flex",
             alignItems: "center",
             gap: 6,
-            padding: "5px 12px",
+            padding: "5px 10px",
             borderRadius: 16,
             border: `1px solid rgba(53,185,133,0.25)`,
             backgroundColor: "rgba(53,185,133,0.08)",
@@ -18921,7 +18923,7 @@ function TopNav({
                   display: "flex",
                   alignItems: "center",
                   gap: 4,
-                  padding: "4px 10px",
+                  padding: "4px 8px",
                   borderRadius: 12,
                   border: "none",
                   cursor: "pointer",
@@ -18942,7 +18944,7 @@ function TopNav({
         </div>
         {/* 原型版本标识：评审对照 V1.0（/v1/）与当前版本用 */}
         <div style={{ width: 1, height: 18, backgroundColor: T.border }} />
-        <span style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, whiteSpace: "nowrap" }}>原型版本 {APP_VERSION}</span>
+        <span style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, whiteSpace: "nowrap" }}>{APP_VERSION}</span>
       </div>
     </header>
   )
