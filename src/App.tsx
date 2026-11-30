@@ -6,6 +6,11 @@ import EventCarousel from "./components/EventCarousel?v=cr51"
 import AIStatisticsV2 from "./modules/AIStatisticsV2"
 import GovernanceConfigNative from "./modules/gc/GovernanceConfigNative"
 import { GcProvider, useGc } from "./modules/gc/store"
+import { V20Provider, useV20, agentPool } from "./v20/store"
+import V20GovernanceApp from "./v20/mobile/GovernanceAppSimulator"
+import V20Config from "./v20/config"
+import V20Realtime from "./v20/realtime"
+import { V20Dashboard, V20Archive, V20Stats, V20Workbench } from "./v20/modules4"
 import { IdentityPicker } from "./modules/gc/IdentityPicker"
 import { loadIdentity, resolveIdentity, saveIdentity, type IdentityState } from "./modules/gc/identity"
 import {
@@ -142,7 +147,7 @@ export type ModuleId =
 
 // V1.3：AI 统计直接进入四类收敛版，不再保留七类切换与 ?v=2 入口。
 // 原型版本标识：随评审版本更新，展示在顶栏右侧（见 TopNav）
-const APP_VERSION = "V1.3"
+const APP_VERSION = "V2.0（原型）"
 
 function Card({
   children,
@@ -18611,8 +18616,18 @@ function TopNav({
   onModuleChange,
   skin,
   onSkinChange,
+  // V2.0 三大控制器
+  tenants,
+  currentTenantId,
+  webAccountId,
+  appOpen,
+  appMineCount,
+  onSwitchTenant,
+  onSwitchWeb,
+  onToggleApp,
+  onResetAll,
+  // V1.3 兼容参数（保留，后续清理）
   navList,
-  onOpenMenuManager,
   identity,
   onIdentityChange,
 }: {
@@ -18620,10 +18635,18 @@ function TopNav({
   onModuleChange: (id: ModuleId) => void
   skin: "light" | "tech"
   onSkinChange: (s: "light" | "tech") => void
-  navList: MenuAdminItem[]
-  onOpenMenuManager: () => void
-  identity: IdentityState
-  onIdentityChange: (next: IdentityState) => void
+  tenants: { id: string; name: string; accounts: { id: string; name: string }[] }[]
+  currentTenantId: string
+  webAccountId: string
+  appOpen: boolean
+  appMineCount: number
+  onSwitchTenant: (id: string) => void
+  onSwitchWeb: (id: string) => void
+  onToggleApp: () => void
+  onResetAll: () => void
+  navList?: MenuAdminItem[]
+  identity?: IdentityState
+  onIdentityChange?: (next: IdentityState) => void
 }) {
   return (
     <header
@@ -18759,49 +18782,70 @@ function TopNav({
             </button>
           )
         })}
-        {/* 菜单管理入口：新建 / 编辑 / 删除顶部功能栏菜单 */}
-        <button
-          onClick={onOpenMenuManager}
-          title="菜单管理：新建 / 编辑 / 删除导航菜单"
+      {/* V2.0 三大控制器（顶栏右侧） */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        {/* 控制器1：多租户 + 账号切换器 */}
+        <select
+          value={currentTenantId}
+          onChange={(e) => onSwitchTenant(e.target.value)}
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            padding: "7px 10px",
-            borderRadius: 9,
-            border: `1px dashed ${T.border}`,
-            cursor: "pointer",
-            backgroundColor: "transparent",
-            color: T.textMuted,
-            fontSize: 12,
-            fontWeight: 500,
-            whiteSpace: "nowrap",
-            marginLeft: 6,
-            transition: "all 0.2s ease",
+            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
+            outline: "none",
           }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.color = T.primary
-            e.currentTarget.style.borderColor = T.primary
+          title="切换租户"
+        >
+          {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <select
+          value={webAccountId}
+          onChange={(e) => onSwitchWeb(e.target.value)}
+          style={{
+            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
+            outline: "none", minWidth: 140,
           }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.color = T.textMuted
-            e.currentTarget.style.borderColor = T.border
+          title="切换账号"
+        >
+          {(tenants.find(x => x.id === currentTenantId)?.accounts ?? []).map((a) => (
+            <option key={a.id} value={a.id}>{a.name}</option>
+          ))}
+        </select>
+
+        {/* 控制器2：📱 治理 App 开关（胶囊高亮） */}
+        <button
+          onClick={onToggleApp}
+          title="右侧分屏展示治理 App 仿真器"
+          style={{
+            display: "flex", alignItems: "center", gap: 6,
+            padding: "4px 10px", borderRadius: 16,
+            border: `1px solid ${appOpen ? T.primary : T.border}`,
+            background: appOpen ? `${T.primary}18` : "var(--chip-bg)",
+            color: appOpen ? T.primary : T.textSub, fontSize: 11, fontWeight: 600,
+            cursor: "pointer", whiteSpace: "nowrap",
           }}
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          >
-            <path d="M4 6h16M4 12h16M4 18h10" />
-            <path d="M19 16.5v5M16.5 19h5" />
-          </svg>
-          菜单
+          📱 治理 App
+          <span style={{
+            fontSize: 10, fontWeight: 700,
+            color: appOpen ? "#FFFFFF" : T.text,
+            background: appOpen ? T.primary : T.bg,
+            border: appOpen ? "none" : `1px solid ${T.border}`,
+            borderRadius: 8, padding: "0 5px", lineHeight: "14px",
+          }}>{appMineCount}</span>
         </button>
+
+        {/* 控制器3：重置演示数据（小图标） */}
+        <button
+          onClick={() => { if (confirm("确定重置 V2.0 演示数据？")) onResetAll() }}
+          title="重置 V2.0 演示数据"
+          style={{
+            width: 28, height: 28, borderRadius: 6, border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)", color: T.textSub, cursor: "pointer",
+            fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center",
+          }}
+        >↻</button>
+      </div>
       </nav>
 
       {/* Right: status + user */}
@@ -18899,8 +18943,6 @@ function TopNav({
         {/* 原型版本标识：评审对照 V1.0（/v1/）与当前版本用 */}
         <div style={{ width: 1, height: 18, backgroundColor: T.border }} />
         <span style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, whiteSpace: "nowrap" }}>原型版本 {APP_VERSION}</span>
-        {/* 全局身份：账号 / 客户 / 角色（平台全局右上角选择器，与治理配置页共用同一份状态） */}
-        <IdentityPicker identity={identity} onChange={onIdentityChange} />
       </div>
     </header>
   )
@@ -19426,9 +19468,11 @@ function CustomModulePlaceholder({ label }: { label: string }) {
 // 客户 / SeeTime 账号 / 台账角色数据（gc 状态仅治理配置页内变更，不影响其他模块渲染）。
 export default function App() {
   return (
-    <GcProvider>
-      <AppShell />
-    </GcProvider>
+    <V20Provider>
+      <GcProvider>
+        <AppShell />
+      </GcProvider>
+    </V20Provider>
   )
 }
 
@@ -19457,7 +19501,7 @@ function AppShell() {
   // 皮肤状态：清爽（浅色）/ 科技（深空蓝），持久化并同步 <html data-theme>
   const [skin, setSkin] = useState<"light" | "tech">(() => {
     try {
-      const v = localStorage.getItem("app-skin-v1.3")
+      const v = localStorage.getItem("seetime_v20_skin")
       return v === "tech" ? "tech" : "light"
     } catch {
       return "light"
@@ -19467,12 +19511,22 @@ function AppShell() {
     // 用 data-skin 承载皮肤（宿主运行时会强制改写 data-theme，故与其解耦）
     document.documentElement.setAttribute("data-skin", skin)
     try {
-      localStorage.setItem("app-skin-v1.3", skin)
+      localStorage.setItem("seetime_v20_skin", skin)
     } catch {
       /* ignore */
     }
   }, [skin])
   const [presentationMode, setPresentationMode] = useState(false)
+  // V2.0 Store（V20Provider 已在外层包裹，此处读共享状态供顶栏控制器使用）
+  const v20 = useV20()
+  const topAct = v20.act
+  const topS = v20.s
+  const topTenants = Object.values(topS.tenants)
+  const topCurrentT = topS.tenants[topS.currentTenantId]
+  const topWebAccount = topCurrentT?.accounts.find(a => a.id === topS.webAccountId)
+  const topAppMineCount = topCurrentT
+    ? agentPool(topCurrentT, topS.webAccountId).claimableCount
+    : 0
   return (
     <div
       style={{
@@ -19491,8 +19545,18 @@ function AppShell() {
           activeModule={activeModule}
           skin={skin}
           onSkinChange={setSkin}
+          // V2.0 三大控制器
+          tenants={topTenants.map(t => ({ id: t.meta.id, name: t.meta.name, accounts: t.accounts.map(a => ({ id: a.id, name: a.name })) }))}
+          currentTenantId={topS.currentTenantId}
+          webAccountId={topS.webAccountId}
+          appOpen={topS.appOpen}
+          appMineCount={topAppMineCount}
+          onSwitchTenant={(id) => topAct.switchTenant(id)}
+          onSwitchWeb={(id) => topAct.switchWeb(id)}
+          onToggleApp={() => topAct.toggleApp(!topS.appOpen)}
+          onResetAll={() => topAct.resetAll()}
+          // V1.3 兼容（可选，保留签名不崩）
           navList={navConfig}
-          onOpenMenuManager={() => setMenuMgrOpen(true)}
           identity={identity}
           onIdentityChange={setIdentity}
           onModuleChange={(id) => {
@@ -19506,31 +19570,59 @@ function AppShell() {
           flex: 1,
           overflow: "hidden",
           display: "flex",
-          flexDirection: "column",
+          flexDirection: "row",
+          minWidth: 0,
         }}
       >
-        {activeModule === "dashboard" && (
-          <GovernanceDashboard
-            presentationMode={presentationMode}
-            setPresentationMode={setPresentationMode}
-          />
+        {/* 左侧主内容：flex:1 min-width:0 确保 1440×900 展开 App 时不横向溢出 */}
+        <div
+          style={{
+            flex: 1, minWidth: 0, overflow: "hidden",
+            display: "flex", flexDirection: "column",
+          }}
+        >
+          {activeModule === "dashboard" && (
+            <V20Dashboard children={
+              <GovernanceDashboard
+                presentationMode={presentationMode}
+                setPresentationMode={setPresentationMode}
+              />
+            } />
+          )}
+          {activeModule === "realtime" && <V20Realtime />}
+          {activeModule === "archive" && <V20Archive />}
+          {activeModule === "statistics" && (
+            <V20Stats children={<AIStatisticsV2 skin={skin} />} />
+          )}
+          {activeModule === "workbench" && (
+            <V20Workbench children={<AIWorkbench />} />
+          )}
+          {activeModule === "config" && <V20Config />}
+          {/* 自定义菜单（菜单管理创建）：渲染占位页 */}
+          {(() => {
+            const custom = navConfig.find(
+              (n) => n.id === activeModule && !BUILTIN_MODULE_IDS.includes(n.id),
+            )
+            return custom ? <CustomModulePlaceholder label={custom.label} /> : null
+          })()}
+        </div>
+
+        {/* 右侧分屏：📱 治理 App 仿真器（390×844，Web↔App 双端联动） */}
+        {topS.appOpen && (
+          <aside
+            style={{
+              width: 390, flexShrink: 0,
+              display: "flex", flexDirection: "column",
+              alignItems: "center", justifyContent: "flex-start",
+              padding: "16px 12px", gap: 10,
+              borderLeft: `1px solid ${T.border}`,
+              background: "var(--panel-bg)",
+              overflow: "auto",
+            }}
+          >
+            <V20GovernanceApp />
+          </aside>
         )}
-        {activeModule === "realtime" && <RealtimeGovernance identity={identity} />}
-        {activeModule === "archive" && <EventArchive />}
-        {activeModule === "statistics" && (
-          <AIStatisticsV2 skin={skin} />
-        )}
-        {activeModule === "workbench" && <AIWorkbench />}
-        {activeModule === "config" && (
-          <GovernanceConfigNative identity={identity} onIdentityChange={setIdentity} />
-        )}
-        {/* 自定义菜单（菜单管理创建）：渲染占位页 */}
-        {(() => {
-          const custom = navConfig.find(
-            (n) => n.id === activeModule && !BUILTIN_MODULE_IDS.includes(n.id),
-          )
-          return custom ? <CustomModulePlaceholder label={custom.label} /> : null
-        })()}
       </main>
       {menuMgrOpen && (
         <MenuManagerModal

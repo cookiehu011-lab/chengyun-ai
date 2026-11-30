@@ -1,5 +1,71 @@
 # CHANGELOG
 
+## V2.0（2026-11-30）
+
+> 源码分支 `release/v2.0`（自 `release/v1.3` 拉出），只部署到 `https://cookiehu011-lab.github.io/chengyun-ai/v2.0/`；绝对不覆盖根路径 `/`、`/v1.1/`、`/v1.2/`、`/v1.3/`；gh-pages 发布时仅替换 `v2.0/` 子目录。
+
+### 构建与隔离
+- Vite `base=/chengyun-ai/v2.0/`；`FIGMA_PUBLIC_URL=/chengyun-ai/v2.0`；所有静态资源（地图 worker、事件样图 `event-images/*.png`）统一走 `assetUrl()`，严禁硬编码根路径。
+- localStorage 键前缀统一 `seetime_v20_`：`seetime_v20_store_rev1`（Store 持久化）、`seetime_v20_skin`（皮肤）、`seetime_v20_stats_ask_ai`（AI 统计问 AI）、`seetime_v20_wb_chats`（工作台对话）；不读写 V1.3 及更早版本的键。
+- 模块化代码：V2.0 增量全部放在 `src/v20/`，严禁堆进 19k 行的 `src/App.tsx`。
+
+### 基础层（src/v20/）
+- `types.ts`：三层解耦配置模型 + 14+1 项原子动作编码（ActionCode `accept:*` ~ `verify:*`）+ MainStatus 四态 + SubStage 十二子阶段 + SLA 分段账本 TenantState 结构 + 三租户模板 TenantTemplate（city/scenic/light）。
+- `seed.ts`：东城城指（全循环 9 账号 + 规则 rl-1~7 + 预置案件 DC-2026-8001~8009）、九华山景区（片区小循环 3 账号 + 案件 1001~1003）、江宁政数局（轻量直派 4 角色，无值班长复核/无自核/无小循环 + 案件 3001/3002）、SeeTime 超管租户（单组织/单角色/单账号 + customers 列表 + 三行业模板）。
+- `store.tsx`：`V20Provider` + `useV20()` + `V20Ctx{s,t,me?,appMe?,myRole?,appRole?,act}`，15 项原子动作 + 回退落点真值表 + `tenantHasAction`/`tenantHasSelfCheck`/`can`/`agentPool`/`resultStats`/`slaFor`/`effectiveMs` 等纯函数。
+- `matching.ts`：规则演算 `matchDispatchRule(t, source, type, spatialUnit)` 支持命中具体/规则重复转人工/未命中默认大循环三态。
+- `ui.tsx`：Btn/Tag/Card/SectionTitle/Modal/Drawer/Field/Select/Table/Td/ImgThumb/PageHead 等基础组件，皮肤复用现有 CSS 变量。
+
+### 顶栏三大控制器 & App 壳层
+- 顶栏徽标 `原型版本 V2.0`；移除顶栏菜单弹窗入口与 SaaS/私有化切换器；移除 IdentityPicker（超管开户在治理配置 V20Config 内）。
+- 控制器 1：多租户 select（东城/九华山/江宁/SeeTime 超管）+ 二级账号 select 实时按角色原子动作刷新页面。
+- 控制器 2：`📱 治理 App` 胶囊按钮 + 当前 App 登录人待办角标，点击展开右侧 390×844 仿真器。
+- 控制器 3：保留清爽/科技皮肤切换 + 新增 `↻` 重置 V2.0 演示数据按钮。
+- App 壳层 `main` 改为 flex row：左侧主内容 `flex:1 min-width:0` + 右侧 `flexShrink:0 width:390` 条件渲染仿真器；适配 1440×900 & 1920×1080，无横向溢出。
+
+### 模块 1 治理配置（src/v20/config/index.tsx，默认导出 V20Config）
+- 左侧 4 一级菜单：组织机构 / 派发规则 / 办理时限 / 事件标准（彻底移除旧版"治理基础/流程运行/空间与责任关系/变更记录/评价标准"）。
+- 组织机构二级 Tab：组织（左树递归连线 + 详情 + 新增下级 + 删除禁用判定：根/有子节点/岗位引用/账号引用任一禁删）、岗位（6 列表格 + Drawer 多行 EventRef 解析）、角色（6 项功能菜单勾选 + 15 项原子动作 4 组复选框，勾选 10 外场核查回传时置灰 11/12/13）、账号（11 位手机号唯一校验 + 组织变更过滤岗位 + 红框）。
+- 派发规则二级 Tab：规则（来源×事件类型×空间×路径×去向；相同条件红底高亮重复 + Drawer 保存前二次校验）、去向（3 下拉实时演算 + 配置完整性体检 Drawer）。
+- 办理时限二级 Tab：时限（多事件小类多选 + 处置/核查至少一项校验）、领取（固定两行 accept/check 上限数字）。
+- 事件标准单表格：分类/大类/小类/立案标准/办理材料/状态（规则/SLA 引用时禁删，停用行匹配中自动忽略）。
+- 超管特判：`s.currentTenantId==='seetime'` → 客户列表 + 新建 Modal（城市治理标准版/智慧景区标准版/轻量个人直派版）→ `act.createCustomer(name, template)` → `act.switchTenant(newId)` 切入。
+
+### 模块 2 AI 实时治理（src/v20/realtime/V20Realtime.tsx，默认导出）
+- 顶部 Agent 处理池：存续合计 KPI + 5 张分组卡片（等待受理/等待单位处置/等待核查/等待外场核查/等待作废审核），每张卡片超时红标 ≤ 总数；全局编号/类型/来源搜索；点击跳转对应 Tab。
+- 四个工作页签按 `myRole.liveTabs` 动态过滤：
+  1. **全量识别**：线索列表逐行展示 AI 提示 + 规则演算结果条；判有效读 matchDispatchRule → 小循环直派②/大循环进①；判无效原因必填 → 档案·无效。
+  2. **待受理**：批次领取（上限 `t.claims.accept.count`，busy 禁领）；右上角 `+中心登记/模拟接入`（6 来源单选 → registerCase）；列表 + 详情 Modal（dispatch 内嵌规则演算 + 组织下拉；cancelClaim/invalid/specialNoIssue(仅专项)/acceptVoidApply/转值班长审核(`tenantHasAction('accept:review')`江宁自动隐藏)/acceptUpdate）；多源同案比对 → mergeCase 合案只计 1 件。
+  3. **待处置**：责任单位/命中岗位/认领状态/处置轮次/计时/SLA；Web 端不放 submitDispose（在 App）；returnAccept(回①)/disposeVoidApply(can 守卫)/escalate(小循环+can)。
+  4. **待核查**：6 核查子阶段 + 外场 + 作废审核 + 小循环分组；批次领取 claimVerifyBatch；详情 Modal 按 subStage + can() 精准渲染 selfCheckPass/Fail(清认领人→②重领) → applyClose(can verify:apply_close 无权限账号提示) → closeApprove(结案)/closeRework(退回重办→②)/closeSupplement(缺材料→④)/closeVoidApply(申请作废→⑤，核查段 pausedBy="作废审核")/closeAssignField(派外场→VERIFY_FIELD_CHECK, pausedBy="外场核查") → submitSupplement(Web 端补材料) → localConfirm(属地闭环)/localFail(回①)/escalate(转大循环)。
+- **作废审核强制校验** `me.id !== c.voidApplicantId`：禁用按钮 + 提示卡；voidReject 四源分支（FROM_ACCEPT→①、FROM_DISPOSE→③恢复计时、FROM_CLOSE_REVIEW→④）委托 store.tsx 原生实现。
+- 页面纯净度：禁灰色说明条、禁"保存后立即生效/示例/演示"等文案。
+
+### 模块 3 治理 App 仿真分屏（src/v20/mobile/GovernanceAppSimulator.tsx，默认导出 V20GovernanceApp）
+- 390×844 手机壳 + 圆角 + 刘海 + 状态栏（9:41/5G）；顶部 App 登录人独立 select（`act.switchApp(id)` 切换，App 端可独立选登录账号，与 Web 端双端联动）。
+- 底部 3 Tab：任务看板 / 现场办理 / 统计与问答。
+- **任务看板**（全部按 `can(t, appMe, code)` 分组）：
+  - 待认领池②：`DISPOSE_WAIT_CLAIM` + dispose:execute → 立即认领，并发唯一认领。
+  - 我的处置中③：`DISPOSE_DOING & handlerId===appMe` ∪ `VERIFY_VOID_REVIEW & voidOrigin==='FROM_DISPOSE' & handlerId===appMe`（作废被驳回回③来源工单）。
+  - 待补齐材料④：`VERIFY_WAIT_SUPPLEMENT`，高亮 `supplementNote` 缺项说明。
+  - 外场核查任务：仅 verify:field_feedback 权限可见，**此 Tab 无任何结案/作废按钮**（回传后 Web 端自动恢复核查计时）。
+- 处置办理页 CaseDetailDrawer：取消认领 / 协同说明 / ✨ AI 辅助起草（draftDisposeNote(c)）/ 处置后照（SAMPLE_IMGS 一键选）/ 提交处置结果（大循环→VERIFY_UNIT_SELF/VERIFY_WAIT_APPLY_CLOSE、小循环→VERIFY_LOCAL_LOOP、轻量直进 VERIFY_DISTRICT_CLOSE）；江宁租户 tenantHasSelfCheck=false 时 submitDispose 自动直跳 VERIFY_DISTRICT_CLOSE。
+- 所有 act 调用带 `byId` 参数（claimDispose/cancelDisposeClaim/addCoord/submitDispose/submitSupplement/fieldFeedback），图片统一 assetUrl()。
+
+### 模块 4 大屏/档案/统计/工作台（src/v20/modules4.tsx 命名导出）
+- **V20Dashboard**：children 100% 透传原 GovernanceDashboard（24h 明日预测保留）+ 右上角固定 `属地闭环 (小循环) N 件` chip（按 `t.meta.localClosedLabel` 城管→街道闭环、景区/轻量→属地闭环）。
+- **V20Archive**：PageHead + 6 状态 tabs（全部/结案/作废/无效/街道闭环|属地闭环/专项无问题）+ 列表 `!c.mergedInto` + 960px Drawer（多来源凭证区 sources 并列、多轮证据默认展开最新 2 轮可切换全部、SLA 账本 naturalMs vs effectiveMs + 暂停段标注）。
+- **V20Stats**：children 100% 透传原 AIStatisticsV2 四维页签 + 固定角标：`多源同案只计 1 件` + 相机漏斗（手工来源不计入）+ `属地闭环单列 N 件`（不计入区级考核分母）。**小改 AIStatisticsV2.tsx**：ASK_STORAGE_KEY 改 `seetime_v20_stats_ask_ai`；原有白名单 + `!empty` 数据条件已覆盖全部"问 AI"按钮入口，无数据时自动隐藏。
+- **V20Workbench**：children 透传原 AIWorkbench + 案件号查询输入框 → 右侧 SLA 账本速览（effectiveMs、当前 subStage、各轮处置时间）+ 本地聊天记录键 `seetime_v20_wb_chats`。
+
+### 合规
+- 所有案件列表 `!c.mergedInto` 过滤（合案不算独立办件）。
+- SLA 数据全部复用 store.tsx 的 `naturalMs()/effectiveMs()/fmtDur()`，不在 modules4 重算。
+- 图片统一走 `ui.tsx` 的 `assetUrl()`，无硬编码根路径。
+- 超管租户 `meta.id === "seetime"` → Archive 渲染 customers 列表。
+
+---
+
 ## V1.3（2026-11-09）
 
 > 源码分支 `release/v1.3`（自 `release/v1.2` 拉出），只部署到 `https://cookiehu011-lab.github.io/chengyun-ai/v1.3/`；不覆盖 V1.1 / V1.2，不重做 V1.2 已发布的治理大屏、AI 实时治理、事件档案与治理配置。
