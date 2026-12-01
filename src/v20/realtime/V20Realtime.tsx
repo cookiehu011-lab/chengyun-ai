@@ -6,7 +6,7 @@ import { matchDispatchRule } from "../matching"
 import { T, withAlpha, eventImage, Card, ImageGallery, AgentJudgment } from "../native"
 import {
   can, caseVisibleTo, listTabOf, situationText, handlerLabel, roundsLabel, slaStatus,
-  orgName, currentOpenMs, fmtDur,
+  orgName, currentOpenMs, fmtDur, isLocalLoopPath, isOrgWide,
 } from "./shared"
 import AgentPool from "./AgentPool"
 import AcceptDetail from "./AcceptDetail"
@@ -70,6 +70,30 @@ function stageActionOf(tab: TopTab, c: CaseRec): ActionCode {
   return VERIFY_ACTION[c.subStage] ?? "verify:approve_close"
 }
 
+/* 环节筛选胶囊：按页签数据实际出现的环节词生成 */
+const STAGE_CHIP_ORDER: CaseRec["subStage"][] = [
+  "ACCEPT_POOL", "ACCEPT_HANDLING", "ACCEPT_DUTY_REVIEW", "ACCEPT_VOID_REVIEW",
+  "DISPOSE_WAIT_CLAIM", "DISPOSE_DOING",
+  "VERIFY_UNIT_SELF", "VERIFY_WAIT_APPLY_CLOSE", "VERIFY_DISTRICT_CLOSE",
+  "VERIFY_WAIT_SUPPLEMENT", "VERIFY_FIELD_CHECK", "VERIFY_LOCAL_LOOP", "VERIFY_VOID_REVIEW",
+]
+
+const STAGE_CHIP_LABEL: Partial<Record<CaseRec["subStage"], string>> = {
+  ACCEPT_POOL: "待领取",
+  ACCEPT_HANDLING: "受理办理中",
+  ACCEPT_DUTY_REVIEW: "待值班长复核",
+  ACCEPT_VOID_REVIEW: "受理期作废申请",
+  DISPOSE_WAIT_CLAIM: "待岗位认领",
+  DISPOSE_DOING: "处置中",
+  VERIFY_UNIT_SELF: "待单位自核",
+  VERIFY_WAIT_APPLY_CLOSE: "待申请结案",
+  VERIFY_DISTRICT_CLOSE: "区级审核结案",
+  VERIFY_WAIT_SUPPLEMENT: "待补齐材料",
+  VERIFY_FIELD_CHECK: "外场核查",
+  VERIFY_LOCAL_LOOP: "属地闭环核查",
+  VERIFY_VOID_REVIEW: "核查期作废申请",
+}
+
 function fmtTime(ms: number): string {
   const d = new Date(ms)
   const p = (n: number) => String(n).padStart(2, "0")
@@ -115,7 +139,7 @@ function situationStyle(type: "normal" | "info" | "warning" | "readonly") {
   }
 }
 
-function SituationCell({ c }: { c: CaseRec }) {
+function SituationCell({ c, showLocal }: { c: CaseRec; showLocal: boolean }) {
   const st = situationText(c)
   const ss = situationStyle(st.type)
   return (
@@ -130,9 +154,9 @@ function SituationCell({ c }: { c: CaseRec }) {
         <span style={{ width: 5, height: 5, borderRadius: "50%", backgroundColor: ss.color, display: "block", flexShrink: 0 }} />
         {st.text}
       </span>
-      {c.path === "小循环" && (
+      {showLocal && isLocalLoopPath(c.path) && (
         <span
-          title="小循环属地闭环"
+          title="属地闭环件"
           style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, backgroundColor: T.card2, color: T.textMuted, fontWeight: 600, whiteSpace: "nowrap" }}
         >属地</span>
       )}
@@ -174,13 +198,13 @@ function ClueModal({ t, me, clue, onClose, onValid, onInvalid }: {
   const [orgSel, setOrgSel] = useState("")
   const handled = clue.status !== "待审核"
   const auditOk = can(t, me?.id, "clue:audit")
-  const directLoop = m.status === "MATCHED" && m.path === "小循环"
+  const directLoop = m.status === "MATCHED" && isLocalLoopPath(m.path)
   const canPickOrg = !handled && !directLoop && can(t, me?.id, "accept:dispatch")
   const orgOptions = useMemo(() => t.orgs.filter(o => t.posts.some(p => p.orgId === o.id)), [t])
 
   const ruleColor = m.status === "MATCHED" ? T.green : m.status === "CONFLICT" ? T.amber : T.primary
   const outcome = directLoop
-    ? "小循环直派 · 判有效后自动派发责任单位，直接进入待处置"
+    ? "属地直派 · 判有效后自动派发责任单位，直接进入待处置"
     : m.status === "MATCHED"
       ? "判有效后进入待受理，由受理岗确认立案并派发"
       : m.status === "CONFLICT"
@@ -330,6 +354,7 @@ export default function V20Realtime() {
   const [view, setView] = useState<View>({ k: "list" })
   const [tab, setTab] = useState<TopTab>("accept")
   const [search, setSearch] = useState("")
+  const [stageFilter, setStageFilter] = useState<string>("all")
   const [clueId, setClueId] = useState<string | null>(null)
   const pendingDispatch = useRef<{ clueId: string; orgId: string } | null>(null)
 
@@ -359,6 +384,9 @@ export default function V20Realtime() {
   )
   const pendingClues = useMemo(() => t.clues.filter(c => c.status === "待审核").length, [t])
 
+  // 区级/超管账号为全域视角：不出现属地路径字样；街道/片区账号视角下属地件加轻标
+  const districtWide = !!me && isOrgWide(t, me.orgId)
+
   const tabCount = (id: TopTab): number =>
     id === "recognition" ? pendingClues : poolCases.filter(c => listTabOf(c) === id).length
 
@@ -369,6 +397,7 @@ export default function V20Realtime() {
     ? []
     : poolCases.filter(c =>
         listTabOf(c) === effTab &&
+        (stageFilter === "all" || c.subStage === stageFilter) &&
         hitQ(c.id, `${c.type.category} ${c.type.major} ${c.type.minor}`, c.locationDesc),
       )
 
@@ -383,17 +412,31 @@ export default function V20Realtime() {
         return pa !== pb ? pa - pb : b.at - a.at
       })
   }, [t, search])
+  const clueRows = clueList.filter(cl => stageFilter === "all" || cl.status === stageFilter)
+
+  // 环节筛选胶囊：仅展示当前页签数据中实际存在的环节词
+  const stageChips = useMemo(() => {
+    if (activeIsRec) {
+      return (["待审核", "有效", "无效"] as const)
+        .map(s => ({ value: s, label: s, count: clueList.filter(cl => cl.status === s).length }))
+        .filter(x => x.count > 0)
+    }
+    const tabRows = poolCases.filter(c => listTabOf(c) === effTab)
+    return STAGE_CHIP_ORDER
+      .filter(s => tabRows.some(c => c.subStage === s))
+      .map(s => ({ value: s as string, label: STAGE_CHIP_LABEL[s] ?? s, count: tabRows.filter(c => c.subStage === s).length }))
+  }, [activeIsRec, clueList, poolCases, effTab])
 
   const openClue = clueId ? t.clues.find(c => c.id === clueId) : undefined
 
   const openDetail = (tabKey: RtTab, c: CaseRec) => setView({ k: "detail", tab: tabKey, caseId: c.id })
-  const switchTab = (id: TopTab) => { setTab(id); setSearch("") }
+  const switchTab = (id: TopTab) => { setTab(id); setSearch(""); setStageFilter("all") }
 
   const handleClueValid = (id: string, orgId: string) => {
     const cl = t.clues.find(x => x.id === id)
     if (!cl || cl.status !== "待审核") return
     const m = matchDispatchRule(t, "摄像头识别", { category: cl.category, major: cl.major, minor: cl.minor }, cl.spatialUnit)
-    const direct = m.status === "MATCHED" && m.path === "小循环"
+    const direct = m.status === "MATCHED" && isLocalLoopPath(m.path)
     if (orgId && !direct) pendingDispatch.current = { clueId: id, orgId }
     act.clueValid(id)
     setClueId(null)
@@ -450,7 +493,7 @@ export default function V20Realtime() {
             <span>等级</span>
             <span>空间</span>
             <span>责任单位</span>
-            <span>办理人</span>
+            <span>办理方</span>
             <span>处置轮次</span>
             <span>计时</span>
             <span>时限</span>
@@ -495,7 +538,7 @@ export default function V20Realtime() {
                   if (s.label === "未设 SLA") return <span style={{ fontSize: 11, color: T.textMuted }}>未设时限</span>
                   return <div><Pill color={s.over ? T.red : s.warn ? T.amber : T.green} label={s.label} /></div>
                 })()}
-                <SituationCell c={c} />
+                <SituationCell c={c} showLocal={!districtWide} />
                 <div style={{ display: "flex", justifyContent: "center" }}>
                   <button
                     onClick={e => { e.stopPropagation(); openDetail(effTab as RtTab, c) }}
@@ -519,7 +562,7 @@ export default function V20Realtime() {
 
   /* ── 全量识别线索表格 ── */
   const renderClueTable = () => {
-    if (clueList.length === 0) {
+    if (clueRows.length === 0) {
       return (
         <div style={{ display: "grid", placeItems: "center", minHeight: 200, fontSize: 12, color: T.textMuted }}>
           暂无识别线索
@@ -551,7 +594,7 @@ export default function V20Realtime() {
             <span>位置</span>
             <span>判定状态</span>
           </div>
-          {clueList.map(cl => (
+          {clueRows.map(cl => (
             <div
               key={cl.id}
               onClick={() => setClueId(cl.id)}
@@ -677,6 +720,33 @@ export default function V20Realtime() {
             ))}
           </div>
 
+          {/* 环节筛选胶囊：按当前页签数据实际环节词过滤 */}
+          {stageChips.length > 0 && (
+            <div style={{ padding: "8px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
+              {[{ value: "all", label: "全部" }, ...stageChips].map(chip => {
+                const on = stageFilter === chip.value
+                return (
+                  <button
+                    key={chip.value}
+                    onClick={() => setStageFilter(chip.value)}
+                    onMouseEnter={e => { if (!on) e.currentTarget.style.borderColor = withAlpha(T.primary, 0.4) }}
+                    onMouseLeave={e => { if (!on) e.currentTarget.style.borderColor = T.border }}
+                    style={{
+                      fontSize: 11.5, fontWeight: on ? 700 : 600, padding: "3px 12px", borderRadius: 999,
+                      cursor: "pointer", lineHeight: 1.6, transition: "all 0.15s ease",
+                      color: on ? T.primary : T.textMuted,
+                      backgroundColor: on ? withAlpha(T.primary, 0.10) : "transparent",
+                      border: `1px solid ${on ? withAlpha(T.primary, 0.38) : T.border}`,
+                    }}
+                  >{chip.label}</button>
+                )
+              })}
+              <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>
+                命中 {activeIsRec ? clueRows.length : caseRows.length} 条
+              </span>
+            </div>
+          )}
+
           {/* 搜索行 */}
           <div style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
             <input
@@ -690,7 +760,7 @@ export default function V20Realtime() {
             />
             <span style={{ flex: 1 }} />
             <span style={{ fontSize: 11, color: T.textMuted }}>
-              {activeIsRec ? `筛选命中 ${clueList.length} 条线索 · ` : ""}
+              {activeIsRec ? `筛选命中 ${clueRows.length} 条线索 · ` : ""}
               {TAB_DESC[effTab]}
             </span>
           </div>

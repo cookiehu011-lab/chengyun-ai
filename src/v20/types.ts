@@ -169,8 +169,8 @@ export type SubStage =
 /** 已结束的 5 类结构化结果码 */
 export type CloseResult = "CLOSED" | "VOIDED" | "INVALID" | "LOCAL_CLOSED" | "SPECIAL_NO_ISSUE"
 
-/** 作废申请来源（决定驳回后的精准归位） */
-export type VoidOrigin = "FROM_ACCEPT" | "FROM_DISPOSE" | "FROM_CLOSE_REVIEW"
+/** 作废申请来源（决定驳回后的精准归位）；FROM_REPEAT 表示重复立案作废（关联保留主案） */
+export type VoidOrigin = "FROM_ACCEPT" | "FROM_DISPOSE" | "FROM_CLOSE_REVIEW" | "FROM_REPEAT"
 
 export const STATUS_LABEL: Record<MainStatus, string> = {
   PENDING_ACCEPT: "待受理",
@@ -355,12 +355,25 @@ export interface CaseRec {
   ruleNote?: string
   /** 疑似同案提示（待关联的其他在办案件 id） */
   suspectIds?: string[]
+  /** 专项任务信息（专项点位来源案件专用：任务名称/指定检查点位/检查范围要求） */
+  specialTask?: { name: string; points: string; scope: string }
+  /** 绑定相机名称（摄像头识别来源回填；消防/监督员/群众等人工上报案件无此字段） */
+  camera?: string
+  /** 结案细分（仅 result 为 CLOSED 时有意义）：核查结案 / 自然消散 */
+  closeKind?: "核查结案" | "自然消散"
+  /** 重复立案作废时关联的保留主案号 */
+  repeatMainNo?: string
 }
 
 /** 全量识别线索池 */
 export interface ClueRec {
   id: string
-  camera: string
+  /** 来源渠道（群众/监督员等人工上报线索无 camera 时必填；相机线索缺省为摄像头识别） */
+  source?: CaseSource
+  /** 外部源单号（如群众上报 SRC-M092）；未登记源单号的相机线索可省略 */
+  sourceNo?: string
+  /** 识别相机名称；群众/监督员等人工上报线索不设此字段 */
+  camera?: string
   minor: string
   major: string
   category: string
@@ -372,6 +385,10 @@ export interface ClueRec {
   status: "待审核" | "有效" | "无效"
   reason?: string
   caseId?: string
+  /** 线索并入主案后的主案 id（并入后不再独立派单） */
+  mergedInto?: string
+  /** 并入时的备注（双方留痕） */
+  mergedNote?: string
 }
 
 /* ───────────────────────── 全局 Store ───────────────────────── */

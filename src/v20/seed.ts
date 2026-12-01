@@ -88,6 +88,7 @@ export function seedDC(): TenantState {
     { id: "u-wanglei", name: "王磊", phone: "13801000004", orgId: "o-yw", postId: "p-yw", status: "启用" },
     { id: "u-chenjing", name: "陈静", phone: "13801000005", orgId: "o-yw", postId: "p-yw-l", status: "启用" },
     { id: "u-chenchen", name: "陈晨", phone: "13801000006", orgId: "o-dxs", postId: "p-dxs", status: "启用" },
+    { id: "u-liuyang", name: "刘洋", phone: "13801000010", orgId: "o-dhs", postId: "p-dhs", status: "启用" },
     { id: "u-linfeng", name: "林峰", phone: "13801000007", orgId: "o-accept", postId: "p-fin", status: "启用" },
     { id: "u-lichao", name: "李超", phone: "13801000008", orgId: "o-accept", postId: "p-fld", status: "启用" },
     { id: "u-wangqian", name: "王倩", phone: "13801000009", orgId: "o-root", postId: "p-adm", status: "启用" },
@@ -155,7 +156,7 @@ export function seedDC(): TenantState {
     const t = hAgo(0.5)
     cases.push(mk({
       id: "DC-2026-8009", sources: [
-        src("群众上报", "SRC-M092", [img("work-after2")], t, "市民 138****2211", "沙子口路甲 8 号院门口通道堆满杂物，消防车进不来"),
+        src("群众上报", "SRC-M093", [img("work-after2")], t, "市民 138****2211", "沙子口路甲 8 号院门口通道堆满杂物，消防车进不来"),
       ],
       source: "群众上报", type: { category: "安全隐患", major: "消防管理", minor: "消防通道堵塞" },
       level: "较重", locationDesc: "沙子口路甲 8 号院门口通道", spatialUnit: "永外街道", path: "大循环",
@@ -163,7 +164,7 @@ export function seedDC(): TenantState {
       ruleNote: "命中规则：群众上报 × 不限 × 永外街道 → 大循环 → 永外街道",
       suspectIds: ["DC-2026-8001"],
       sla: [seg("处置", "处置轮次1", t, null)],
-      timeline: [trace(t, "sys", "市民热线", "案件接入", "群众上报 SRC-M092")],
+      timeline: [trace(t, "sys", "市民热线", "案件接入", "群众上报 SRC-M093")],
     }))
   }
   // DC-2026-8002 待受理池（未领取，超时演示）
@@ -174,6 +175,7 @@ export function seedDC(): TenantState {
       source: "摄像头识别", type: { category: "市容环境", major: "垃圾管理", minor: "垃圾满溢" },
       level: "一般", locationDesc: "永外大街 42 号路边垃圾桶站", spatialUnit: "永外街道", path: "大循环",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: t,
+      camera: "永外大街-东-03 相机",
       ruleNote: "命中规则：摄像头识别 × 垃圾满溢 × 永外街道 → 大循环 → 永外街道",
       sla: [seg("处置", "处置轮次1", t, null)],
       timeline: [trace(t, "sys", "AI 相机", "识别上报", "垃圾满溢置信度 96%")],
@@ -188,6 +190,7 @@ export function seedDC(): TenantState {
       level: "一般", locationDesc: "永外大街 101 号果蔬店门前", spatialUnit: "永外街道", path: "大循环",
       status: "PENDING_DISPOSE", subStage: "DISPOSE_WAIT_CLAIM", createdAt: t,
       acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw",
+      camera: "永外大街-西-11 相机",
       sla: [seg("处置", "处置轮次1", hAgo(5.5), null)],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", ""),
@@ -204,6 +207,7 @@ export function seedDC(): TenantState {
       level: "一般", locationDesc: "安乐林路 12 号院桶站", spatialUnit: "永外街道", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_DISTRICT_CLOSE", createdAt: t,
       acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
+      camera: "安乐林路-北-02 相机",
       disposeRounds: 1, verifyReviewerId: "u-linfeng",
       rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(4), note: "已安排清运车到场，满溢垃圾全部清运，桶身复位并冲洗地面。", imgs: [img("trash-after")], aiDrafted: true }],
       selfCheckById: "u-wanglei",
@@ -224,18 +228,19 @@ export function seedDC(): TenantState {
       ],
     }))
   }
-  // DC-2026-8005 ③ 处置中（王磊，区核没办好退回后第2轮，协同记录，超时演示）
+  // DC-2026-8005 ③ 处置中（东花市街道·刘洋，区核没办好退回后第2轮，协同记录，超时演示；与永外不同辖区，供跨辖区拦截演示）
   {
     const t = hAgo(7.5)
     cases.push(mk({
       id: "DC-2026-8005", sources: [src("摄像头识别", "SRC-A347", [img("stall-before")], t)],
       source: "摄像头识别", type: { category: "经营秩序", major: "占道经营", minor: "店外经营" },
-      level: "较重", locationDesc: "永外大街 88 号水果店门前", spatialUnit: "永外街道", path: "大循环",
+      level: "较重", locationDesc: "东花市大街 5 号水果店门前", spatialUnit: "东花市街道", path: "大循环",
       status: "PENDING_DISPOSE", subStage: "DISPOSE_DOING", createdAt: t,
-      acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
+      acceptorId: "u-zhaomin", orgId: "o-dhs", postId: "p-dhs", handlerId: "u-liuyang",
+      camera: "东花市大街-南-06 相机",
       disposeRounds: 1, returnedCount: 1,
-      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(5), note: "已劝离摊位，地面遗留纸箱待清。", imgs: [img("stall-after")], aiDrafted: true }],
-      coordNotes: [{ id: nid("cn"), by: "u-chenjing", org: "永外街道", note: "已联系区城管执法局支援，执法车 30 分钟内到场。", at: hAgo(4.2) }],
+      rounds: [{ round: 1, handlerId: "u-liuyang", at: hAgo(5), note: "已劝离摊位，地面遗留纸箱待清。", imgs: [img("stall-after")], aiDrafted: true }],
+      coordNotes: [{ id: nid("cn"), by: "u-liuyang", org: "东花市街道", note: "已联系区城管执法局支援，执法车 30 分钟内到场。", at: hAgo(4.2) }],
       sla: [
         seg("处置", "处置轮次1", hAgo(7), hAgo(5)),
         seg("核查", "结案审核", hAgo(5), hAgo(4.5)),
@@ -243,21 +248,43 @@ export function seedDC(): TenantState {
       ],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", ""),
-        trace(hAgo(7), "u-zhaomin", "赵敏", "受理派发", ""),
-        trace(hAgo(5), "u-wanglei", "王磊", "提交处置回传", "第 1 轮处置"),
+        trace(hAgo(7), "u-zhaomin", "赵敏", "受理派发", "规则未命中，人工派发 东花市街道"),
+        trace(hAgo(5), "u-liuyang", "刘洋", "提交处置回传", "第 1 轮处置"),
         trace(hAgo(4.5), "u-linfeng", "林峰", "审核退回重办", "没办好，退回重办：货物仍未清离人行道"),
-        trace(hAgo(4), "u-wanglei", "王磊", "重新认领", "第 2 轮处置中"),
+        trace(hAgo(4), "u-liuyang", "刘洋", "重新认领", "第 2 轮处置中"),
       ],
       verifyLogs: [
         { id: nid("vl"), round: 1, stage: "区级审核结案", actorId: "u-linfeng", actorName: "林峰", action: "没办好，退回重办", note: "货物仍未清离人行道，请重新处置。", at: hAgo(4.5) },
       ],
     }))
   }
-  // DC-2026-8006 ⑤ 审作废申请（处置阶段 陈静 发起，处置计时暂停）
+  // DC-2026-8006 ① 待受理池 · 专项点位来源（桶前值守专项检查，到点核查类，无规则命中→按点位派发）
+  {
+    const t = hAgo(2.2)
+    cases.push(mk({
+      id: "DC-2026-8006", sources: [
+        src("专项点位", "SRC-Z205", [img("trash-before")], t, "专项检查组", "桶前值守专项检查到点核查：桶站满溢、散落垃圾未及时清理"),
+      ],
+      source: "专项点位", type: { category: "市容环境", major: "垃圾管理", minor: "垃圾满溢" },
+      level: "一般", locationDesc: "安乐林路 12 号院桶站（专项点位）", spatialUnit: "永外街道", path: "大循环",
+      status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: t,
+      specialTask: {
+        name: "桶前值守专项检查",
+        points: "安乐林路 12 号院桶站",
+        scope: "检查桶站满溢、散落垃圾、桶身脏污与值守人员在位情况；问题点位须到点核查并回传现场照片",
+      },
+      ruleNote: "专项任务接入：桶前值守专项检查 · 指定点位 → 派发 永外街道",
+      sla: [seg("处置", "处置轮次1", t, null)],
+      timeline: [
+        trace(t, "sys", "专项任务", "案件接入", "桶前值守专项检查 · 专项点位 SRC-Z205"),
+      ],
+    }))
+  }
+  // DC-2026-8010 ⑤ 审作废申请（处置阶段 陈静 发起，处置计时暂停）
   {
     const t = hAgo(8)
     cases.push(mk({
-      id: "DC-2026-8006", sources: [src("监督员上报", "SRC-S118", [img("furniture-before")], t, "监督员 026")],
+      id: "DC-2026-8010", sources: [src("监督员上报", "SRC-S118", [img("furniture-before")], t, "监督员 026")],
       source: "监督员上报", type: { category: "市容环境", major: "垃圾管理", minor: "绿地脏乱" },
       level: "一般", locationDesc: "南二环辅路绿地（区管）", spatialUnit: "永外街道", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_VOID_REVIEW", createdAt: t,
@@ -272,6 +299,50 @@ export function seedDC(): TenantState {
       ],
     }))
   }
+  // DC-2026-8011 ⑤ 审作废申请 · 重复立案（关联保留主案 DC-2026-8002，受理阶段申请，转区级审核）
+  {
+    const t = hAgo(1.5)
+    cases.push(mk({
+      id: "DC-2026-8011", sources: [src("群众上报", "SRC-M095", [img("trash-during")], t, "市民 139****0577", "永外大街 42 号路边垃圾桶站垃圾满溢，长时间无人清运")],
+      source: "群众上报", type: { category: "市容环境", major: "垃圾管理", minor: "垃圾满溢" },
+      level: "一般", locationDesc: "永外大街 42 号路边垃圾桶站", spatialUnit: "永外街道", path: "大循环",
+      status: "PENDING_ACCEPT", subStage: "ACCEPT_VOID_REVIEW", createdAt: t,
+      acceptorId: "u-zhaomin",
+      voidOrigin: "FROM_REPEAT", voidApplicantId: "u-zhaomin",
+      voidReason: "重复立案（关联保留主案）：与在办主案 DC-2026-8002 同点位同问题，材料并入主案办理。",
+      repeatMainNo: "DC-2026-8002",
+      sla: [seg("处置", "处置轮次1", t, null, "作废审核")],
+      timeline: [
+        trace(t, "sys", "市民热线", "案件接入", "群众上报 SRC-M095"),
+        trace(hAgo(0.6), "u-zhaomin", "赵敏", "受理时申请作废", "重复立案（关联保留主案 DC-2026-8002），状态保持待受理，转⑤区级审核"),
+      ],
+    }))
+  }
+  // DC-2026-8012 档案：结案（微信渠道外部源单 WX-20261130-092，供档案搜索命中）
+  {
+    const t = hAgo(30)
+    cases.push(mk({
+      id: "DC-2026-8012", sources: [src("群众上报", "WX-20261130-092", [img("stall-before"), img("stall-after")], t, "市民（微信随手拍小程序）", "微信渠道上报：景泰路 21 号门前流动摊贩占道经营，人行道无法通行")],
+      source: "群众上报", type: { category: "经营秩序", major: "占道经营", minor: "流动摊贩" },
+      level: "一般", locationDesc: "景泰路 21 号人行道", spatialUnit: "永外街道", path: "大循环",
+      status: "ENDED", subStage: "ENDED_ARCHIVE", result: "CLOSED", closeKind: "核查结案",
+      createdAt: t, endedAt: hAgo(26), endedById: "u-linfeng",
+      acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
+      disposeRounds: 1, verifyReviewerId: "u-linfeng",
+      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(27.5), note: "已现场劝离流动摊贩，人行道恢复通行，遗留垃圾一并清理。", imgs: [img("stall-after")], aiDrafted: true }],
+      sla: [
+        seg("处置", "处置轮次1", hAgo(29.5), hAgo(27.5)),
+        seg("核查", "结案审核", hAgo(27), hAgo(26)),
+      ],
+      timeline: [
+        trace(t, "sys", "微信渠道", "案件接入", "群众上报 WX-20261130-092"),
+        trace(hAgo(29.5), "u-zhaomin", "赵敏", "受理派发", "规则未命中，人工派发 永外街道"),
+        trace(hAgo(27.5), "u-wanglei", "王磊", "提交处置回传", "第 1 轮处置"),
+        trace(hAgo(27), "u-chenjing", "陈静", "申请结案", "提交区级审核"),
+        trace(hAgo(26), "u-linfeng", "林峰", "结案通过", "归档"),
+      ],
+    }))
+  }
   // DC-2026-8007 小循环·待负责人核查（陈晨提交，等陈静确认闭环）
   {
     const t = hAgo(4)
@@ -281,6 +352,7 @@ export function seedDC(): TenantState {
       level: "一般", locationDesc: "东晓市街 3 号巷口", spatialUnit: "永外街道", path: "小循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_LOCAL_LOOP", createdAt: t,
       orgId: "o-yw", postId: "p-dxs", handlerId: "u-chenchen",
+      camera: "东晓市街-南-01 相机",
       disposeRounds: 1,
       rounds: [{ round: 1, handlerId: "u-chenchen", at: hAgo(3), note: "已现场劝离流动摊贩，巷口恢复通行。", imgs: [img("stall-after")], aiDrafted: true }],
       sla: [seg("处置", "处置轮次1", hAgo(3.5), hAgo(3))],
@@ -300,6 +372,7 @@ export function seedDC(): TenantState {
       level: "较重", locationDesc: "景泰路 7 号院桶站", spatialUnit: "永外街道", path: "大循环",
       status: "ENDED", subStage: "ENDED_ARCHIVE", result: "CLOSED", createdAt: t, endedAt: hAgo(41.5), endedById: "u-linfeng",
       acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
+      camera: "景泰路-中-05 相机",
       disposeRounds: 2, returnedCount: 1, verifyReviewerId: "u-linfeng", selfCheckById: "u-wanglei",
       rounds: [
         { round: 1, handlerId: "u-wanglei", at: hAgo(46), note: "已清运桶内满溢垃圾。", imgs: [img("trash-after")], aiDrafted: true },
@@ -340,14 +413,16 @@ export function seedDC(): TenantState {
   }
 
   const clues: ClueRec[] = [
-    { id: "CL-3301", camera: "东花市大街东口", minor: "机动车乱停放", major: "静态交通", category: "道路交通", locationDesc: "东花市大街东口人行道", spatialUnit: "东花市街道", at: hAgo(0.6), imgs: [img("bike-before")], aiHint: "白色轿车占压人行道超过 30 分钟", status: "待审核" },
-    { id: "CL-3302", camera: "安乐林路口", minor: "流动摊贩", major: "占道经营", category: "经营秩序", locationDesc: "安乐林路口西北角", spatialUnit: "永外街道", at: hAgo(1.1), imgs: [img("stall-before")], aiHint: "疑似流动摊点聚集", status: "待审核" },
-    { id: "CL-3303", camera: "景泰路北段", minor: "垃圾满溢", major: "垃圾管理", category: "市容环境", locationDesc: "景泰路北段桶站", spatialUnit: "永外街道", at: hAgo(0.3), imgs: [img("trash-during")], aiHint: "桶外溢出物面积扩大", status: "待审核" },
+    { id: "CL-3301", camera: "东花市大街东口-01 相机", minor: "机动车乱停放", major: "静态交通", category: "道路交通", locationDesc: "东花市大街东口人行道", spatialUnit: "东花市街道", at: hAgo(0.6), imgs: [img("bike-before")], aiHint: "白色轿车占压人行道超过 30 分钟", status: "待审核" },
+    { id: "CL-3302", camera: "安乐林路口-02 相机", minor: "流动摊贩", major: "占道经营", category: "经营秩序", locationDesc: "安乐林路口西北角", spatialUnit: "永外街道", at: hAgo(1.1), imgs: [img("stall-before")], aiHint: "疑似流动摊点聚集", status: "待审核" },
+    { id: "CL-3303", camera: "景泰路北段-03 相机", minor: "垃圾满溢", major: "垃圾管理", category: "市容环境", locationDesc: "景泰路北段桶站", spatialUnit: "永外街道", at: hAgo(0.3), imgs: [img("trash-during")], aiHint: "桶外溢出物面积扩大", status: "待审核" },
+    // 群众上报线索（人工上报，无 camera；与 DC-2026-8001 同街道同小类，供「线索并入主案」并案演示）
+    { id: "CL-3304", source: "群众上报", sourceNo: "SRC-M092", minor: "消防通道堵塞", major: "消防管理", category: "安全隐患", locationDesc: "沙子口路甲 8 号院门口通道", spatialUnit: "永外街道", at: hAgo(0.4), imgs: [img("work-after2")], aiHint: "市民 138****2211 来电：门口通道堆满杂物，消防车进不来", status: "待审核" },
   ]
 
   return {
     meta: { id: "dc", name: "东城区城市管理指挥中心", template: "city", rootArea: "东城区", spatialLabel: "负责的行政区", localClosedLabel: "街道闭环" },
-    orgs, roles, posts, accounts, rules, slas, claims, stds, cases, clues, seq: 8011,
+    orgs, roles, posts, accounts, rules, slas, claims, stds, cases, clues, seq: 8013,
   }
 }
 
@@ -421,6 +496,7 @@ export function seedJHS(): TenantState {
       level: "一般", locationDesc: "九华街化城广场东侧桶站", spatialUnit: "九华街片区", path: "小循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_LOCAL_LOOP", createdAt: hAgo(3),
       orgId: "o-j-team", postId: "p-j-team", handlerId: "u-j-hefang",
+      camera: "化城广场-东-02 相机",
       disposeRounds: 1,
       rounds: [{ round: 1, handlerId: "u-j-hefang", at: hAgo(2.5), note: "已清运满溢垃圾并更换桶袋，冲洗地面油污。", imgs: [img("trash-after")], aiDrafted: true }],
       sla: [seg("处置", "处置轮次1", hAgo(2.8), hAgo(2.5))],
@@ -460,8 +536,8 @@ export function seedJHS(): TenantState {
     }),
   ]
   const clues: ClueRec[] = [
-    { id: "CL-J201", camera: "九华街牌坊广场", minor: "店外经营", major: "占道经营", category: "经营秩序", locationDesc: "九华街牌坊广场商铺门前", spatialUnit: "九华街片区", at: hAgo(0.8), imgs: [img("stall-before")], aiHint: "商铺外摆超出经营线", status: "待审核" },
-    { id: "CL-J202", camera: "天台索道下站", minor: "垃圾满溢", major: "环卫保洁", category: "景区环境", locationDesc: "天台索道下站广场桶站", spatialUnit: "天台片区", at: hAgo(0.4), imgs: [img("trash-during")], aiHint: "桶站满溢且散落", status: "待审核" },
+    { id: "CL-J201", camera: "九华街牌坊广场-01 相机", minor: "店外经营", major: "占道经营", category: "经营秩序", locationDesc: "九华街牌坊广场商铺门前", spatialUnit: "九华街片区", at: hAgo(0.8), imgs: [img("stall-before")], aiHint: "商铺外摆超出经营线", status: "待审核" },
+    { id: "CL-J202", camera: "天台索道下站-02 相机", minor: "垃圾满溢", major: "环卫保洁", category: "景区环境", locationDesc: "天台索道下站广场桶站", spatialUnit: "天台片区", at: hAgo(0.4), imgs: [img("trash-during")], aiHint: "桶站满溢且散落", status: "待审核" },
   ]
   return {
     meta: { id: "jhs", name: "九华山风景区管委会", template: "scenic", rootArea: "九华山全山", spatialLabel: "负责的片区", localClosedLabel: "属地闭环" },
@@ -516,6 +592,7 @@ export function seedJN(): TenantState {
       level: "一般", locationDesc: "双龙大道 1599 号小区收集点", spatialUnit: "江宁区", path: "大循环",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_HANDLING", createdAt: hAgo(1),
       acceptorId: "u-n-liufang",
+      camera: "双龙大道-北-08 相机",
       ruleNote: "命中规则：摄像头识别 × 垃圾满溢 × 江宁区 → 大循环 → 待人工派发",
       sla: [seg("处置", "处置轮次1", hAgo(1), null)],
       timeline: [
@@ -530,6 +607,7 @@ export function seedJN(): TenantState {
       level: "一般", locationDesc: "东山街道金箔路 26 号商铺门前", spatialUnit: "江宁区", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_DISTRICT_CLOSE", createdAt: hAgo(3),
       orgId: "o-n-center", postId: "p-n-unit", handlerId: "u-n-liujun",
+      camera: "金箔路-南-03 相机",
       disposeRounds: 1,
       rounds: [{ round: 1, handlerId: "u-n-liujun", at: hAgo(1.5), note: "已督促商户收回外摆货物，门前三包恢复。", imgs: [img("stall-after")], aiDrafted: true }],
       sla: [seg("处置", "处置轮次1", hAgo(2.5), hAgo(1.5)), seg("核查", "结案审核", hAgo(1.5), null)],
@@ -542,7 +620,7 @@ export function seedJN(): TenantState {
     }),
   ]
   const clues: ClueRec[] = [
-    { id: "CL-N401", camera: "东山北路点位", minor: "机动车乱停放", major: "静态交通", category: "道路交通", locationDesc: "东山北路地铁口", spatialUnit: "江宁区", at: hAgo(0.5), imgs: [img("bike-before")], aiHint: "非机动车占压盲道", status: "待审核" },
+    { id: "CL-N401", camera: "东山北路点位-01 相机", minor: "机动车乱停放", major: "静态交通", category: "道路交通", locationDesc: "东山北路地铁口", spatialUnit: "江宁区", at: hAgo(0.5), imgs: [img("bike-before")], aiHint: "非机动车占压盲道", status: "待审核" },
   ]
   return {
     meta: { id: "jn", name: "江宁区政务服务数据管理局", template: "light", rootArea: "江宁区", spatialLabel: "负责的行政区", localClosedLabel: "属地闭环" },

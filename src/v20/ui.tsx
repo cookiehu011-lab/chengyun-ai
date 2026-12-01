@@ -242,15 +242,19 @@ export function PageHead({ title, right, tabs, tab, onTab }: {
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>{right}</div>
       </div>
       {tabs && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {tabs.map(x => (
-            <div key={x.k} onClick={() => onTab?.(x.k)} style={{
-              padding: "6px 14px", borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: "pointer",
-              background: tab === x.k ? "var(--primary)" : "var(--card)",
-              color: tab === x.k ? "var(--primary-foreground)" : "var(--muted-foreground)",
-              border: `1px solid ${tab === x.k ? "var(--primary)" : "var(--border)"}`,
-            }}>{x.label}</div>
-          ))}
+        <div style={{ display: "flex", gap: 18, borderBottom: "1px solid var(--border)" }}>
+          {tabs.map(x => {
+            const active = tab === x.k
+            return (
+              <div key={x.k} onClick={() => onTab?.(x.k)} style={{
+                padding: "8px 2px", fontSize: 13, cursor: "pointer", userSelect: "none",
+                fontWeight: active ? 600 : 400,
+                color: active ? "var(--primary)" : "var(--muted-foreground)",
+                borderBottom: active ? "2px solid var(--primary)" : "2px solid transparent",
+                marginBottom: -1,
+              }}>{x.label}</div>
+            )
+          })}
         </div>
       )}
     </div>

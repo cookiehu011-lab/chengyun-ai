@@ -1,610 +1,828 @@
-// V2.0 治理配置页：四模块 · 组织树 / 派发规则 / 办理时限 / 事件标准
-// 纯函数式 · 所有写入走 act.editConfig(fn) 包装不可变修改。
 import React, { useMemo, useState } from "react"
-import { useV20 } from "../store"
-import {
-  Btn, Card, Drawer, Field, Modal, PageHead, SearchBox, SectionTitle, Select, Table, Td, Tag, TextArea, TextInput, inputStyle,
-} from "../ui"
+import { useV20, refCheck } from "../store"
 import { ACTION_DEFS, FIELD_LOCKED_ACTIONS } from "../types"
 import type {
-  Account, ActionCode, ClaimRow, CustomerRec, EventRef, LoopPath, OrgNode, OrgType, Post, RoleDef, Rule, SlaRow,
-  StdRow, TenantTemplate,
+  Account,
+  ActionCode,
+  ClaimRow,
+  EventRef,
+  LiveTabId,
+  MenuId,
+  LoopPath,
+  OrgNode,
+  OrgType,
+  Post,
+  RoleDef,
+  Rule,
+  SlaRow,
+  StdRow,
+  TenantState,
+  TenantTemplate,
 } from "../types"
-import { eventLabel, matchDispatchRule, orgSubtree, resolvePost } from "../matching"
+import { eventLabel, matchDispatchRule, orgSubtree } from "../matching"
+import { S, Chip, ConfirmModal, Drawer, Switch } from "../../modules/gc/engine"
 
-/* ═════════════════════ 通用工具 ═════════════════════ */
+/* ───────────────────────── 通用工具 ───────────────────────── */
 
-let _idc = 0
-const nid = (p: string) => `${p}-${Date.now().toString(36)}${(++_idc).toString(36)}`
+let uid = 1000
+const nid = () => `cf-${Date.now().toString(36)}-${uid++}`
 
-/** 模板 → 可选组织类型（中文标签） */
-const ORG_TYPE_BY_TPL: Record<TenantTemplate, { type: OrgType; label: string }[]> = {
-  city: [
-    { type: "区", label: "区" },
-    { type: "街道", label: "街道" },
-    { type: "委办局", label: "委办局" },
-    { type: "社区", label: "社区" },
-    { type: "科室", label: "科室" },
-  ],
-  scenic: [
-    { type: "运营中心", label: "运营中心" },
-    { type: "游览片区", label: "游览片区" },
-    { type: "专业部门", label: "专业部门" },
-    { type: "一线班组", label: "一线班组" },
-  ],
-  light: [
-    { type: "区", label: "局" },
-    { type: "科室", label: "科" },
-    { type: "直属单位", label: "岗" },
-  ],
+const ORG_TYPE_BY_TPL: Record<TenantTemplate, OrgType[]> = {
+  city: ["区", "街道", "委办局", "社区", "科室"],
+  scenic: ["运营中心", "游览片区", "专业部门", "一线班组"],
+  light: ["区", "直属单位"],
 }
 
-const SOURCE_OPTIONS = ["摄像头识别", "消防上报", "群众上报", "监督员上报", "中心登记", "专项点位", "街道自行发现", "片区日常巡检", "游客投诉上报"]
+const SOURCE_OPTIONS = ["摄像头识别", "群众上报", "巡查上报", "专项点位"]
 
-/** 事件小类去重（按 status=启用） */
-function uniqueValues(t: ReturnType<typeof useV20>["t"]) {
-  const allEvents = new Set<string>()
-  const enabledStds = t.stds.filter(s => s.status === "启用")
-  enabledStds.forEach(s => { allEvents.add(s.minor) })
-  return Array.from(allEvents)
+function templateLabel(x: TenantTemplate) {
+  return x === "city" ? "城市治理" : x === "scenic" ? "智慧景区" : "轻量直派"
 }
 
-function eventRefLevelLabel(level: EventRef["level"]): string {
-  return level === "all" ? "不限" : level === "none" ? "—" : level === "category" ? "类" : level === "major" ? "大" : "小"
+function uniqueValues(t: TenantState): string[] {
+  return Array.from(new Set(t.stds.map((s) => s.category)))
 }
 
-function fmtEventRef(e: EventRef): string {
-  if (e.level === "all") return "不限"
-  if (e.level === "none") return "—"
-  const tag = eventRefLevelLabel(e.level)
-  return `${tag}：${e.value}`
+function eventRefLevelLabel(x: EventRef): string {
+  return x.level === "all" ? "全部事件" : x.level === "none" ? "不限" : x.level === "category" ? "分类" : x.level === "major" ? "大类" : "小类"
 }
 
-/* ═════════════════════ 1. 平台超管 · 客户列表 ═════════════════════ */
+function fmtEventRef(x: EventRef): string {
+  if (x.level === "all") return "全部事件"
+  if (x.level === "none") return "不限"
+  return `${eventRefLevelLabel(x)}：${eventLabel(x)}`
+}
 
-function SuperAdminCustomers() {
-  const { s, act } = useV20()
-  const sup = s.tenants["seetime"]
-  const customers = sup?.customers ?? []
-  const [creating, setCreating] = useState(false)
+function chipOf(text: string, fg: string, bg: string) {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        padding: "2px 8px",
+        borderRadius: "999px",
+        fontSize: "11px",
+        backgroundColor: bg,
+        color: fg,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </span>
+  )
+}
 
+const TYPE_CHIP = { fg: "var(--muted-foreground)", bg: "rgba(110,129,151,0.14)" }
+const PATH_CHIP = { fg: "var(--primary)", bg: "rgba(50,109,255,0.10)" }
+
+function Field({ label, hint, err, children }: { label: string; hint?: string; err?: string; children: React.ReactNode }) {
   return (
     <div>
-      <PageHead
-        title="客户管理（平台运营超管）"
-        right={<Btn v="primary" onClick={() => setCreating(true)}>+ 新建客户</Btn>}
-        tabs={[{ k: "customers", label: `客户列表 (${customers.length})` }]}
-        tab="customers"
-      />
-      <Card>
-        <div style={{ display: "grid", gap: 12 }}>
-          {customers.length === 0 && <div style={{ color: "var(--muted-foreground)", textAlign: "center", padding: 24 }}>尚未创建任何客户</div>}
-          {customers.map(c => (
-            <div key={c.id} style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "12px 14px", border: "1px solid var(--border)", borderRadius: 10, background: "var(--background-soft)",
-            }}>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 700 }}>{c.name}</div>
-                <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 2 }}>
-                  {templateLabel(c.template)} · id: {c.id}
-                </div>
-              </div>
-              <Btn onClick={() => act.switchTenant(c.id)}>切入</Btn>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {creating && <CreateCustomerModal onClose={() => setCreating(false)} />}
+      <label style={S.fieldLabel}>
+        {label}
+        {hint ? `（${hint}）` : ""}
+      </label>
+      {children}
+      {err ? (
+        <div style={{ fontSize: "11px", color: "var(--red)", marginTop: "4px" }}>{err}</div>
+      ) : null}
     </div>
   )
 }
 
-function templateLabel(tpl: TenantTemplate): string {
-  return tpl === "city" ? "城市治理标准版" : tpl === "scenic" ? "智慧景区标准版" : "轻量个人直派版"
+function GuardLink({ check, onGuarded, children }: { check: { ok: boolean; reason?: string }; onGuarded: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled={!check.ok}
+      title={check.reason ?? ""}
+      onClick={check.ok ? onGuarded : undefined}
+      style={{ ...S.btnLinkDanger, ...(check.ok ? {} : { opacity: 0.45, cursor: "not-allowed" }) }}
+    >
+      {children}
+    </button>
+  )
 }
 
-function CreateCustomerModal({ onClose }: { onClose: () => void }) {
-  const { act } = useV20()
-  const [name, setName] = useState("")
-  const [tpl, setTpl] = useState<TenantTemplate>("city")
-  const templates: { k: TenantTemplate; name: string; desc: string }[] = [
-    { k: "city", name: "城市治理标准版", desc: "城管·区/街道/委办局/社区/科室 五级组织 · 大循环为主" },
-    { k: "scenic", name: "智慧景区标准版", desc: "景区·运营中心/游览片区/专业部门/一线班组 · 大小循环混合" },
-    { k: "light", name: "轻量个人直派版", desc: "局/科/岗 扁平组织 · 直派为主，无自核环节" },
-  ]
-  const ok = name.trim().length > 0
+function FormStack({ children }: { children: React.ReactNode }) {
+  return <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>{children}</div>
+}
+
+/* ───────────────────────── 侧栏导航 ───────────────────────── */
+
+type NavItem = { k: string; label: string }
+type NavGroup = { title: string; items: NavItem[] }
+
+function NavBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  const [hover, setHover] = useState(false)
   return (
-    <Modal w={720} onClose={onClose} title="新建客户" footer={
-      <>
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" disabled={!ok} onClick={() => {
-          const id = act.createCustomer(name.trim(), tpl)
-          act.switchTenant(id)
-          onClose()
-        }}>创建并切入</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 18 }}>
-        <Field label="客户名称" required w={360}>
-          <TextInput value={name} onChange={e => setName(e.target.value)} placeholder="如：东城区城市管理指挥中心" />
-        </Field>
-        <Field label="行业模板" required>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-            {templates.map(x => (
-              <div key={x.k} onClick={() => setTpl(x.k)} style={{
-                cursor: "pointer", padding: 14, borderRadius: 10, border: `1px solid ${tpl === x.k ? "var(--primary)" : "var(--border-strong)"}`,
-                background: tpl === x.k ? "color-mix(in srgb, var(--primary) 8%, var(--card-solid))" : "var(--card-solid)",
-                boxShadow: tpl === x.k ? "0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent)" : "none",
-              }}>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>{x.name}</div>
-                <div style={{ fontSize: 11, color: "var(--muted-foreground)", marginTop: 4 }}>{x.desc}</div>
-              </div>
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        display: "block",
+        width: "100%",
+        textAlign: "left",
+        cursor: "pointer",
+        userSelect: "none",
+        padding: "8px 12px",
+        borderRadius: "7px",
+        fontSize: "12px",
+        fontWeight: active ? 600 : 400,
+        background: active ? "rgba(50,109,255,0.10)" : hover ? "var(--card-2)" : "transparent",
+        border: active ? "1px solid var(--primary)" : "1px solid transparent",
+        color: active ? "var(--primary)" : "var(--foreground)",
+      }}
+    >
+      {label}
+    </button>
+  )
+}
+
+function Sidebar({ menu, onNav, groups }: { menu: string; onNav: (k: string) => void; groups: NavGroup[] }) {
+  const { t } = useV20()
+  return (
+    <aside
+      style={{
+        background: "var(--sidebar-bg)",
+        border: "1px solid var(--border)",
+        borderRadius: "10px",
+        padding: "12px 10px",
+        display: "flex",
+        flexDirection: "column",
+        gap: "2px",
+        height: "fit-content",
+      }}
+    >
+      {groups.map((g) => (
+        <div key={g.title} style={{ marginBottom: "6px" }}>
+          <div style={{ fontSize: "10px", color: "var(--muted-foreground)", fontWeight: 600, letterSpacing: "0.05em", padding: "6px 8px 4px" }}>{g.title}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+            {g.items.map((it) => (
+              <NavBtn key={it.k} label={it.label} active={menu === it.k} onClick={() => onNav(it.k)} />
             ))}
           </div>
-        </Field>
+        </div>
+      ))}
+      <div style={{ marginTop: "10px", padding: "10px 8px 2px", borderTop: "1px solid var(--border)", fontSize: "11px", color: "var(--muted-foreground)" }}>
+        <div>当前租户</div>
+        <div style={{ fontSize: "12px", color: "var(--foreground)", fontWeight: 600, marginTop: "2px" }}>{t.meta.name}</div>
+        <div style={{ marginTop: "2px" }}>{templateLabel(t.meta.template)}</div>
       </div>
-    </Modal>
+    </aside>
   )
 }
 
-/* ═════════════════════ 2. 组织机构 ═════════════════════ */
-
-function OrgSection() {
-  const { t, act } = useV20()
-  const [tab, setTab] = useState("org")
+function BreadCrumb({ trail }: { trail: string[] }) {
   return (
-    <div>
-      <PageHead title="组织机构" tabs={[
-        { k: "org", label: "组织" },
-        { k: "post", label: "岗位" },
-        { k: "role", label: "角色" },
-        { k: "account", label: "账号" },
-      ]} tab={tab} onTab={setTab} />
-      {tab === "org" && <OrgTree />}
-      {tab === "post" && <PostTable />}
-      {tab === "role" && <RolePanel />}
-      {tab === "account" && <AccountTable />}
+    <div style={{ height: "40px", display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
+      {trail.map((x, i) => (
+        <React.Fragment key={x}>
+          {i > 0 ? <span style={{ color: "var(--muted-foreground)" }}>/</span> : null}
+          <span style={i === trail.length - 1 ? { fontWeight: 600, color: "var(--foreground)" } : { color: "var(--muted-foreground)" }}>{x}</span>
+        </React.Fragment>
+      ))}
     </div>
   )
 }
 
-/* —— 组织树 —— */
+/* ───────────────────────── 组织 ───────────────────────── */
 
-function OrgTree() {
-  const { t, act } = useV20()
-  const [kw, setKw] = useState("")
-  const [selected, setSelected] = useState<string | null>(t.orgs[0]?.id ?? null)
-  const [modal, setModal] = useState<null | { mode: "add" | "edit"; parentId: string | null; id?: string }>(null)
-
-  const selectedOrg = selected ? t.orgs.find(o => o.id === selected) : undefined
-  const parentsOf = useMemo(() => {
-    const m = new Map<string, string | null>()
-    for (const o of t.orgs) m.set(o.id, o.parentId)
-    return m
-  }, [t.orgs])
-
-  /** 一个组织是否被引用（岗位/账号引用 or 存在子节点）—— 删除禁止判定 */
-  const usageOf = (id: string) => {
-    const postCount = t.posts.filter(p => p.orgId === id).length
-    const accCount = t.accounts.filter(a => a.orgId === id).length
-    const subCount = t.orgs.filter(o => o.parentId === id).length
-    return { postCount, accCount, subCount }
-  }
-
-  const filteredTree = useMemo(() => {
-    const visibleIds = new Set<string>()
-    if (!kw.trim()) {
-      for (const o of t.orgs) visibleIds.add(o.id)
-      return { visibleIds }
-    }
-    // 带关键词：若某节点名称命中或其任何子节点命中，则保留
-    const matchSelfOrDescendant = (o: OrgNode): boolean => {
-      if (o.name.includes(kw)) return true
-      const subs = t.orgs.filter(x => x.parentId === o.id)
-      return subs.some(matchSelfOrDescendant)
-    }
-    const walk = (pid: string | null) => {
-      for (const o of t.orgs) {
-        if (o.parentId === pid && matchSelfOrDescendant(o)) {
-          visibleIds.add(o.id)
-          walk(o.id)
-        }
-      }
-    }
-    walk(null)
-    return { visibleIds }
-  }, [t.orgs, kw])
-
-  const treeLineStyle: React.CSSProperties = {
-    position: "relative", paddingLeft: 18,
-  }
-  function renderNode(o: OrgNode, depth: number): React.ReactNode {
-    if (!filteredTree.visibleIds.has(o.id)) return null
-    const children = t.orgs.filter(x => x.parentId === o.id).sort((a, b) => a.name.localeCompare(b.name))
-    const isSel = selected === o.id
-    return (
-      <div key={o.id}>
-        <div onClick={() => setSelected(o.id)} style={{
-          ...treeLineStyle, cursor: "pointer", userSelect: "none",
-          padding: "5px 10px", borderRadius: 6,
-          background: isSel ? "color-mix(in srgb, var(--primary) 10%, transparent)" : "transparent",
+function OrgTreeRow({
+  node,
+  depth,
+  selected,
+  expanded,
+  visibleIds,
+  onSelect,
+  onToggle,
+}: {
+  node: OrgNode
+  depth: number
+  selected: string | null
+  expanded: Set<string>
+  visibleIds: Set<string> | null
+  onSelect: (id: string) => void
+  onToggle: (id: string) => void
+}) {
+  const { t } = useV20()
+  if (visibleIds && !visibleIds.has(node.id)) return null
+  const children = t.orgs.filter((x) => x.parentId === node.id).sort((a, b) => a.name.localeCompare(b.name))
+  const hasKids = children.length > 0
+  const open = visibleIds ? true : expanded.has(node.id)
+  const isSel = selected === node.id
+  return (
+    <div>
+      <div
+        onClick={() => onSelect(node.id)}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "6px",
+          cursor: "pointer",
+          userSelect: "none",
+          padding: "5px 8px",
+          borderRadius: "6px",
+          background: isSel ? "rgba(50,109,255,0.10)" : "transparent",
           color: isSel ? "var(--primary)" : "var(--foreground)",
-          display: "flex", alignItems: "center", gap: 8,
-        }}>
-          <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>{o.type}</span>
-          <span style={{ fontSize: 13 }}>{o.name}</span>
-          {children.length > 0 && <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>({children.length})</span>}
-        </div>
-        {children.map(c => renderNode(c, depth + 1))}
+        }}
+      >
+        {hasKids ? (
+          <span
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggle(node.id)
+            }}
+            style={{ width: "14px", flex: "none", textAlign: "center", fontSize: "10px", color: isSel ? "var(--primary)" : "var(--muted-foreground)", cursor: "pointer" }}
+          >
+            {open ? "▾" : "▸"}
+          </span>
+        ) : (
+          <span style={{ width: "14px", flex: "none" }} />
+        )}
+        <span style={{ fontSize: "13px", fontWeight: isSel ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{node.name}</span>
+        <span style={{ flex: 1 }} />
+        {chipOf(node.type, TYPE_CHIP.fg, TYPE_CHIP.bg)}
       </div>
-    )
-  }
-
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 14 }}>
-      <Card style={{ display: "flex", flexDirection: "column", padding: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 700 }}>组织树</div>
-          <Btn v="ghost" sm onClick={() => setModal({ mode: "add", parentId: null })}>+ 根节点</Btn>
+      {hasKids && open ? (
+        <div style={{ marginLeft: "14px", paddingLeft: "4px", borderLeft: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "1px" }}>
+          {children
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((c) => (
+              <OrgTreeRow key={c.id} node={c} depth={depth + 1} selected={selected} expanded={expanded} visibleIds={visibleIds} onSelect={onSelect} onToggle={onToggle} />
+            ))}
         </div>
-        <SearchBox value={kw} onChange={setKw} placeholder="搜索组织…" />
-        <div style={{ marginTop: 10, maxHeight: 420, overflow: "auto" }}>
-          {t.orgs.filter(o => o.parentId === null).sort((a, b) => a.name.localeCompare(b.name)).map(r => renderNode(r, 0))}
-        </div>
-      </Card>
-      <Card>
-        {selectedOrg ? (() => {
-          const u = usageOf(selectedOrg.id)
-          const isRoot = selectedOrg.parentId === null
-          const canDel = !isRoot && u.postCount === 0 && u.accCount === 0 && u.subCount === 0
-          return (
-            <div>
-              <SectionTitle extra={
-                <div style={{ display: "flex", gap: 8 }}>
-                  <Btn v="ghost" onClick={() => setModal({ mode: "add", parentId: selectedOrg.id })}>+ 新增下级</Btn>
-                  <Btn v="ghost" onClick={() => setModal({ mode: "edit", parentId: selectedOrg.parentId, id: selectedOrg.id })}>编辑</Btn>
-                  <Btn v="danger" disabled={!canDel} title={!canDel ? "存在下级/岗位/账号，禁止删除" : "删除该组织"}
-                    onClick={() => act.editConfig(tt => { tt.orgs = tt.orgs.filter(x => x.id !== selectedOrg.id); setSelected(null) })}
-                  >删除</Btn>
-                </div>
-              }>{selectedOrg.name}</SectionTitle>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 14 }}>
-                <Field label="名称"><div style={{ padding: "8px 10px", fontSize: 13 }}>{selectedOrg.name}</div></Field>
-                <Field label="类型"><Tag c="var(--muted-foreground)">{selectedOrg.type}</Tag></Field>
-                <Field label="上级">
-                  <div style={{ padding: "8px 10px", fontSize: 13 }}>
-                    {selectedOrg.parentId ? t.orgs.find(o => o.id === selectedOrg.parentId)?.name ?? "—" : "根组织"}
-                  </div>
-                </Field>
-                <Field label="引用统计">
-                  <div style={{ padding: "8px 10px", fontSize: 13, display: "flex", gap: 14 }}>
-                    <Tag>岗位 {u.postCount}</Tag>
-                    <Tag>账号 {u.accCount}</Tag>
-                    <Tag>下级 {u.subCount}</Tag>
-                  </div>
-                </Field>
-              </div>
-            </div>
-          )
-        })() : <div style={{ color: "var(--muted-foreground)" }}>未选择组织</div>}
-      </Card>
-      {modal && <OrgModal {...modal} onClose={() => setModal(null)} />}
+      ) : null}
     </div>
   )
 }
 
-function OrgModal({ mode, parentId, id, onClose }: { mode: "add" | "edit"; parentId: string | null; id?: string; onClose: () => void }) {
+function OrgDrawer({ mode, parentId, id, onClose }: { mode: "add" | "edit"; parentId: string | null; id?: string; onClose: () => void }) {
   const { t, act } = useV20()
-  const editing = mode === "edit" ? t.orgs.find(o => o.id === id) : undefined
+  const editing = mode === "edit" && id ? t.orgs.find((o) => o.id === id) ?? null : null
   const [name, setName] = useState(editing?.name ?? "")
-  const [type, setType] = useState<OrgType>(editing?.type ?? ORG_TYPE_BY_TPL[t.meta.template][0].type)
-  const parentCandidates = parentId === null
-    ? [{ id: "root", name: "(根)", type: "根" as OrgType }]
-    : t.orgs.map(o => ({ id: o.id, name: o.name, type: o.type }))
-  const [parent, setParent] = useState(parentId === null ? "root" : parentId)
-  const [err, setErr] = useState<string | null>(null)
-
-  const opts = ORG_TYPE_BY_TPL[t.meta.template]
-
-  return (
-    <Modal w={480} onClose={onClose} title={mode === "add" ? "新增组织" : "编辑组织"} footer={
-      <>
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={() => {
-          if (!name.trim()) { setErr("名称必填"); return }
-          const p = parent === "root" ? null : parent
-          if (mode === "add") {
-            act.editConfig(tt => { tt.orgs.push({ id: nid("o"), name: name.trim(), type, parentId: p }) })
-          } else if (id) {
-            act.editConfig(tt => { const o = tt.orgs.find(x => x.id === id); if (o) { o.name = name.trim(); o.type = type; o.parentId = p } })
-          }
-          onClose()
-        }}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 14 }}>
-        <Field label="名称" required err={err ?? undefined}>
-          <TextInput err={!!err} value={name} onChange={e => { setName(e.target.value); if (err) setErr(null) }} />
-        </Field>
-        <Field label="类型" required>
-          <Select value={type} onChange={e => setType(e.target.value as OrgType)}>
-            {opts.map(x => <option key={x.type} value={x.type}>{x.label}</option>)}
-          </Select>
-        </Field>
-        <Field label="上级">
-          {mode === "add" && parentId === null ? (
-            <Tag>根组织</Tag>
-          ) : (
-            <Select value={parent} onChange={e => setParent(e.target.value)}>
-              {mode === "add" && parentId === null && <option value="root">(根)</option>}
-              {mode === "add" ? parentCandidates.map(p => <option key={p.id} value={p.id}>{p.name} · {p.type}</option>)
-                : t.orgs.filter(o => o.id !== id).map(p => <option key={p.id} value={p.id}>{p.name} · {p.type}</option>)}
-            </Select>
-          )}
-        </Field>
-      </div>
-    </Modal>
-  )
-}
-
-/* —— 岗位表 —— */
-
-function PostTable() {
-  const { t, act } = useV20()
-  const [open, setOpen] = useState<Post | null>(null)
-
-  const cols = [
-    { k: "name", label: "岗位", w: 150 },
-    { k: "org", label: "组织", w: 160 },
-    { k: "role", label: "角色", w: 140 },
-    { k: "events", label: "负责的事件", w: 200 },
-    { k: "areas", label: "负责的空间单元", w: 180 },
-    { k: "people", label: "人员（自动聚合）", w: 160 },
-  ]
-
-  return (
-    <div>
-      <Card>
-        <SectionTitle extra={<Btn v="ghost" onClick={() => setOpen({ id: "", name: "", orgId: t.orgs[0]?.id ?? "", roleId: t.roles[0]?.id ?? "", events: [{ level: "all" }], areas: [t.meta.rootArea] })}>+ 新建岗位</Btn>}>岗位</SectionTitle>
-        <Table cols={cols} empty="暂无岗位">
-          {t.posts.map(p => {
-            const org = t.orgs.find(o => o.id === p.orgId)?.name ?? "—"
-            const role = t.roles.find(r => r.id === p.roleId)?.name ?? "—"
-            const people = t.accounts.filter(a => a.postId === p.id)
-            return (
-              <tr key={p.id} onClick={() => setOpen(p)} style={{ cursor: "pointer" }}>
-                <Td>{p.name}</Td>
-                <Td>{org}</Td>
-                <Td>{role}</Td>
-                <Td>{p.events.map(fmtEventRef).join(" / ") || "不限"}</Td>
-                <Td>{p.areas.join(" / ") || "不限"}</Td>
-                <Td>{people.length ? people.map(a => a.name).join("、") : <span style={{ color: "var(--muted-foreground)" }}>—</span>}</Td>
-              </tr>
-            )
-          })}
-        </Table>
-      </Card>
-      {open && <PostDrawer post={open} onClose={() => setOpen(null)} />}
-    </div>
-  )
-}
-
-function PostDrawer({ post, onClose }: { post: Post; onClose: () => void }) {
-  const { t, act } = useV20()
-  const isEdit = !!post.id
-  const [draft, setDraft] = useState<Post>(post)
-  const [eventsText, setEventsText] = useState<string>(post.events.map(fmtEventRef).join("\n") || "不限")
-  const [areasText, setAreasText] = useState<string>(post.areas.join("\n") || t.meta.rootArea)
-  const [errs, setErrs] = useState<Record<string, string>>({})
-
-  const parseEvents = (txt: string): EventRef[] => {
-    const lines = txt.split("\n").map(s => s.trim()).filter(Boolean)
-    if (lines.length === 0 || (lines.length === 1 && lines[0] === "不限")) return [{ level: "all" }]
-    return lines.map(line => {
-      if (line === "不限") return { level: "all" }
-      if (line.startsWith("小类：") || line.startsWith("小：")) return { level: "minor", value: line.replace(/^(小类[:：]|小[:：])/, "").trim() }
-      if (line.startsWith("大类：") || line.startsWith("大：")) return { level: "major", value: line.replace(/^(大类[:：]|大[:：])/, "").trim() }
-      if (line.startsWith("类：") || line.startsWith("分类：")) return { level: "category", value: line.replace(/^(分类[:：]|类[:：])/, "").trim() }
-      return { level: "minor", value: line }
-    })
-  }
-
+  const [type, setType] = useState<OrgType>(editing?.type ?? ORG_TYPE_BY_TPL[t.meta.template][0])
+  const [parent, setParent] = useState<string>(mode === "add" ? (parentId ?? "") : editing?.parentId ?? "")
+  const [err, setErr] = useState("")
+  const isRootAdd = mode === "add" && parentId === null
+  const candidates = t.orgs.filter((o) => o.id !== id && !(editing && orgSubtree(t.orgs, editing.id).has(o.id) && o.id !== editing.id))
   const save = () => {
-    const errs: Record<string, string> = {}
-    if (!draft.name.trim()) errs.name = "岗位必填"
-    if (!draft.orgId) errs.org = "组织必填"
-    if (!draft.roleId) errs.role = "角色必填"
-    setErrs(errs)
-    if (Object.keys(errs).length > 0) return
-    const events = parseEvents(eventsText)
-    const areas = areasText.split("\n").map(s => s.trim()).filter(Boolean)
-    if (isEdit) {
-      act.editConfig(tt => { const p = tt.posts.find(x => x.id === post.id); if (p) Object.assign(p, { name: draft.name.trim(), orgId: draft.orgId, roleId: draft.roleId, events, areas }) })
-    } else {
-      act.editConfig(tt => { tt.posts.push({ id: nid("p"), name: draft.name.trim(), orgId: draft.orgId, roleId: draft.roleId, events, areas }) })
+    if (!name.trim()) {
+      setErr("请填写组织名称")
+      return
     }
+    act.editConfig((tt) => {
+      if (mode === "edit" && editing) {
+        const org = tt.orgs.find((o) => o.id === editing.id)
+        if (org) {
+          org.name = name.trim()
+          org.type = type
+          if (!isRootAdd) org.parentId = parent || null
+        }
+      } else {
+        tt.orgs.push({ id: nid(), name: name.trim(), type, parentId: isRootAdd ? null : parent || null })
+      }
+    })
     onClose()
   }
-
-  const people = t.accounts.filter(a => a.postId === post.id)
-
   return (
-    <Drawer w={560} onClose={onClose} title={isEdit ? `岗位 · ${post.name}` : "新建岗位"} footer={
-      <>
-        {isEdit && <Btn v="danger" onClick={() => {
-          if (people.length > 0) { alert(`该岗位有 ${people.length} 个账号，禁止删除`); return }
-          act.editConfig(tt => { tt.posts = tt.posts.filter(x => x.id !== post.id) }); onClose()
-        }} disabled={people.length > 0}>删除</Btn>}
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={save}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 14 }}>
-        <Field label="岗位名称" required err={errs.name}>
-          <TextInput err={!!errs.name} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
+    <Drawer
+      title={mode === "edit" ? "编辑组织" : isRootAdd ? "新增根组织" : "新增下级组织"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="组织名称" err={err}>
+          <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="请输入组织名称" />
         </Field>
-        <Field label="所属组织" required err={errs.org}>
-          <Select err={!!errs.org} value={draft.orgId} onChange={e => setDraft({ ...draft, orgId: e.target.value })}>
-            {t.orgs.map(o => <option key={o.id} value={o.id}>{o.name} · {o.type}</option>)}
-          </Select>
+        <Field label="组织类型">
+          <select style={S.input} value={type} onChange={(e) => setType(e.target.value as OrgType)}>
+            {ORG_TYPE_BY_TPL[t.meta.template].map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
+          </select>
         </Field>
-        <Field label="绑定角色" required err={errs.role}>
-          <Select err={!!errs.role} value={draft.roleId} onChange={e => setDraft({ ...draft, roleId: e.target.value })}>
-            {t.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </Select>
+        <Field label="上级组织">
+          {isRootAdd ? (
+            <div style={{ fontSize: "12px", color: "var(--muted-foreground)", padding: "6px 0" }}>根组织（无上级）</div>
+          ) : (
+            <select style={S.input} value={parent} onChange={(e) => setParent(e.target.value)}>
+              {candidates.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          )}
         </Field>
-        <Field label="负责的事件（每行一条，支持 小类：xxx / 大类：xxx / 类：xxx / 不限）">
-          <TextArea value={eventsText} onChange={e => setEventsText(e.target.value)} />
-        </Field>
-        <Field label="负责的空间单元（每行一条具体街道/片区/根区域；根区域已预置）">
-          <TextArea value={areasText} onChange={e => setAreasText(e.target.value)} />
-        </Field>
-      </div>
+      </FormStack>
     </Drawer>
   )
 }
 
-/* —— 角色 —— */
-
-const ALL_MENUS = [
-  { k: "dashboard", label: "工作台" },
-  { k: "realtime", label: "AI 实时治理" },
-  { k: "archive", label: "事件档案" },
-  { k: "statistics", label: "效率统计" },
-  { k: "workbench", label: "治理工作台" },
-  { k: "config", label: "治理配置" },
-] as const
-
-const LIVE_TABS = [
-  { k: "recognition", label: "全量识别" },
-  { k: "accept", label: "待受理" },
-  { k: "dispose", label: "待处置" },
-  { k: "verify", label: "待核查" },
-] as const
-
-function RolePanel() {
+function OrgPage({ goTo }: { goTo: (k: string) => void }) {
   const { t, act } = useV20()
-  const [open, setOpen] = useState<RoleDef | null>(null)
-
+  const [kw, setKw] = useState("")
+  const [selected, setSelected] = useState<string | null>(t.orgs[0]?.id ?? null)
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(t.orgs.filter((o) => t.orgs.some((x) => x.parentId === o.id)).map((o) => o.id)))
+  const [drawer, setDrawer] = useState<null | { mode: "add" | "edit"; parentId: string | null; id?: string }>(null)
+  const [confirmDel, setConfirmDel] = useState(false)
+  const sel = selected ? t.orgs.find((o) => o.id === selected) ?? null : null
+  const visibleIds = useMemo(() => {
+    const q = kw.trim()
+    if (!q) return null
+    const hit = new Set(t.orgs.filter((o) => o.name.includes(q)).map((o) => o.id))
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const o of t.orgs) {
+        if (hit.has(o.id) && o.parentId && !hit.has(o.parentId)) {
+          hit.add(o.parentId)
+          grew = true
+        }
+      }
+    }
+    return hit
+  }, [kw, t.orgs])
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const orgRef = sel ? refCheck(t, "org", sel.id) : { ok: false }
+  const parentName = sel ? (sel.parentId ? t.orgs.find((o) => o.id === sel.parentId)?.name ?? "—" : "根组织") : ""
+  const subCount = sel ? t.orgs.filter((o) => o.parentId === sel.id).length : 0
+  const posts = sel ? t.posts.filter((p) => p.orgId === sel.id) : []
+  const accs = sel ? t.accounts.filter((a) => a.orgId === sel.id) : []
+  const delOrg = () => {
+    if (!sel) return
+    const fallback = sel.parentId ?? t.orgs.find((o) => o.id !== sel.id && o.parentId === null)?.id ?? null
+    act.editConfig((tt) => {
+      const kids = orgSubtree(tt.orgs, sel.id)
+      tt.orgs = tt.orgs.filter((o) => !kids.has(o.id))
+      tt.posts = tt.posts.filter((p) => p.orgId !== sel.id && !kids.has(p.orgId))
+      tt.accounts = tt.accounts.filter((a) => a.orgId !== sel.id && !kids.has(a.orgId))
+    })
+    setSelected(fallback)
+    setConfirmDel(false)
+  }
+  const roleName = (roleId: string) => t.roles.find((r) => r.id === roleId)?.name ?? "—"
   return (
     <div>
-      <Card>
-        <SectionTitle extra={<Btn v="ghost" onClick={() => setOpen({ id: "", name: "", menus: [], liveTabs: [], configPages: [], actions: [] })}>+ 新建角色</Btn>}>角色</SectionTitle>
-        <Table cols={[
-          { k: "name", label: "角色", w: 180 },
-          { k: "menus", label: "功能权限", w: 240 },
-          { k: "liveTabs", label: "AI 实时治理页签", w: 220 },
-          { k: "actions", label: "操作权限（原子动作数）", w: 200 },
-        ]} empty="暂无角色">
-          {t.roles.map(r => (
-            <tr key={r.id} onClick={() => setOpen(r)} style={{ cursor: "pointer" }}>
-              <Td>{r.name}</Td>
-              <Td>{r.menus.map(m => ALL_MENUS.find(x => x.k === m)?.label ?? m).join(" / ") || "—"}</Td>
-              <Td>{r.liveTabs.map(x => LIVE_TABS.find(l => l.k === x)?.label ?? x).join(" / ") || "—"}</Td>
-              <Td><Tag>{r.actions.length} 项</Tag></Td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
-      {open && <RoleDrawer role={open} onClose={() => setOpen(null)} />}
+      <BreadCrumb trail={["组织机构", "组织"]} />
+      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: "14px", alignItems: "start" }}>
+        <div style={{ ...S.card, padding: "12px" }}>
+          <input style={{ ...S.search, width: "100%", maxWidth: "100%" }} placeholder="搜索组织名称" value={kw} onChange={(e) => setKw(e.target.value)} />
+          <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "1px", maxHeight: "460px", overflowY: "auto" }}>
+            {t.orgs
+              .filter((o) => o.parentId === null)
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((o) => (
+                <OrgTreeRow key={o.id} node={o} depth={0} selected={selected} expanded={expanded} visibleIds={visibleIds} onSelect={setSelected} onToggle={toggle} />
+              ))}
+            {t.orgs.length === 0 ? <div style={S.empty}>暂无组织</div> : null}
+          </div>
+          <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border)" }}>
+            <button type="button" style={S.btnLink} onClick={() => setDrawer({ mode: "add", parentId: null })}>
+              + 新增根组织
+            </button>
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          {sel ? (
+            <div style={S.card}>
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px", padding: "14px 16px" }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <span style={{ fontSize: "18px", fontWeight: 800 }}>{sel.name}</span>
+                    {chipOf(sel.type, TYPE_CHIP.fg, TYPE_CHIP.bg)}
+                  </div>
+                  <div style={{ display: "flex", gap: "14px", fontSize: "11px", color: "var(--muted-foreground)", marginTop: "8px", flexWrap: "wrap" }}>
+                    <span>上级：{parentName}</span>
+                    <span>下级：{subCount} 个</span>
+                    <span>岗位：{posts.length} 个</span>
+                    <span>账号：{accs.length} 个</span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "8px", flex: "none", alignItems: "center" }}>
+                  <button type="button" style={S.btnPrimary} onClick={() => setDrawer({ mode: "add", parentId: sel.id })}>
+                    新增下级
+                  </button>
+                  <button type="button" style={S.btnSecondary} onClick={() => setDrawer({ mode: "edit", parentId: sel.parentId, id: sel.id })}>
+                    编辑名称
+                  </button>
+                  <GuardLink check={orgRef} onGuarded={() => setConfirmDel(true)}>
+                    删除
+                  </GuardLink>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div style={S.card}>
+              <div style={S.empty}>请在左侧选择组织，或新增根组织</div>
+            </div>
+          )}
+          <div style={S.card}>
+            <div style={S.cardHead}>
+              <div style={S.cardTitle}>岗位</div>
+              <div style={S.cardNote}>共 {posts.length} 个</div>
+            </div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={S.table}>
+                <thead>
+                  <tr>
+                    <th style={S.th}>岗位名称</th>
+                    <th style={S.th}>关联角色</th>
+                    <th style={S.th}>事件范围</th>
+                    <th style={S.th}>责任区域</th>
+                    <th style={S.th}>在岗人员</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {posts.map((p) => (
+                    <tr key={p.id}>
+                      <td style={{ ...S.td, ...S.tdName }}>{p.name}</td>
+                      <td style={S.td}>{roleName(p.roleId)}</td>
+                      <td style={S.td}>{p.events.map((x) => fmtEventRef(x)).join(" / ") || "不限"}</td>
+                      <td style={S.td}>{p.areas.join(" / ") || "不限"}</td>
+                      <td style={S.td}>{t.accounts.filter((a) => a.postId === p.id).map((a) => a.name).join("、") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {posts.length === 0 ? <div style={S.empty}>该组织下暂无岗位</div> : null}
+            </div>
+            <div style={{ padding: "8px 16px 12px", borderTop: "1px solid var(--border)" }}>
+              <button type="button" style={S.btnLink} onClick={() => goTo("post")}>
+                前往岗位管理 ›
+              </button>
+            </div>
+          </div>
+          <div style={S.card}>
+            <div style={S.cardHead}>
+              <div style={S.cardTitle}>账号</div>
+              <div style={S.cardNote}>共 {accs.length} 个</div>
+            </div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={S.table}>
+                <thead>
+                  <tr>
+                    <th style={S.th}>姓名</th>
+                    <th style={S.th}>手机</th>
+                    <th style={S.th}>岗位</th>
+                    <th style={S.th}>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {accs.map((a) => (
+                    <tr key={a.id}>
+                      <td style={{ ...S.td, ...S.tdName }}>{a.name}</td>
+                      <td style={S.td}>{a.phone}</td>
+                      <td style={S.td}>{t.posts.find((p) => p.id === a.postId)?.name ?? "—"}</td>
+                      <td style={S.td}>
+                        <Chip status={a.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {accs.length === 0 ? <div style={S.empty}>该组织下暂无账号</div> : null}
+            </div>
+          </div>
+        </div>
+      </div>
+      {drawer ? <OrgDrawer mode={drawer.mode} parentId={drawer.parentId} id={drawer.id} onClose={() => setDrawer(null)} /> : null}
+      {confirmDel && sel ? (
+        <ConfirmModal
+          title="删除组织"
+          body={`确认删除组织「${sel.name}」？${subCount > 0 ? `其下 ${subCount} 个下级组织将一并删除。` : ""}删除后不可恢复。`}
+          confirmText="删除"
+          onConfirm={delOrg}
+          onClose={() => setConfirmDel(false)}
+        />
+      ) : null}
     </div>
   )
 }
 
-function RoleDrawer({ role, onClose }: { role: RoleDef; onClose: () => void }) {
+/* ───────────────────────── 岗位 ───────────────────────── */
+
+function PostDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
-  const isEdit = !!role.id
-  const [draft, setDraft] = useState<RoleDef>(role)
-  const [err, setErr] = useState<string | null>(null)
-
-  const toggle = <K extends keyof RoleDef>(k: K, v: RoleDef[K] extends (infer U)[] ? U : never) => {
-    const arr = (draft[k] as unknown as any) as unknown[]
-    const next = arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v]
-    setDraft({ ...draft, [k]: next } as RoleDef)
-  }
-  const toggleAction = (code: ActionCode) => {
-    const has = draft.actions.includes(code)
-    if (has) {
-      setDraft({ ...draft, actions: draft.actions.filter(a => a !== code) })
-    } else {
-      // 勾选 10（外场）时置灰 11/12/13，这里阻止手动勾选 11/12/13 当外场没选时，实际需求是选了 10 才不能直接操作 11/12/13
-      setDraft({ ...draft, actions: [...draft.actions, code] })
-    }
-  }
-  const hasField = draft.actions.includes("verify:field_feedback")
-  const fieldLockedIds = new Set<string>(FIELD_LOCKED_ACTIONS)
-
+  const editing = id ? t.posts.find((p) => p.id === id) ?? null : null
+  const [name, setName] = useState(editing?.name ?? "")
+  const [orgId, setOrgId] = useState(editing?.orgId ?? t.orgs[0]?.id ?? "")
+  const [roleId, setRoleId] = useState(editing?.roleId ?? t.roles[0]?.id ?? "")
+  const [events, setEvents] = useState((editing?.events ?? [{ level: "all" } as EventRef]).map((x) => fmtEventRef(x)).join("、"))
+  const [areas, setAreas] = useState((editing?.areas ?? [t.meta.rootArea]).join("、"))
+  const [err, setErr] = useState("")
   const save = () => {
-    if (!draft.name.trim()) { setErr("角色名必填"); return }
-    if (isEdit) {
-      act.editConfig(tt => { const r = tt.roles.find(x => x.id === role.id); if (r) Object.assign(r, { name: draft.name.trim(), menus: draft.menus, liveTabs: draft.liveTabs, configPages: draft.configPages, actions: draft.actions }) })
-    } else {
-      act.editConfig(tt => { tt.roles.push({ id: nid("r"), name: draft.name.trim(), menus: draft.menus, liveTabs: draft.liveTabs, configPages: draft.configPages, actions: draft.actions }) })
+    if (!name.trim()) {
+      setErr("请填写岗位名称")
+      return
     }
+    act.editConfig((tt) => {
+      if (editing) {
+        const p = tt.posts.find((x) => x.id === editing.id)
+        if (p) {
+          p.name = name.trim()
+          p.orgId = orgId
+          p.roleId = roleId
+          p.events = parseEventInput(events)
+          p.areas = areas.split(/[、,，]/).map((s) => s.trim()).filter(Boolean)
+        }
+      } else {
+        tt.posts.push({
+          id: nid(),
+          name: name.trim(),
+          orgId,
+          roleId,
+          events: parseEventInput(events),
+          areas: areas.split(/[、,，]/).map((s) => s.trim()).filter(Boolean),
+        })
+      }
+    })
     onClose()
   }
-
-  const postCount = isEdit ? t.posts.filter(p => p.roleId === role.id).length : 0
-
-  const byGroup = (g: "受理" | "处置" | "核查" | "跨级") => ACTION_DEFS.filter(a => a.group === g)
-
-  const checkboxRowStyle = (isLocked: boolean): React.CSSProperties => ({
-    display: "flex", alignItems: "center", gap: 8, padding: "5px 0",
-    color: isLocked ? "var(--muted-foreground)" : "var(--foreground)",
-    cursor: isLocked ? "not-allowed" : "pointer",
-  })
-
   return (
-    <Drawer w={620} onClose={onClose} title={isEdit ? `角色 · ${role.name}` : "新建角色"} footer={
-      <>
-        {isEdit && <Btn v="danger" disabled={postCount > 0} title={postCount > 0 ? `有 ${postCount} 个岗位引用，禁止删除` : ""} onClick={() => {
-          act.editConfig(tt => { tt.roles = tt.roles.filter(x => x.id !== role.id) }); onClose()
-        }}>删除</Btn>}
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={save}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 18 }}>
-        <Field label="角色名称" required err={err ?? undefined}>
-          <TextInput err={!!err} value={draft.name} onChange={e => { setDraft({ ...draft, name: e.target.value }); if (err) setErr(null) }} />
+    <Drawer
+      title={editing ? "编辑岗位" : "新建岗位"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="岗位名称" err={err}>
+          <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="如：网格巡查员" />
         </Field>
-        <div>
-          <SectionTitle>功能权限（菜单勾选）</SectionTitle>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-            {ALL_MENUS.map(m => (
-              <label key={m.k} style={checkboxRowStyle(false)}>
-                <input type="checkbox" checked={draft.menus.includes(m.k)} onChange={() => toggle("menus", m.k as any)} />
-                <span>{m.label}</span>
+        <Field label="所属组织">
+          <select style={S.input} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
+            {t.orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="绑定角色">
+          <select style={S.input} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+            {t.roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="负责的事件" hint="顿号分隔，留空表示不限">
+          <textarea style={S.textarea} value={events} onChange={(e) => setEvents(e.target.value)} placeholder="如：小类：占道经营、大类：市容环境" />
+        </Field>
+        <Field label="负责的空间单元" hint="顿号分隔">
+          <textarea style={S.textarea} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="如：东华门街道" />
+        </Field>
+      </FormStack>
+    </Drawer>
+  )
+}
+
+function parseEventInput(text: string): EventRef[] {
+  const parts = text.split(/[、,，]/).map((s) => s.trim()).filter(Boolean)
+  if (parts.length === 0) return [{ level: "all" }]
+  const out: EventRef[] = []
+  for (const p of parts) {
+    if (p === "全部事件") {
+      out.push({ level: "all" })
+      continue
+    }
+    if (p.startsWith("小类：")) out.push({ level: "minor", value: p.slice(3) })
+    else if (p.startsWith("大类：")) out.push({ level: "major", value: p.slice(3) })
+    else if (p.startsWith("分类：")) out.push({ level: "category", value: p.slice(3) })
+    else out.push({ level: "minor", value: p })
+  }
+  return out
+}
+
+function PostPage() {
+  const { t, act } = useV20()
+  const [kw, setKw] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = t.posts.filter((p) => {
+    const q = kw.trim()
+    if (!q) return true
+    const org = t.orgs.find((o) => o.id === p.orgId)?.name ?? ""
+    const role = t.roles.find((r) => r.id === p.roleId)?.name ?? ""
+    return p.name.includes(q) || org.includes(q) || role.includes(q)
+  })
+  const del = delId ? t.posts.find((p) => p.id === delId) ?? null : null
+  return (
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>岗位</div>
+        <div style={S.cardNote}>岗位绑定角色与负责事件范围，账号隶属于岗位</div>
+      </div>
+      <div style={S.toolbar}>
+        <input style={S.search} placeholder="搜索岗位 / 组织 / 角色" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新建岗位
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>岗位名称</th>
+              <th style={S.th}>所属组织</th>
+              <th style={S.th}>关联角色</th>
+              <th style={S.th}>事件范围</th>
+              <th style={S.th}>责任区域</th>
+              <th style={S.th}>在岗人员</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => {
+              const ref = refCheck(t, "post", p.id)
+              return (
+                <tr key={p.id}>
+                  <td style={{ ...S.td, ...S.tdName }}>{p.name}</td>
+                  <td style={S.td}>{t.orgs.find((o) => o.id === p.orgId)?.name ?? "—"}</td>
+                  <td style={S.td}>{t.roles.find((r) => r.id === p.roleId)?.name ?? "—"}</td>
+                  <td style={S.td}>{p.events.map((x) => fmtEventRef(x)).join(" / ") || "不限"}</td>
+                  <td style={S.td}>{p.areas.join(" / ") || "不限"}</td>
+                  <td style={S.td}>{t.accounts.filter((a) => a.postId === p.id).map((a) => a.name).join("、") || "—"}</td>
+                  <td style={{ ...S.td, ...S.tdActions }}>
+                    <button type="button" style={S.btnLink} onClick={() => setOpenId(p.id)}>
+                      编辑
+                    </button>
+                    <GuardLink check={ref} onGuarded={() => setDelId(p.id)}>
+                      删除
+                    </GuardLink>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无岗位</div> : null}
+      </div>
+      {openId !== null ? <PostDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除岗位"
+          body={`确认删除岗位「${del.name}」？删除后不可恢复。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.posts = tt.posts.filter((x) => x.id !== del.id)
+              tt.accounts.forEach((a) => {
+                if (a.postId === del.id) a.postId = ""
+              })
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/* ───────────────────────── 角色 ───────────────────────── */
+
+const ALL_MENUS: { k: MenuId; label: string }[] = [
+  { k: "dashboard", label: "治理驾驶舱" },
+  { k: "realtime", label: "AI实时治理" },
+  { k: "archive", label: "档案中心" },
+  { k: "statistics", label: "统计看板" },
+  { k: "workbench", label: "我的工作台" },
+]
+
+const LIVE_TABS: { k: LiveTabId; label: string }[] = [
+  { k: "recognition", label: "智能识别" },
+  { k: "accept", label: "受理工单" },
+  { k: "dispose", label: "处置工单" },
+  { k: "verify", label: "核查工单" },
+]
+
+function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const { t, act } = useV20()
+  const editing = id ? t.roles.find((r) => r.id === id) ?? null : null
+  const [name, setName] = useState(editing?.name ?? "")
+  const [menus, setMenus] = useState<string[]>(editing?.menus ?? ["realtime"])
+  const [liveTabs, setLiveTabs] = useState<string[]>(editing?.liveTabs ?? ["recognition", "accept", "dispose", "verify"])
+  const [actions, setActions] = useState<ActionCode[]>(editing?.actions ?? ["accept:dispatch"])
+  const [err, setErr] = useState("")
+  const hasField = actions.some((a) => FIELD_LOCKED_ACTIONS.includes(a))
+  const toggleAction = (code: ActionCode) => {
+    if (FIELD_LOCKED_ACTIONS.includes(code) && !actions.includes(code) && !hasField) return
+    setActions((prev) => (prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]))
+  }
+  const save = () => {
+    if (!name.trim()) {
+      setErr("请填写角色名称")
+      return
+    }
+    act.editConfig((tt) => {
+      if (editing) {
+        const r = tt.roles.find((x) => x.id === editing.id)
+        if (r) {
+          r.name = name.trim()
+          r.menus = menus as RoleDef["menus"]
+          r.liveTabs = liveTabs as RoleDef["liveTabs"]
+          r.actions = actions
+        }
+      } else {
+        tt.roles.push({ id: nid(), name: name.trim(), menus: menus as RoleDef["menus"], liveTabs: liveTabs as RoleDef["liveTabs"], configPages: [], actions })
+      }
+    })
+    onClose()
+  }
+  const groups = Array.from(new Set(ACTION_DEFS.map((a) => a.group)))
+  return (
+    <Drawer
+      title={editing ? "编辑角色" : "新建角色"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="角色名称" err={err}>
+          <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="如：网格巡查员" />
+        </Field>
+        <Field label="功能权限">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px" }}>
+            {ALL_MENUS.map((m) => (
+              <label key={m.k} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={menus.includes(m.k)}
+                  onChange={() => setMenus((prev) => (prev.includes(m.k) ? prev.filter((x) => x !== m.k) : [...prev, m.k]))}
+                />
+                {m.label}
               </label>
             ))}
           </div>
-        </div>
-        <div>
-          <SectionTitle>AI 实时治理 · 可见页签</SectionTitle>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-            {LIVE_TABS.map(tb => (
-              <label key={tb.k} style={checkboxRowStyle(false)}>
-                <input type="checkbox" checked={draft.liveTabs.includes(tb.k)} onChange={() => toggle("liveTabs", tb.k as any)} />
-                <span>{tb.label}</span>
+        </Field>
+        <Field label="AI实时治理页签">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px" }}>
+            {LIVE_TABS.map((m) => (
+              <label key={m.k} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={liveTabs.includes(m.k)}
+                  onChange={() => setLiveTabs((prev) => (prev.includes(m.k) ? prev.filter((x) => x !== m.k) : [...prev, m.k]))}
+                />
+                {m.label}
               </label>
             ))}
           </div>
-        </div>
-        <div>
-          <SectionTitle extra={hasField ? <Tag c="var(--status-warning)">已选 外场核查回传 · 终审与闭环置灰</Tag> : undefined}>操作权限（原子动作）</SectionTitle>
-          <div style={{ display: "grid", gap: 10 }}>
-            {(["受理", "处置", "核查", "跨级"] as const).map(g => (
+        </Field>
+        <Field label="操作权限" hint={hasField ? "已开启带字段记录，处置相关权限自动锁定" : undefined}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {groups.map((g) => (
               <div key={g}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted-foreground)", marginBottom: 4 }}>{g}</div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "4px 10px" }}>
-                  {byGroup(g).map(a => {
-                    const locked = hasField && fieldLockedIds.has(a.code)
+                <div style={{ ...S.fieldLabel, marginBottom: "6px" }}>{g}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                  {ACTION_DEFS.filter((a) => a.group === g).map((a) => {
+                    const locked = FIELD_LOCKED_ACTIONS.includes(a.code) && !actions.includes(a.code) && !hasField
                     return (
-                      <label key={a.code} style={checkboxRowStyle(locked)} title={locked ? "外场核查回传已勾选，该动作置灰" : ""}>
-                        <input type="checkbox" disabled={locked} checked={draft.actions.includes(a.code)} onChange={() => toggleAction(a.code)} />
-                        <span>{a.name}</span>
+                      <label
+                        key={a.code}
+                        style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", cursor: locked ? "not-allowed" : "pointer", color: locked ? "var(--muted-foreground)" : "var(--foreground)" }}
+                        title={locked ? "需先勾选任一带字段记录的核查权限" : undefined}
+                      >
+                        <input type="checkbox" checked={actions.includes(a.code)} disabled={locked} onChange={() => toggleAction(a.code)} />
+                        {a.name}
                       </label>
                     )
                   })}
@@ -612,740 +830,1447 @@ function RoleDrawer({ role, onClose }: { role: RoleDef; onClose: () => void }) {
               </div>
             ))}
           </div>
-        </div>
-      </div>
+        </Field>
+      </FormStack>
     </Drawer>
   )
 }
 
-/* —— 账号表 —— */
-
-function AccountTable() {
+function RolePage() {
   const { t, act } = useV20()
-  const [open, setOpen] = useState<Account | null>(null)
-
-  const phoneUniq = (phone: string, id?: string) =>
-    t.accounts.filter(a => a.phone === phone && (id ? a.id !== id : true)).length === 0
-
-  const cols = [
-    { k: "name", label: "姓名", w: 110 },
-    { k: "phone", label: "手机号（11 位 · 租户唯一）", w: 180 },
-    { k: "org", label: "组织", w: 160 },
-    { k: "post", label: "岗位", w: 150 },
-    { k: "status", label: "状态", w: 90 },
-  ]
-
+  const [kw, setKw] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = t.roles.filter((r) => !kw.trim() || r.name.includes(kw.trim()))
+  const del = delId ? t.roles.find((r) => r.id === delId) ?? null : null
   return (
-    <div>
-      <Card>
-        <SectionTitle extra={<Btn v="ghost" onClick={() => setOpen({ id: "", name: "", phone: "", orgId: t.orgs[0]?.id ?? "", postId: t.posts[0]?.id ?? "", status: "启用" })}>+ 新建账号</Btn>}>账号</SectionTitle>
-        <Table cols={cols} empty="暂无账号">
-          {t.accounts.map(a => {
-            const org = t.orgs.find(o => o.id === a.orgId)?.name ?? "—"
-            const post = t.posts.find(p => p.id === a.postId)?.name ?? "—"
-            const phoneErr = a.phone.length !== 11 || !phoneUniq(a.phone, a.id)
-            return (
-              <tr key={a.id} onClick={() => setOpen(a)} style={{ cursor: "pointer" }}>
-                <Td>{a.name}</Td>
-                <Td><span style={{ color: phoneErr ? "var(--status-invalid)" : "var(--foreground)" }}>{a.phone || "—"}</span></Td>
-                <Td>{org}</Td>
-                <Td>{post}</Td>
-                <Td>{a.status === "启用" ? <Tag c="var(--status-closed)">启用</Tag> : <Tag c="var(--muted-foreground)">停用</Tag>}</Td>
-              </tr>
-            )
-          })}
-        </Table>
-      </Card>
-      {open && <AccountDrawer account={open} onClose={() => setOpen(null)} />}
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>角色</div>
+        <div style={S.cardNote}>角色决定功能菜单、实时治理页签与操作权限</div>
+      </div>
+      <div style={S.toolbar}>
+        <input style={S.search} placeholder="搜索角色名称" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新建角色
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>角色名称</th>
+              <th style={S.th}>功能权限</th>
+              <th style={S.th}>实时治理页签</th>
+              <th style={S.th}>操作权限数</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const ref = refCheck(t, "role", r.id)
+              return (
+                <tr key={r.id}>
+                  <td style={{ ...S.td, ...S.tdName }}>{r.name}</td>
+                  <td style={S.td}>{r.menus.map((m) => ALL_MENUS.find((x) => x.k === m)?.label ?? m).join("、") || "—"}</td>
+                  <td style={S.td}>{r.liveTabs.map((m) => LIVE_TABS.find((x) => x.k === m)?.label ?? m).join("、") || "—"}</td>
+                  <td style={S.td}>{r.actions.length} 项</td>
+                  <td style={{ ...S.td, ...S.tdActions }}>
+                    <button type="button" style={S.btnLink} onClick={() => setOpenId(r.id)}>
+                      编辑
+                    </button>
+                    <GuardLink check={ref} onGuarded={() => setDelId(r.id)}>
+                      删除
+                    </GuardLink>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无角色</div> : null}
+      </div>
+      {openId !== null ? <RoleDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除角色"
+          body={`确认删除角色「${del.name}」？删除后不可恢复。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.roles = tt.roles.filter((x) => x.id !== del.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
     </div>
   )
 }
 
-function AccountDrawer({ account, onClose }: { account: Account; onClose: () => void }) {
+/* ───────────────────────── 账号 ───────────────────────── */
+
+function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
-  const isEdit = !!account.id
-  const [draft, setDraft] = useState<Account>(account)
-  const [errs, setErrs] = useState<Record<string, string>>({})
-
-  const phoneUniq = (phone: string, id?: string) =>
-    t.accounts.filter(a => a.phone === phone && (id ? a.id !== id : true)).length === 0
-
+  const editing = id ? t.accounts.find((a) => a.id === id) ?? null : null
+  const [name, setName] = useState(editing?.name ?? "")
+  const [phone, setPhone] = useState(editing?.phone ?? "")
+  const [orgId, setOrgId] = useState(editing?.orgId ?? t.orgs[0]?.id ?? "")
+  const [postId, setPostId] = useState(editing?.postId ?? "")
+  const [status, setStatus] = useState(editing?.status ?? "启用")
+  const [err, setErr] = useState("")
+  const orgPosts = t.posts.filter((p) => p.orgId === orgId)
   const save = () => {
-    const errs: Record<string, string> = {}
-    if (!draft.name.trim()) errs.name = "姓名必填"
-    if (!draft.phone.trim()) errs.phone = "手机号必填"
-    else if (draft.phone.length !== 11) errs.phone = "必须 11 位"
-    else if (!/^\d+$/.test(draft.phone)) errs.phone = "仅数字"
-    else if (!phoneUniq(draft.phone, draft.id || undefined)) errs.phone = "手机号重复"
-    if (!draft.orgId) errs.org = "组织必填"
-    if (!draft.postId) errs.post = "岗位必填"
-    setErrs(errs)
-    if (Object.keys(errs).length > 0) return
-    if (isEdit) {
-      act.editConfig(tt => { const a = tt.accounts.find(x => x.id === account.id); if (a) Object.assign(a, draft) })
-    } else {
-      act.editConfig(tt => { tt.accounts.push({ ...draft, id: nid("a") }) })
+    if (!name.trim()) {
+      setErr("请填写姓名")
+      return
     }
+    if (!/^1\d{10}$/.test(phone.trim())) {
+      setErr("请填写 11 位手机号")
+      return
+    }
+    if (t.accounts.some((a) => a.id !== editing?.id && a.phone === phone.trim())) {
+      setErr("该手机号已被其他账号使用")
+      return
+    }
+    if (!postId) {
+      setErr("请选择所属岗位")
+      return
+    }
+    act.editConfig((tt) => {
+      if (editing) {
+        const a = tt.accounts.find((x) => x.id === editing.id)
+        if (a) {
+          a.name = name.trim()
+          a.phone = phone.trim()
+          a.orgId = orgId
+          a.postId = postId
+          a.status = status
+        }
+      } else {
+        tt.accounts.push({ id: nid(), name: name.trim(), phone: phone.trim(), orgId, postId, status })
+      }
+    })
     onClose()
   }
-
-  const toggleStatus = () => setDraft({ ...draft, status: draft.status === "启用" ? "停用" : "启用" })
-
   return (
-    <Drawer w={520} onClose={onClose} title={isEdit ? `账号 · ${account.name}` : "新建账号"} footer={
-      <>
-        {isEdit && <Btn v="danger" onClick={() => {
-          act.editConfig(tt => { tt.accounts = tt.accounts.filter(x => x.id !== account.id) }); onClose()
-        }}>删除</Btn>}
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={save}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 14 }}>
-        <Field label="姓名" required err={errs.name}>
-          <TextInput err={!!errs.name} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
+    <Drawer
+      title={editing ? "编辑账号" : "新建账号"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="姓名" err={err}>
+          <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="请输入姓名" />
         </Field>
-        <Field label="手机号" required err={errs.phone} hint="11 位数字，租户内唯一">
-          <TextInput err={!!errs.phone} maxLength={11} value={draft.phone} onChange={e => setDraft({ ...draft, phone: e.target.value.replace(/\D/g, "") })} />
+        <Field label="手机号" hint="登录凭据，租户内唯一">
+          <input style={S.input} value={phone} onChange={(e) => { setPhone(e.target.value); setErr("") }} placeholder="11 位手机号" />
         </Field>
-        <Field label="组织" required err={errs.org}>
-          <Select err={!!errs.org} value={draft.orgId} onChange={e => {
-            const oid = e.target.value
-            // 切组织后若岗位不在该组织下则清空
-            const ps = t.posts.filter(p => p.orgId === oid)
-            setDraft({ ...draft, orgId: oid, postId: ps.find(p => p.id === draft.postId)?.id ?? "" })
-          }}>
-            {t.orgs.map(o => <option key={o.id} value={o.id}>{o.name} · {o.type}</option>)}
-          </Select>
+        <Field label="所属组织">
+          <select
+            style={S.input}
+            value={orgId}
+            onChange={(e) => {
+              setOrgId(e.target.value)
+              setPostId("")
+            }}
+          >
+            {t.orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
         </Field>
-        <Field label="岗位" required err={errs.post}>
-          <Select err={!!errs.post} value={draft.postId} onChange={e => setDraft({ ...draft, postId: e.target.value })}>
-            {t.posts.filter(p => p.orgId === draft.orgId).map(p => <option key={p.id} value={p.id}>{p.name} · {t.roles.find(r => r.id === p.roleId)?.name}</option>)}
-          </Select>
+        <Field label="所属岗位">
+          <select style={S.input} value={postId} onChange={(e) => setPostId(e.target.value)}>
+            <option value="">请选择岗位</option>
+            {orgPosts.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="状态">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Btn v={draft.status === "启用" ? "ok" : "ghost"} sm onClick={toggleStatus}>
-              {draft.status === "启用" ? "启用" : "停用"}
-            </Btn>
-            {draft.status === "停用" && <Tag c="var(--muted-foreground)">停用状态下账号在列表不可领取</Tag>}
-          </div>
+          <Switch on={status === "启用"} onChange={(v) => setStatus(v ? "启用" : "停用")} label="启用" />
         </Field>
-      </div>
+        {status === "停用" ? <div style={S.cardNote}>停用后该账号不可登录领取与办理案件</div> : null}
+      </FormStack>
     </Drawer>
   )
 }
 
-/* ═════════════════════ 3. 派发规则 ═════════════════════ */
-
-function DispatchSection() {
-  const [tab, setTab] = useState("rule")
+function AccountPage() {
+  const { t, act } = useV20()
+  const [kw, setKw] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = t.accounts.filter((a) => {
+    const q = kw.trim()
+    if (!q) return true
+    const post = t.posts.find((p) => p.id === a.postId)?.name ?? ""
+    return a.name.includes(q) || a.phone.includes(q) || post.includes(q)
+  })
+  const del = delId ? t.accounts.find((a) => a.id === delId) ?? null : null
   return (
-    <div>
-      <PageHead title="派发规则" tabs={[
-        { k: "rule", label: "规则" },
-        { k: "dest", label: "去向" },
-      ]} tab={tab} onTab={setTab} />
-      {tab === "rule" && <RuleTable />}
-      {tab === "dest" && <DestPanel />}
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>账号</div>
+        <div style={S.cardNote}>账号隶属于岗位，登录后按岗位角色开展工作</div>
+      </div>
+      <div style={S.toolbar}>
+        <input style={S.search} placeholder="搜索姓名 / 手机号 / 岗位" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新建账号
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>姓名</th>
+              <th style={S.th}>手机号</th>
+              <th style={S.th}>所属组织</th>
+              <th style={S.th}>岗位</th>
+              <th style={S.th}>角色</th>
+              <th style={S.th}>状态</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => {
+              const post = t.posts.find((p) => p.id === a.postId)
+              return (
+                <tr key={a.id}>
+                  <td style={{ ...S.td, ...S.tdName }}>{a.name}</td>
+                  <td style={S.td}>{a.phone}</td>
+                  <td style={S.td}>{t.orgs.find((o) => o.id === a.orgId)?.name ?? "—"}</td>
+                  <td style={S.td}>{post?.name ?? "—"}</td>
+                  <td style={S.td}>{t.roles.find((r) => r.id === post?.roleId)?.name ?? "—"}</td>
+                  <td style={S.td}>
+                    <Chip status={a.status} />
+                  </td>
+                  <td style={{ ...S.td, ...S.tdActions }}>
+                    <button type="button" style={S.btnLink} onClick={() => setOpenId(a.id)}>
+                      编辑
+                    </button>
+                    <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(a.id)}>
+                      删除
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无账号</div> : null}
+      </div>
+      {openId !== null ? <AccountDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除账号"
+          body={`确认删除账号「${del.name}」？删除后不可恢复。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.accounts = tt.accounts.filter((x) => x.id !== del.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
     </div>
   )
 }
 
-function RuleTable() {
+/* ───────────────────────── 派发规则 ───────────────────────── */
+
+function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
-  const [open, setOpen] = useState<Rule | null>(null)
-
-  /** 条件相同（source+event+area+path）视为重复 */
-  const dupIds = useMemo(() => {
-    const byKey = new Map<string, string[]>()
-    for (const r of t.rules) {
-      const key = `${r.source}||${eventLabel(r.event)}||${r.area}||${r.path}`
-      const arr = byKey.get(key) ?? []; arr.push(r.id); byKey.set(key, arr)
-    }
-    const dup = new Set<string>()
-    for (const [, arr] of byKey) if (arr.length > 1) arr.forEach(id => dup.add(id))
-    return dup
-  }, [t.rules])
-
-  const cols = [
-    { k: "source", label: "来源", w: 140 },
-    { k: "event", label: "事件类型（小>大>类>不限）", w: 220 },
-    { k: "area", label: "空间单元（具体>根>不限）", w: 200 },
-    { k: "path", label: "办理路径", w: 100 },
-    { k: "org", label: "组织", w: 160 },
-  ]
-
-  return (
-    <Card>
-      <SectionTitle extra={<Btn v="ghost" onClick={() => setOpen({ id: "", source: SOURCE_OPTIONS[0], event: { level: "all" }, area: t.meta.rootArea, path: "大循环", org: "manual" })}>+ 新建规则</Btn>}>规则</SectionTitle>
-      <Table cols={cols} empty="暂无派发规则">
-        {t.rules.map(r => {
-          const dup = dupIds.has(r.id)
-          return (
-            <tr key={r.id} onClick={() => setOpen(r)} style={{ cursor: "pointer", background: dup ? "color-mix(in srgb, var(--status-invalid) 6%, transparent)" : "transparent" }}>
-              <Td>{r.source}</Td>
-              <Td>{fmtEventRef(r.event)}</Td>
-              <Td>{r.area}</Td>
-              <Td>{r.path}</Td>
-              <Td>{r.org === "manual" ? <Tag c="var(--status-warning)">转人工</Tag> : t.orgs.find(o => o.id === r.org)?.name ?? r.org}</Td>
-            </tr>
-          )
-        })}
-      </Table>
-      {dupIds.size > 0 && (
-        <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: "color-mix(in srgb, var(--status-invalid) 10%, transparent)", color: "var(--status-invalid)", fontSize: 12 }}>
-          ⚠ 检测到 {dupIds.size} 条规则条件重复（同来源 × 同事件 × 同空间 × 同路径），点击任一重复行编辑后删除冗余。
-        </div>
-      )}
-      {open && <RuleDrawer rule={open} dupIds={dupIds} onClose={() => setOpen(null)} />}
-    </Card>
-  )
-}
-
-function RuleDrawer({ rule, dupIds, onClose }: { rule: Rule; dupIds: Set<string>; onClose: () => void }) {
-  const { t, act } = useV20()
-  const isEdit = !!rule.id
-  const [draft, setDraft] = useState<Rule>(rule)
-  const [eventLevel, setEventLevel] = useState<"all" | "minor" | "major" | "category" | "none">(() =>
-    rule.event.level === "none" ? "none" : rule.event.level)
-  const [eventValue, setEventValue] = useState<string>(() =>
-    rule.event.level !== "none" && rule.event.level !== "all" ? (rule.event as any).value ?? "" : "")
-  const [errs, setErrs] = useState<Record<string, string>>({})
-  const events = uniqueValues(t)
-
+  const editing = id ? t.rules.find((r) => r.id === id) ?? null : null
+  const [source, setSource] = useState(editing?.source ?? SOURCE_OPTIONS[0])
+  const [level, setLevel] = useState<"none" | "all" | "category" | "major" | "minor">(editing?.event.level === "all" ? "all" : editing?.event.level === "none" ? "none" : editing?.event.level ?? "none")
+  const [value, setValue] = useState(editing && editing.event.level !== "all" && editing.event.level !== "none" ? editing.event.value : "")
+  const [area, setArea] = useState(editing?.area ?? t.meta.rootArea)
+  const [path, setPath] = useState<LoopPath>(editing?.path ?? "大循环")
+  const [org, setOrg] = useState(editing?.org ?? "manual")
+  const [err, setErr] = useState("")
+  const majors = Array.from(new Set(t.stds.map((s) => s.major)))
+  const minors = Array.from(new Set(t.stds.map((s) => s.minor)))
+  const draftEvent: EventRef = level === "none" ? { level: "none" } : level === "all" ? { level: "all" } : { level, value }
+  const dup = t.rules.some((r) => r.id !== editing?.id && r.source === source && r.area === area && fmtEventRef(r.event) === fmtEventRef(draftEvent))
   const save = () => {
-    const errs: Record<string, string> = {}
-    if (!draft.source.trim()) errs.source = "来源必填"
-    const event: EventRef =
-      eventLevel === "all" ? { level: "all" }
-      : eventLevel === "none" ? { level: "none" }
-      : (eventValue.trim() ? { level: eventLevel, value: eventValue.trim() } : { level: "all" })
-    const area = draft.area || "不限"
-    if (draft.org !== "manual" && !t.orgs.find(o => o.id === draft.org)) errs.org = "组织不存在"
-    // 重复校验
-    const others = t.rules.filter(r => r.id !== draft.id)
-    const keyOf = (r: Rule) => `${r.source}||${eventLabel(r.event)}||${r.area}||${r.path}`
-    const myKey = `${draft.source}||${eventLabel(event)}||${area}||${draft.path}`
-    const collide = others.some(r => keyOf(r) === myKey)
-    if (collide) errs.dup = "与已有规则条件完全相同，请调整事件/空间/路径任一维度"
-    setErrs(errs)
-    if (Object.keys(errs).length > 0) return
-    if (isEdit) {
-      act.editConfig(tt => { const r = tt.rules.find(x => x.id === rule.id); if (r) Object.assign(r, { source: draft.source, event, area, path: draft.path, org: draft.org }) })
-    } else {
-      act.editConfig(tt => { tt.rules.push({ id: nid("rl"), source: draft.source, event, area, path: draft.path, org: draft.org }) })
+    if (dup) {
+      setErr("已存在同来源、同事件、同空间的规则，请调整条件")
+      return
     }
+    act.editConfig((tt) => {
+      const event: EventRef = level === "none" ? { level: "none" } : level === "all" ? { level: "all" } : { level, value }
+      if (editing) {
+        const r = tt.rules.find((x) => x.id === editing.id)
+        if (r) {
+          r.source = source
+          r.event = event
+          r.area = area
+          r.path = path
+          r.org = org
+        }
+      } else {
+        tt.rules.push({ id: nid(), source, event, area, path, org })
+      }
+    })
     onClose()
   }
-
-  const orgOptions: { id: string; name: string }[] = [
-    { id: "manual", name: "转人工（受理岗）" },
-    ...t.orgs.map(o => ({ id: o.id, name: `${o.name} · ${o.type}` })),
-  ]
-
   return (
-    <Drawer w={580} onClose={onClose} title={isEdit ? `规则 · ${rule.source}` : "新建派发规则"} footer={
-      <>
-        {isEdit && dupIds.has(rule.id) && <Btn v="danger" onClick={() => {
-          act.editConfig(tt => { tt.rules = tt.rules.filter(x => x.id !== rule.id) }); onClose()
-        }}>删除（重复）</Btn>}
-        {isEdit && !dupIds.has(rule.id) && <Btn v="danger" onClick={() => {
-          act.editConfig(tt => { tt.rules = tt.rules.filter(x => x.id !== rule.id) }); onClose()
-        }}>删除</Btn>}
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={save}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 14 }}>
-        <Field label="来源" required err={errs.source}>
-          <Select err={!!errs.source} value={draft.source} onChange={e => setDraft({ ...draft, source: e.target.value })}>
-            {SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-          </Select>
-        </Field>
-        <Field label="事件类型（小类 > 大类 > 分类 > 不限）">
-          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 8 }}>
-            <Select value={eventLevel} onChange={e => setEventLevel(e.target.value as any)}>
-              <option value="all">不限</option>
-              <option value="minor">小类</option>
-              <option value="major">大类</option>
-              <option value="category">分类</option>
-            </Select>
-            {eventLevel === "all" ? (
-              <div style={{ padding: "8px 10px", fontSize: 13 }}>所有事件类型</div>
-            ) : (
-              <TextInput placeholder={eventLevel === "minor" ? "如：垃圾满溢" : eventLevel === "major" ? "如：占道经营" : "如：市容环境"} value={eventValue} onChange={e => setEventValue(e.target.value)} />
-            )}
-          </div>
-        </Field>
-        <Field label="空间单元（具体街道/片区 > 根区域 > 不限）">
-          <Select value={draft.area} onChange={e => setDraft({ ...draft, area: e.target.value })}>
-            <option value="不限">不限（任何空间都生效）</option>
-            <option value={t.meta.rootArea}>{t.meta.rootArea}（根区域）</option>
-            {Array.from(new Set([
-              ...t.posts.flatMap(p => p.areas),
-              ...t.orgs.filter(o => o.parentId !== null).map(o => o.name),
-            ])).filter(x => x !== "不限" && x !== t.meta.rootArea).map(x => (
-              <option key={x} value={x}>{x}</option>
+    <Drawer
+      title={editing ? "编辑派发规则" : "新建派发规则"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="线索来源">
+          <select style={S.input} value={source} onChange={(e) => setSource(e.target.value)}>
+            {SOURCE_OPTIONS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
             ))}
-          </Select>
+          </select>
+        </Field>
+        <Field label="事件类型">
+          <div style={{ display: "flex", gap: "8px" }}>
+            <select style={S.input} value={level} onChange={(e) => setLevel(e.target.value as typeof level)}>
+              <option value="none">不限</option>
+              <option value="all">全部事件</option>
+              <option value="category">按分类</option>
+              <option value="major">按大类</option>
+              <option value="minor">按小类</option>
+            </select>
+            {level === "category" ? (
+              <select style={S.input} value={value} onChange={(e) => setValue(e.target.value)}>
+                <option value="">请选择</option>
+                {uniqueValues(t).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {level === "major" ? (
+              <select style={S.input} value={value} onChange={(e) => setValue(e.target.value)}>
+                <option value="">请选择</option>
+                {majors.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {level === "minor" ? (
+              <select style={S.input} value={value} onChange={(e) => setValue(e.target.value)}>
+                <option value="">请选择</option>
+                {minors.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+          {level === "all" ? <div style={S.cardNote}>规则适用全部事件类型</div> : null}
+        </Field>
+        <Field label="空间单元">
+          <select style={S.input} value={area} onChange={(e) => setArea(e.target.value)}>
+            <option value="不限">不限</option>
+            {t.orgs
+              .filter((o) => o.type !== ORG_TYPE_BY_TPL[t.meta.template][0])
+              .map((o) => (
+                <option key={o.id} value={o.name}>
+                  {o.name}
+                </option>
+              ))}
+          </select>
         </Field>
         <Field label="办理路径">
-          <div style={{ display: "flex", gap: 8 }}>
-            <Btn v={draft.path === "大循环" ? "primary" : "ghost"} onClick={() => setDraft({ ...draft, path: "大循环" })}>大循环</Btn>
-            <Btn v={draft.path === "小循环" ? "primary" : "ghost"} onClick={() => setDraft({ ...draft, path: "小循环" })}>小循环</Btn>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button type="button" style={path === "大循环" ? S.btnPrimary : S.btnSecondary} onClick={() => setPath("大循环")}>
+              大循环
+            </button>
+            <button type="button" style={path === "小循环" ? S.btnPrimary : S.btnSecondary} onClick={() => setPath("小循环")}>
+              小循环
+            </button>
           </div>
         </Field>
-        <Field label="去向组织" required err={errs.org}>
-          <Select err={!!errs.org} value={draft.org} onChange={e => setDraft({ ...draft, org: e.target.value })}>
-            {orgOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </Select>
-        </Field>
-        {errs.dup && <div style={{ padding: "8px 10px", border: "1px solid var(--status-invalid)", borderRadius: 8, color: "var(--status-invalid)", fontSize: 12 }}>{errs.dup}</div>}
-        <div style={{ fontSize: 11, color: "var(--muted-foreground)" }}>提示：同一来源下，「事件更具体」且「空间更具体」的规则优先级更高；同优先级重复 → CONFLICT（转人工派发）。</div>
-      </div>
+        {path === "小循环" ? (
+          <Field label="去向组织">
+            <select style={S.input} value={org} onChange={(e) => setOrg(e.target.value)}>
+              <option value="manual">待人工派发</option>
+              {t.orgs
+                .filter((o) => o.type !== ORG_TYPE_BY_TPL[t.meta.template][0])
+                .map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        ) : null}
+        {dup ? <div style={{ fontSize: "12px", color: "var(--red)" }}>已存在同来源、同事件、同空间的规则，保存将被拦截</div> : null}
+        <div style={S.cardNote}>更具体的规则优先命中；路径为大循环时按组织树逐级流转</div>
+      </FormStack>
     </Drawer>
   )
 }
 
-/* —— 去向（演算面板） —— */
-
-function DestPanel() {
+function RulePage() {
   const { t, act } = useV20()
-  const [source, setSource] = useState<string>(SOURCE_OPTIONS[0])
-  const [category, setCategory] = useState<string>(t.stds[0]?.category ?? "")
-  const [major, setMajor] = useState<string>(t.stds[0]?.major ?? "")
-  const [minor, setMinor] = useState<string>(t.stds[0]?.minor ?? "")
-  const [area, setArea] = useState<string>(t.meta.rootArea)
-  const [auditOpen, setAuditOpen] = useState(false)
-
-  const categories = Array.from(new Set(t.stds.filter(s => s.status === "启用").map(s => s.category)))
-  const majors = Array.from(new Set(t.stds.filter(s => s.status === "启用" && s.category === category).map(s => s.major)))
-  const minors = Array.from(new Set(t.stds.filter(s => s.status === "启用" && s.major === major).map(s => s.minor)))
-
-  const result = useMemo(() => {
-    return matchDispatchRule(t, source, { category, major, minor }, area)
-  }, [t, source, category, major, minor, area])
-
-  const postInfo = result.postId
-    ? (() => { const p = t.posts.find(x => x.id === result.postId); const org = p ? t.orgs.find(o => o.id === p.orgId) : undefined; const role = p ? t.roles.find(r => r.id === p.roleId) : undefined; return { p, org, role } })()
-    : undefined
-
-  const statusColor = result.status === "MATCHED" ? "var(--status-closed)"
-    : result.status === "CONFLICT" ? "var(--status-warning)" : "var(--muted-foreground)"
-  const statusText = result.status === "MATCHED" ? "已命中具体规则"
-    : result.status === "CONFLICT" ? "规则冲突（多条同优先级）" : "未命中规则 · 走默认大循环"
-
+  const [kw, setKw] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = t.rules.filter((r) => {
+    const q = kw.trim()
+    if (!q) return true
+    return r.source.includes(q) || r.area.includes(q) || fmtEventRef(r.event).includes(q)
+  })
+  const del = delId ? t.rules.find((r) => r.id === delId) ?? null : null
+  const orgName = (x: string) => (x === "manual" ? "待人工派发" : t.orgs.find((o) => o.id === x)?.name ?? "—")
   return (
-    <div style={{ display: "grid", gap: 14 }}>
-      <Card>
-        <SectionTitle extra={<Btn v="ghost" onClick={() => setAuditOpen(true)}>配置完整性体检</Btn>}>去向演算（实时）</SectionTitle>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 14 }}>
-          <Field label="来源">
-            <Select value={source} onChange={e => setSource(e.target.value)}>{SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}</Select>
-          </Field>
-          <Field label="分类">
-            <Select value={category} onChange={e => setCategory(e.target.value)}>{categories.map(c => <option key={c} value={c}>{c}</option>)}</Select>
-          </Field>
-          <Field label="大类">
-            <Select value={major} onChange={e => setMajor(e.target.value)}>{majors.map(m => <option key={m} value={m}>{m}</option>)}</Select>
-          </Field>
-          <Field label="小类">
-            <Select value={minor} onChange={e => setMinor(e.target.value)}>{minors.map(m => <option key={m} value={m}>{m}</option>)}</Select>
-          </Field>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
-          <Field label="空间单元">
-            <Select value={area} onChange={e => setArea(e.target.value)}>
-              <option value="不限">不限</option>
-              <option value={t.meta.rootArea}>{t.meta.rootArea}</option>
-              {Array.from(new Set([
-                ...t.posts.flatMap(p => p.areas),
-                ...t.orgs.filter(o => o.parentId !== null).map(o => o.name),
-              ])).filter(x => x !== "不限" && x !== t.meta.rootArea).map(x => (
-                <option key={x} value={x}>{x}</option>
-              ))}
-            </Select>
-          </Field>
-        </div>
-        <div style={{ marginTop: 14, padding: 14, borderRadius: 10, border: `1px solid ${statusColor}`, background: "color-mix(in srgb, " + statusColor + " 8%, transparent)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <Tag c={statusColor}>{statusText}</Tag>
-            <Tag>{result.path}</Tag>
-            {result.ruleId && <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>ruleId = {result.ruleId}</span>}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>{result.ruleSummary}</div>
-          <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-            <Field label="落到组织">
-              <div style={{ padding: "8px 10px", fontSize: 13 }}>
-                {result.org === "manual"
-                  ? <Tag c="var(--status-warning)">转人工（受理岗）</Tag>
-                  : t.orgs.find(o => o.id === result.org)?.name ?? result.org}
-              </div>
-            </Field>
-            <Field label="落到岗位">
-              <div style={{ padding: "8px 10px", fontSize: 13 }}>{postInfo?.p ? `${postInfo.p.name} · ${postInfo.role?.name ?? ""}` : result.post || "—"}</div>
-            </Field>
-            <Field label="命中组织下负责空间">
-              <div style={{ padding: "8px 10px", fontSize: 13 }}>{postInfo?.p?.areas.join(" / ") || "—"}</div>
-            </Field>
-          </div>
-        </div>
-      </Card>
-      {auditOpen && <DestAuditDrawer onClose={() => setAuditOpen(false)} />}
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>派发规则</div>
+        <div style={S.cardNote}>来源 × 事件 × 空间 组合唯一，更具体者优先命中</div>
+      </div>
+      <div style={S.toolbar}>
+        <input style={S.search} placeholder="搜索来源 / 事件 / 空间" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新建规则
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>来源</th>
+              <th style={S.th}>事件类型</th>
+              <th style={S.th}>空间单元</th>
+              <th style={S.th}>办理路径</th>
+              <th style={S.th}>去向组织</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td style={{ ...S.td, ...S.tdName }}>{r.source}</td>
+                <td style={S.td}>{fmtEventRef(r.event)}</td>
+                <td style={S.td}>{r.area}</td>
+                <td style={S.td}>
+                  {chipOf(r.path, PATH_CHIP.fg, PATH_CHIP.bg)}
+                </td>
+                <td style={S.td}>{r.path === "大循环" ? "按组织树逐级流转" : t.orgs.find((o) => o.id === r.org)?.name ?? "—"}</td>
+                <td style={{ ...S.td, ...S.tdActions }}>
+                  <button type="button" style={S.btnLink} onClick={() => setOpenId(r.id)}>
+                    编辑
+                  </button>
+                  <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(r.id)}>
+                    删除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无派发规则</div> : null}
+      </div>
+      {openId !== null ? <RuleDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除派发规则"
+          body={`确认删除该派发规则？删除后相关线索将回落到兜底流转。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.rules = tt.rules.filter((x) => x.id !== del.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
     </div>
   )
 }
+
+/* ───────────────────────── 派发去向 ───────────────────────── */
 
 function DestAuditDrawer({ onClose }: { onClose: () => void }) {
   const { t } = useV20()
-  const issues: { title: string; detail: string; severity: "warn" | "err" }[] = []
-
-  if (t.rules.length === 0) issues.push({ severity: "err", title: "零规则", detail: "尚未配置任何派发规则，所有事件将走默认大循环（待人工派发）。" })
-  if (t.stds.filter(s => s.status === "启用").length === 0) issues.push({ severity: "err", title: "零启用事件标准", detail: "派发规则的事件引用与 SLA 按事件类型匹配均无法生效。" })
-  for (const p of t.posts) {
-    const role = t.roles.find(r => r.id === p.roleId)
-    if (!role) issues.push({ severity: "err", title: `岗位 ${p.name} 绑定了不存在的角色`, detail: `roleId=${p.roleId}` })
-    else if (!role.actions.includes("dispose:execute")) issues.push({ severity: "warn", title: `岗位 ${p.name} 无处置认领权限`, detail: `角色 ${role.name} 缺少 dispose:execute，该岗位无法被派发` })
+  const issues: { level: "错误" | "警告"; title: string; detail: string }[] = []
+  for (const r of t.rules) {
+    if (r.path === "小循环" && r.org !== "manual" && !t.orgs.some((o) => o.id === r.org)) {
+      issues.push({ level: "错误", title: `规则「${r.source} · ${fmtEventRef(r.event)}」去向组织不存在`, detail: "小循环规则指向的组织已被删除，请重新配置去向组织。" })
+    }
   }
-  const manualMissing = t.rules.filter(r => r.org === "manual").length
-  if (manualMissing === 0) issues.push({ severity: "warn", title: "转人工岗位缺失", detail: "建议至少存在一条转人工规则作为兜底。" })
-
+  for (const s of t.slas) {
+    if (!s.disposal && !s.check) {
+      issues.push({ level: "错误", title: `时限配置「${s.events.map((x) => eventLabel(x)).join("、") || "兜底"}」处置与核查均为空`, detail: "至少填写处置或核查时限，否则案件流转无时限约束。" })
+    }
+  }
+  for (const p of t.posts) {
+    if (!t.roles.some((r) => r.id === p.roleId)) {
+      issues.push({ level: "警告", title: `岗位「${p.name}」绑定的角色不存在`, detail: "该岗位引用的角色已被删除，请重新绑定角色。" })
+    }
+  }
+  for (const r of t.roles) {
+    if (!r.actions.some((a) => a.startsWith("dispose:"))) {
+      issues.push({ level: "警告", title: `角色「${r.name}」缺少处置类操作权限`, detail: "所属岗位无法被派发处置，请补授处置权限。" })
+    }
+  }
+  const usedInRule = new Set(t.rules.flatMap((r) => (r.event.level === "minor" ? [r.event.value] : [])))
+  for (const s of t.stds) {
+    if (s.status === "启用" && usedInRule.has(s.minor)) {
+      issues.push({ level: "警告", title: `事件标准「${s.minor}」与派发规则条件重叠`, detail: "该小类已单独配置派发规则，请核对规则条件，避免同一事件重复匹配。" })
+    }
+  }
+  for (const a of t.accounts) {
+    if (!t.posts.some((p) => p.id === a.postId)) {
+      issues.push({ level: "警告", title: `账号「${a.name}」未挂到有效岗位`, detail: "该账号无法领取与办理案件，请补挂岗位。" })
+    }
+  }
   return (
-    <Drawer w={560} onClose={onClose} title="配置完整性体检" footer={<Btn v="primary" onClick={onClose}>关闭</Btn>}>
-      <div style={{ display: "grid", gap: 10 }}>
-        {issues.length === 0 && <div style={{ color: "var(--status-closed)", padding: 18, borderRadius: 8, background: "color-mix(in srgb, var(--status-closed) 10%, transparent)", fontSize: 13 }}>所有检查通过 ✓</div>}
-        {issues.map((x, i) => (
-          <div key={i} style={{
-            padding: 12, borderRadius: 8,
-            border: `1px solid ${x.severity === "err" ? "var(--status-invalid)" : "var(--status-warning)"}`,
-            background: `color-mix(in srgb, ${x.severity === "err" ? "var(--status-invalid)" : "var(--status-warning)"} 8%, transparent)`,
-          }}>
-            <div style={{ fontSize: 13, fontWeight: 700, display: "flex", gap: 8, alignItems: "center" }}>
-              <Tag c={x.severity === "err" ? "var(--status-invalid)" : "var(--status-warning)"}>{x.severity === "err" ? "错误" : "警告"}</Tag>
-              {x.title}
+    <Drawer
+      title="配置完整性体检"
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            知道了
+          </button>
+        </>
+      }
+    >
+      {issues.length === 0 ? (
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "6px 0" }}>
+          {chipOf("体检通过", "var(--green)", "rgba(53,185,133,0.12)")}
+          <span style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>组织、规则、时限、标准与账号配置完整，无阻断项。</span>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          {issues.map((x, i) => (
+            <div key={i} style={{ display: "flex", flexDirection: "column", gap: "4px", padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {chipOf(x.level, x.level === "错误" ? "var(--red)" : "var(--amber)", x.level === "错误" ? "rgba(228,94,88,0.12)" : "rgba(255,122,66,0.12)")}
+                <span style={{ fontSize: "12px", fontWeight: 600 }}>{x.title}</span>
+              </div>
+              <span style={{ fontSize: "11px", color: "var(--muted-foreground)", paddingLeft: "2px" }}>{x.detail}</span>
             </div>
-            <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 4 }}>{x.detail}</div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </Drawer>
   )
 }
 
-/* ═════════════════════ 4. 办理时限 ═════════════════════ */
-
-function SlaSection() {
-  const [tab, setTab] = useState("sla")
+function DestPage() {
+  const { t } = useV20()
+  const [dsrc, setDsrc] = useState(SOURCE_OPTIONS[0])
+  const [dcat, setDcat] = useState("不限")
+  const [dmaj, setDmaj] = useState("不限")
+  const [dmin, setDmin] = useState("不限")
+  const [darea, setDarea] = useState(t.meta.rootArea)
+  const [audit, setAudit] = useState(false)
+  const result = matchDispatchRule(
+    t,
+    dsrc,
+    { category: dcat === "不限" ? "" : dcat, major: dmaj === "不限" ? "" : dmaj, minor: dmin === "不限" ? "" : dmin },
+    darea,
+  )
+  const matched = result.status === "MATCHED"
+  const hitPost = result.postId ? t.posts.find((p) => p.id === result.postId) ?? null : null
+  const majors = Array.from(new Set(t.stds.map((s) => s.major)))
+  const minors = Array.from(new Set(t.stds.map((s) => s.minor)))
+  const statusChip = matched
+    ? chipOf("命中", "var(--green)", "rgba(53,185,133,0.12)")
+    : result.status === "CONFLICT"
+      ? chipOf("规则冲突", "var(--amber)", "rgba(255,122,66,0.12)")
+      : chipOf("未命中", "var(--muted-foreground)", "rgba(110,129,151,0.14)")
   return (
-    <div>
-      <PageHead title="办理时限" tabs={[
-        { k: "sla", label: "时限" },
-        { k: "claim", label: "领取" },
-      ]} tab={tab} onTab={setTab} />
-      {tab === "sla" && <SlaTable />}
-      {tab === "claim" && <ClaimPanel />}
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>派发去向</div>
+        <div style={S.cardNote}>按来源 × 事件 × 空间实时演算派发落位</div>
+      </div>
+      <div style={S.toolbar}>
+        <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>选择条件后自动演算，无需保存</div>
+        <button type="button" style={S.btnSecondary} onClick={() => setAudit(true)}>
+          配置完整性体检
+        </button>
+      </div>
+      <div style={{ padding: "16px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px" }}>
+          <Field label="线索来源">
+            <select style={S.input} value={dsrc} onChange={(e) => setDsrc(e.target.value)}>
+              {SOURCE_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="事件分类">
+            <select
+              style={S.input}
+              value={dcat}
+              onChange={(e) => {
+                setDcat(e.target.value)
+                setDmaj("不限")
+                setDmin("不限")
+              }}
+            >
+              <option value="不限">不限</option>
+              {uniqueValues(t).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="事件大类">
+            <select
+              style={S.input}
+              value={dmaj}
+              onChange={(e) => {
+                setDmaj(e.target.value)
+                setDmin("不限")
+              }}
+            >
+              <option value="不限">不限</option>
+              {majors.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="事件小类">
+            <select style={S.input} value={dmin} onChange={(e) => setDmin(e.target.value)}>
+              <option value="不限">不限</option>
+              {minors.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="空间单元">
+            <select style={S.input} value={darea} onChange={(e) => setDarea(e.target.value)}>
+              {Array.from(new Set([t.meta.rootArea, ...t.orgs.map((o) => o.name)])).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          {statusChip}
+          {chipOf(result.path, PATH_CHIP.fg, PATH_CHIP.bg)}
+        </div>
+        <div style={{ fontSize: "11px", color: "var(--muted-foreground)", marginTop: "8px" }}>{result.ruleSummary}</div>
+        <div style={{ marginTop: "14px", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px" }}>
+          <div>
+            <span style={S.fieldLabel}>落到组织</span>
+            <div style={{ fontSize: "13px" }}>{matched ? (result.org === "manual" ? "待人工派发" : t.orgs.find((o) => o.id === result.org)?.name ?? "—") : "—"}</div>
+          </div>
+          <div>
+            <span style={S.fieldLabel}>落到岗位</span>
+            <div style={{ fontSize: "13px" }}>{matched ? result.post : "—"}</div>
+          </div>
+          <div>
+            <span style={S.fieldLabel}>命中组织下负责空间</span>
+            <div style={{ fontSize: "13px" }}>{hitPost && hitPost.areas.length > 0 ? hitPost.areas.join("、") : "—"}</div>
+          </div>
+        </div>
+      </div>
+      {audit ? <DestAuditDrawer onClose={() => setAudit(false)} /> : null}
     </div>
   )
 }
 
-function SlaTable() {
+/* ───────────────────────── 办理时限 ───────────────────────── */
+
+function SlaDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
-  const [open, setOpen] = useState<SlaRow | null>(null)
-  const events = uniqueValues(t)
-
-  const cols = [
-    { k: "events", label: "事件类型（多选，越具体越优先）", w: 260 },
-    { k: "disposal", label: "处置时限（小时）", w: 140 },
-    { k: "check", label: "核查时限（小时）", w: 140 },
-  ]
-
-  return (
-    <div>
-      <Card>
-        <SectionTitle extra={<Btn v="ghost" onClick={() => setOpen({ id: "", events: [], disposal: "", check: "" })}>+ 新建时限</Btn>}>时限（处置 / 核查至少填一项）</SectionTitle>
-        <Table cols={cols} empty="暂无时限配置">
-          {t.slas.map(s => (
-            <tr key={s.id} onClick={() => setOpen(s)} style={{ cursor: "pointer" }}>
-              <Td>{s.events.length === 0 ? <Tag c="var(--muted-foreground)">兜底（全量识别优先链最后）</Tag> : s.events.map(fmtEventRef).join(" / ")}</Td>
-              <Td>{s.disposal || <span style={{ color: "var(--muted-foreground)" }}>未填</span>}</Td>
-              <Td>{s.check || <span style={{ color: "var(--muted-foreground)" }}>未填</span>}</Td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
-      {open && <SlaDrawer row={open} onClose={() => setOpen(null)} />}
-    </div>
-  )
-}
-
-function SlaDrawer({ row, onClose }: { row: SlaRow; onClose: () => void }) {
-  const { t, act } = useV20()
-  const isEdit = !!row.id
-  const [draft, setDraft] = useState<SlaRow>(row)
-  const [errs, setErrs] = useState<Record<string, string>>({})
-  const events = uniqueValues(t)
-
-  const toggleEvent = (minor: string) => {
-    const has = draft.events.some(e => e.level === "minor" && e.value === minor)
-    const next: EventRef[] = has
-      ? draft.events.filter(e => !(e.level === "minor" && e.value === minor))
-      : [...draft.events, { level: "minor" as const, value: minor }]
-    setDraft({ ...draft, events: next })
-  }
-
+  const editing: SlaRow | null = id ? t.slas.find((x) => x.id === id) ?? null : null
+  const stds = t.stds.filter((s) => s.status === "启用")
+  const [picked, setPicked] = useState<string[]>(() => {
+    if (!editing) return []
+    const vals = new Set(editing.events.map((e) => (e.level === "minor" || e.level === "major" ? e.value : "")))
+    return stds.filter((s) => vals.has(s.minor) || vals.has(s.major)).map((s) => s.minor)
+  })
+  const [disposal, setDisposal] = useState(editing?.disposal ?? "")
+  const [check, setCheck] = useState(editing?.check ?? "")
+  const [err, setErr] = useState("")
+  const togglePick = (m: string) => setPicked((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]))
   const save = () => {
-    const errs: Record<string, string> = {}
-    if (!draft.disposal.trim() && !draft.check.trim()) errs.any = "处置 / 核查至少填一项"
-    if (draft.disposal.trim() && isNaN(Number(draft.disposal))) errs.disposal = "必须是数字"
-    if (draft.check.trim() && isNaN(Number(draft.check))) errs.check = "必须是数字"
-    setErrs(errs)
-    if (Object.keys(errs).length > 0) return
-    if (isEdit) {
-      act.editConfig(tt => { const r = tt.slas.find(x => x.id === row.id); if (r) Object.assign(r, draft) })
-    } else {
-      act.editConfig(tt => { tt.slas.push({ ...draft, id: nid("sl") }) })
+    if (picked.length === 0) {
+      setErr("请至少勾选一个事件")
+      return
     }
+    const dv = disposal.trim()
+    const cv = check.trim()
+    if (!dv && !cv) {
+      setErr("处置时限与核查时限至少填写一项")
+      return
+    }
+    if ((dv && !/^\d+$/.test(dv)) || (cv && !/^\d+$/.test(cv))) {
+      setErr("时限需为非负整数（小时）")
+      return
+    }
+    act.editConfig((tt) => {
+      const events: EventRef[] = picked.map((m) => ({ level: "minor", value: m }))
+      if (editing) {
+        const row = tt.slas.find((x) => x.id === editing.id)
+        if (row) {
+          row.events = events
+          row.disposal = dv
+          row.check = cv
+        }
+      } else {
+        tt.slas.push({ id: nid(), events, disposal: dv, check: cv })
+      }
+    })
     onClose()
   }
-
   return (
-    <Drawer w={560} onClose={onClose} title={isEdit ? "编辑时限" : "新建时限"} footer={
-      <>
-        {isEdit && <Btn v="danger" onClick={() => {
-          act.editConfig(tt => { tt.slas = tt.slas.filter(x => x.id !== row.id) }); onClose()
-        }}>删除</Btn>}
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={save}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 16 }}>
-        <div>
-          <SectionTitle>适用事件类型（多选；未选则为兜底）</SectionTitle>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, maxHeight: 240, overflow: "auto" }}>
-            {events.map(ev => {
-              const checked = draft.events.some(e => e.level === "minor" && e.value === ev)
-              return (
-                <label key={ev} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "4px 6px", border: "1px solid var(--border)", borderRadius: 6, cursor: "pointer", background: checked ? "color-mix(in srgb, var(--primary) 8%, var(--card-solid))" : "var(--card-solid)" }}>
-                  <input type="checkbox" checked={checked} onChange={() => toggleEvent(ev)} />
-                  <span>{ev}</span>
-                </label>
-              )
-            })}
-            {events.length === 0 && <div style={{ color: "var(--muted-foreground)", fontSize: 12 }}>暂无可选事件（请先在事件标准中启用）</div>}
+    <Drawer
+      title={editing ? "编辑时限配置" : "新增时限配置"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="适用事件" hint="勾选启用中的事件标准小类">
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px", maxHeight: "220px", overflowY: "auto", padding: "6px", border: "1px solid var(--border)", borderRadius: "8px" }}>
+            {stds.map((s) => (
+              <label key={s.id} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "5px 8px", borderRadius: "6px", cursor: "pointer", fontSize: "12px" }}>
+                <input type="checkbox" checked={picked.includes(s.minor)} onChange={() => togglePick(s.minor)} />
+                <span style={{ color: "var(--muted-foreground)" }}>
+                  {s.category} / {s.major}
+                </span>
+                <span style={{ fontWeight: 500 }}>{s.minor}</span>
+              </label>
+            ))}
+            {stds.length === 0 ? <div style={{ fontSize: "12px", color: "var(--muted-foreground)", padding: "6px" }}>暂无启用中的事件标准</div> : null}
           </div>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 14 }}>
-          <Field label="处置时限（小时）" hint="可留空" err={errs.disposal ?? errs.any}>
-            <TextInput err={!!errs.disposal || !!errs.any} value={draft.disposal} onChange={e => setDraft({ ...draft, disposal: e.target.value })} />
+        </Field>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+          <Field label="处置时限（小时）" hint="未填表示不限定">
+            <input style={S.input} value={disposal} onChange={(e) => setDisposal(e.target.value)} placeholder="如 4" />
           </Field>
-          <Field label="核查时限（小时）" hint="可留空">
-            <TextInput value={draft.check} onChange={e => setDraft({ ...draft, check: e.target.value })} />
+          <Field label="核查时限（小时）" hint="未填表示不限定">
+            <input style={S.input} value={check} onChange={(e) => setCheck(e.target.value)} placeholder="如 2" />
           </Field>
         </div>
-      </div>
+        {err ? <div style={{ fontSize: "11px", color: "var(--red)", marginTop: "-4px" }}>{err}</div> : null}
+      </FormStack>
     </Drawer>
   )
 }
 
-function ClaimPanel() {
+function SlaPage() {
   const { t, act } = useV20()
-  const rows: ClaimRow[] = t.claims.length ? t.claims : [
-    { id: "accept", todo: "待受理每次领取上限（件）", count: 5 },
-    { id: "check", todo: "待核查每次领取上限（件）", count: 4 },
-  ]
-  const [drafts, setDrafts] = useState<Record<string, { todo: string; count: number }>>(
-    Object.fromEntries(rows.map(r => [r.id, { todo: r.todo, count: r.count }]))
+  const [kw, setKw] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = t.slas.filter((x) => {
+    const q = kw.trim()
+    if (!q) return true
+    return x.events.some((e) => (e.level === "minor" || e.level === "major" ? e.value.includes(q) : false)) || x.disposal.includes(q) || x.check.includes(q)
+  })
+  const del = delId ? t.slas.find((x) => x.id === delId) ?? null : null
+  return (
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>时限配置</div>
+        <div style={S.cardNote}>按事件小类配置处置与核查时限，超时自动预警</div>
+      </div>
+      <div style={S.toolbar}>
+        <input style={S.search} placeholder="搜索事件 / 时限" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新增时限
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>事件范围</th>
+              <th style={S.th}>处置时限（小时）</th>
+              <th style={S.th}>核查时限（小时）</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.id}>
+                <td style={{ ...S.td, ...S.tdName }}>{x.events.map((e) => eventLabel(e)).join("、") || "—"}</td>
+                <td style={S.td}>{x.disposal || "—"}</td>
+                <td style={S.td}>{x.check || "—"}</td>
+                <td style={{ ...S.td, ...S.tdActions }}>
+                  <button type="button" style={S.btnLink} onClick={() => setOpenId(x.id)}>
+                    编辑
+                  </button>
+                  <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(x.id)}>
+                    删除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无时限配置</div> : null}
+      </div>
+      {openId !== null ? <SlaDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除时限配置"
+          body={`确认删除事件「${del.events.map((e) => eventLabel(e)).join("、")}」的时限配置？删除后该类案件流转将不受时限约束。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.slas = tt.slas.filter((x) => x.id !== del.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
+    </div>
   )
+}
 
-  const saveAll = () => {
-    act.editConfig(tt => {
-      tt.claims = Object.entries(drafts).map(([id, v]) => ({ id: id as ClaimRow["id"], todo: v.todo, count: v.count }))
+function ClaimPage() {
+  const { t, act } = useV20()
+  const [draft, setDraft] = useState<Record<string, number>>(() => Object.fromEntries(t.claims.map((c) => [c.id, c.count])))
+  const save = () => {
+    act.editConfig((tt) => {
+      tt.claims = tt.claims.map((c: ClaimRow) => ({ ...c, count: draft[c.id] ?? c.count }))
     })
   }
-
   return (
-    <Card>
-      <SectionTitle extra={<Btn v="primary" onClick={saveAll}>保存领取上限</Btn>}>领取（固定两行）</SectionTitle>
-      <div style={{ display: "grid", gap: 12 }}>
-        {rows.map(r => (
-          <div key={r.id} style={{ display: "grid", gridTemplateColumns: "1fr 180px", gap: 12, alignItems: "end", padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
-            <Field label="说明">
-              <TextInput value={drafts[r.id]?.todo ?? r.todo} onChange={e => setDrafts({ ...drafts, [r.id]: { ...(drafts[r.id] ?? { todo: r.todo, count: r.count }), todo: e.target.value } })} />
-            </Field>
-            <Field label="上限（件）" required>
-              <input type="number" min={1} value={drafts[r.id]?.count ?? r.count}
-                style={inputStyle(false)}
-                onChange={e => setDrafts({ ...drafts, [r.id]: { ...(drafts[r.id] ?? { todo: r.todo, count: r.count }), count: Math.max(1, Number(e.target.value) || 1) } })} />
-            </Field>
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>领取规则</div>
+        <div style={S.cardNote}>受理与核查人员每次领取工单的数量上限</div>
+      </div>
+      <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        {t.claims.map((c) => (
+          <div key={c.id} style={{ display: "grid", gridTemplateColumns: "1fr 160px", gap: "12px", alignItems: "center" }}>
+            <div style={{ fontSize: "13px" }}>{c.todo}</div>
+            <input
+              type="number"
+              min={1}
+              style={S.input}
+              value={draft[c.id] ?? c.count}
+              onChange={(e) => setDraft((prev) => ({ ...prev, [c.id]: Math.max(1, Math.floor(Number(e.target.value) || 1)) }))}
+            />
           </div>
         ))}
+        {t.claims.length === 0 ? <div style={S.empty}>暂无可配置的领取规则</div> : null}
       </div>
-    </Card>
+      {t.claims.length > 0 ? (
+        <div style={{ display: "flex", justifyContent: "flex-end", padding: "12px 16px", borderTop: "1px solid var(--border)" }}>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
-/* ═════════════════════ 5. 事件标准 ═════════════════════ */
+/* ───────────────────────── 事件标准 ───────────────────────── */
 
-function StdSection() {
+function StdDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
-  const [open, setOpen] = useState<StdRow | null>(null)
-
-  const cols = [
-    { k: "category", label: "分类", w: 140 },
-    { k: "major", label: "大类", w: 140 },
-    { k: "minor", label: "小类", w: 140 },
-    { k: "criteria", label: "立案标准", w: 260 },
-    { k: "materials", label: "办理材料", w: 200 },
-    { k: "status", label: "状态（停用后派发与 SLA 引用置灰）", w: 200 },
-  ]
-
-  return (
-    <Card>
-      <SectionTitle extra={<Btn v="ghost" onClick={() => setOpen({ id: "", category: "", major: "", minor: "", criteria: "", materials: "", status: "启用" })}>+ 新建事件标准</Btn>}>事件标准</SectionTitle>
-      <Table cols={cols} empty="暂无事件标准">
-        {t.stds.map(s => (
-          <tr key={s.id} onClick={() => setOpen(s)} style={{ cursor: "pointer", background: s.status !== "启用" ? "color-mix(in srgb, var(--muted-foreground) 8%, transparent)" : "transparent", opacity: s.status !== "启用" ? 0.72 : 1 }}>
-            <Td>{s.category}</Td>
-            <Td>{s.major}</Td>
-            <Td>{s.minor}</Td>
-            <Td>{s.criteria}</Td>
-            <Td>{s.materials}</Td>
-            <Td>{s.status === "启用" ? <Tag c="var(--status-closed)">启用</Tag> : <Tag c="var(--muted-foreground)">停用（置灰引用）</Tag>}</Td>
-          </tr>
-        ))}
-      </Table>
-      {open && <StdDrawer std={open} onClose={() => setOpen(null)} />}
-    </Card>
-  )
-}
-
-function StdDrawer({ std, onClose }: { std: StdRow; onClose: () => void }) {
-  const { t, act } = useV20()
-  const isEdit = !!std.id
-  const [draft, setDraft] = useState<StdRow>(std)
-  const [errs, setErrs] = useState<Record<string, string>>({})
-
-  const save = () => {
-    const errs: Record<string, string> = {}
-    if (!draft.category.trim()) errs.category = "分类必填"
-    if (!draft.major.trim()) errs.major = "大类必填"
-    if (!draft.minor.trim()) errs.minor = "小类必填"
-    setErrs(errs)
-    if (Object.keys(errs).length > 0) return
-    if (isEdit) {
-      act.editConfig(tt => { const s = tt.stds.find(x => x.id === std.id); if (s) Object.assign(s, draft) })
-    } else {
-      act.editConfig(tt => { tt.stds.push({ ...draft, id: nid("std") }) })
-    }
+  const editing: StdRow | null = id ? t.stds.find((x) => x.id === id) ?? null : null
+  const [category, setCategory] = useState(editing?.category ?? "")
+  const [major, setMajor] = useState(editing?.major ?? "")
+  const [minor, setMinor] = useState(editing?.minor ?? "")
+  const [criteria, setCriteria] = useState(editing?.criteria ?? "")
+  const [materials, setMaterials] = useState(editing?.materials ?? "")
+  const [err, setErr] = useState("")
+  const [confirmDisable, setConfirmDisable] = useState(false)
+  const ref: { ok: boolean; reason?: string } = editing ? refCheck(t, "standard", editing.id) : { ok: true }
+  const stBtn = (on: boolean): React.CSSProperties => ({
+    padding: "6px 16px",
+    borderRadius: "7px",
+    fontSize: "12px",
+    cursor: "pointer",
+    border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
+    background: on ? "rgba(50,109,255,0.10)" : "transparent",
+    color: on ? "var(--primary)" : "var(--muted-foreground)",
+  })
+  const enable = () => {
+    if (!editing) return
+    act.editConfig((tt) => {
+      const row = tt.stds.find((x) => x.id === editing.id)
+      if (row) row.status = "启用"
+    })
     onClose()
   }
-
-  const usedInRule = t.rules.some(r =>
-    (r.event.level === "minor" && r.event.value === draft.minor)
-    || (r.event.level === "major" && r.event.value === draft.major)
-    || (r.event.level === "category" && r.event.value === draft.category)
-  )
-  const usedInSla = t.slas.some(s =>
-    s.events.some(e =>
-      (e.level === "minor" && e.value === draft.minor)
-      || (e.level === "major" && e.value === draft.major)
-      || (e.level === "category" && e.value === draft.category)
-    )
-  )
-
+  const save = () => {
+    if (!category.trim() || !major.trim() || !minor.trim()) {
+      setErr("请填写分类、大类与小类")
+      return
+    }
+    if (!criteria.trim()) {
+      setErr("请填写立案标准")
+      return
+    }
+    act.editConfig((tt) => {
+      if (editing) {
+        const row = tt.stds.find((x) => x.id === editing.id)
+        if (row) {
+          row.category = category.trim()
+          row.major = major.trim()
+          row.minor = minor.trim()
+          row.criteria = criteria.trim()
+          row.materials = materials.trim()
+        }
+      } else {
+        tt.stds.push({ id: nid(), category: category.trim(), major: major.trim(), minor: minor.trim(), criteria: criteria.trim(), materials: materials.trim(), status: "启用" })
+      }
+    })
+    onClose()
+  }
   return (
-    <Drawer w={620} onClose={onClose} title={isEdit ? `事件标准 · ${std.minor}` : "新建事件标准"} footer={
-      <>
-        {isEdit && <Btn v="danger" onClick={() => {
-          act.editConfig(tt => { tt.stds = tt.stds.filter(x => x.id !== std.id) }); onClose()
-        }} disabled={usedInRule || usedInSla} title={usedInRule || usedInSla ? "被派发规则或 SLA 引用，禁止删除。可先停用。" : ""}>删除</Btn>}
-        <Btn onClick={onClose}>取消</Btn>
-        <Btn v="primary" onClick={save}>保存</Btn>
-      </>
-    }>
-      <div style={{ display: "grid", gap: 14 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
-          <Field label="分类" required err={errs.category}>
-            <TextInput err={!!errs.category} value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })} />
+    <Drawer
+      title={editing ? "编辑事件标准" : "新增事件标准"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px" }}>
+          <Field label="分类">
+            <input style={S.input} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="如 市容环境" />
           </Field>
-          <Field label="大类" required err={errs.major}>
-            <TextInput err={!!errs.major} value={draft.major} onChange={e => setDraft({ ...draft, major: e.target.value })} />
+          <Field label="大类">
+            <input style={S.input} value={major} onChange={(e) => setMajor(e.target.value)} placeholder="如 垃圾管理" />
           </Field>
-          <Field label="小类" required err={errs.minor}>
-            <TextInput err={!!errs.minor} value={draft.minor} onChange={e => setDraft({ ...draft, minor: e.target.value })} />
+          <Field label="小类">
+            <input style={S.input} value={minor} onChange={(e) => setMinor(e.target.value)} placeholder="如 垃圾满溢" />
           </Field>
         </div>
         <Field label="立案标准">
-          <TextArea rows={3} value={draft.criteria} onChange={e => setDraft({ ...draft, criteria: e.target.value })} />
+          <textarea style={S.textarea} rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} placeholder="描述何种情形予以立案" />
         </Field>
-        <Field label="办理材料">
-          <TextArea rows={2} value={draft.materials} onChange={e => setDraft({ ...draft, materials: e.target.value })} />
+        <Field label="取证材料">
+          <textarea style={S.textarea} rows={2} value={materials} onChange={(e) => setMaterials(e.target.value)} placeholder="如 整改前后同角度照片" />
+        </Field>
+        {editing ? (
+          <Field label="状态" hint="被派发规则引用或存在在途案件时禁止停用">
+            <div style={{ display: "flex", gap: "8px" }}>
+              {editing.status === "启用" ? (
+                <button type="button" style={stBtn(true)}>启用</button>
+              ) : (
+                <button type="button" style={stBtn(false)} onClick={enable}>启用</button>
+              )}
+              {editing.status === "启用" ? (
+                <button
+                  type="button"
+                  title={ref.ok ? "" : ref.reason ?? ""}
+                  disabled={!ref.ok}
+                  onClick={ref.ok ? () => setConfirmDisable(true) : undefined}
+                  style={{ ...stBtn(false), ...(ref.ok ? {} : { opacity: 0.45, cursor: "not-allowed" }) }}
+                >
+                  停用
+                </button>
+              ) : (
+                <button type="button" style={stBtn(true)}>停用</button>
+              )}
+            </div>
+          </Field>
+        ) : null}
+        {err ? <div style={{ fontSize: "11px", color: "var(--red)", marginTop: "-4px" }}>{err}</div> : null}
+      </FormStack>
+      {confirmDisable && editing ? (
+        <ConfirmModal
+          title="停用事件标准"
+          body={`确认停用事件标准「${minor || editing.minor}」？停用后新增案件不再按该标准立案。`}
+          confirmText="停用"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              const row = tt.stds.find((x) => x.id === editing.id)
+              if (row) row.status = "停用"
+            })
+            setConfirmDisable(false)
+            onClose()
+          }}
+          onClose={() => setConfirmDisable(false)}
+        />
+      ) : null}
+    </Drawer>
+  )
+}
+
+function StdPage() {
+  const { t, act } = useV20()
+  const [kw, setKw] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = t.stds.filter((x) => {
+    const q = kw.trim()
+    if (!q) return true
+    return x.category.includes(q) || x.major.includes(q) || x.minor.includes(q) || x.criteria.includes(q)
+  })
+  const del = delId ? t.stds.find((x) => x.id === delId) ?? null : null
+  return (
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>事件标准</div>
+        <div style={S.cardNote}>立案标准与取证口径，供全量识别与派发规则引用</div>
+      </div>
+      <div style={S.toolbar}>
+        <input style={S.search} placeholder="搜索分类 / 大类 / 小类" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新增标准
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>分类</th>
+              <th style={S.th}>大类</th>
+              <th style={S.th}>小类</th>
+              <th style={S.th}>立案标准</th>
+              <th style={S.th}>取证材料</th>
+              <th style={S.th}>状态</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.id}>
+                <td style={S.td}>{x.category}</td>
+                <td style={S.td}>{x.major}</td>
+                <td style={{ ...S.td, ...S.tdName }}>{x.minor}</td>
+                <td style={{ ...S.td, maxWidth: "260px" }}>{x.criteria}</td>
+                <td style={S.td}>{x.materials || "—"}</td>
+                <td style={S.td}>
+                  <Chip status={x.status} />
+                </td>
+                <td style={{ ...S.td, ...S.tdActions }}>
+                  <button type="button" style={S.btnLink} onClick={() => setOpenId(x.id)}>
+                    编辑
+                  </button>
+                  <GuardLink check={refCheck(t, "standard", x.id)} onGuarded={() => setDelId(x.id)}>
+                    删除
+                  </GuardLink>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无事件标准</div> : null}
+      </div>
+      {openId !== null ? <StdDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除事件标准"
+          body={`确认删除事件标准「${del.minor}」？删除后不可恢复。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.stds = tt.stds.filter((x) => x.id !== del.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/* ───────────────────────── 客户管理 ───────────────────────── */
+
+const TPLS: { tpl: TenantTemplate; name: string; desc: string }[] = [
+  { tpl: "city", name: "城市治理", desc: "区 / 街道 / 委办局 / 社区 / 科室 五级组织，大循环逐级流转" },
+  { tpl: "scenic", name: "智慧景区", desc: "运营中心 / 游览片区 / 专业部门 / 一线班组，属地闭环核查" },
+  { tpl: "light", name: "轻量直派", desc: "区 / 直属单位 两级组织，规则直派到岗办理" },
+]
+
+function CustomerDrawer({ onClose }: { onClose: () => void }) {
+  const { act } = useV20()
+  const [name, setName] = useState("")
+  const [tpl, setTpl] = useState<TenantTemplate>("city")
+  const [err, setErr] = useState("")
+  const save = () => {
+    if (!name.trim()) {
+      setErr("请填写客户名称")
+      return
+    }
+    const id = act.createCustomer(name.trim(), tpl)
+    act.switchTenant(id)
+    onClose()
+  }
+  return (
+    <Drawer
+      title="新建客户"
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            创建并切入
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="客户名称">
+          <input style={S.input} value={name} onChange={(e) => setName(e.target.value)} placeholder="如 江宁区城市治理中心" />
+        </Field>
+        <Field label="行业模板">
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {TPLS.map((x) => {
+              const on = tpl === x.tpl
+              return (
+                <div
+                  key={x.tpl}
+                  onClick={() => setTpl(x.tpl)}
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "10px",
+                    padding: "12px 14px",
+                    borderRadius: "8px",
+                    cursor: "pointer",
+                    border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
+                    background: on ? "rgba(50,109,255,0.06)" : "transparent",
+                  }}
+                >
+                  <span style={{ width: "14px", height: "14px", borderRadius: "999px", flex: "none", marginTop: "2px", border: on ? "4px solid var(--primary)" : "1px solid var(--muted-foreground)" }} />
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: "13px", fontWeight: 600 }}>{x.name}</span>
+                    <span style={{ display: "block", fontSize: "11px", color: "var(--muted-foreground)", marginTop: "2px" }}>{x.desc}</span>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </Field>
+        {err ? <div style={{ fontSize: "11px", color: "var(--red)", marginTop: "-4px" }}>{err}</div> : null}
+      </FormStack>
+    </Drawer>
+  )
+}
+
+function CustomersPage() {
+  const { t, act } = useV20()
+  const [open, setOpen] = useState(false)
+  const list = t.customers ?? []
+  return (
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>客户管理</div>
+        <div style={S.cardNote}>平台超管为客户开户，按行业模板初始化治理配置</div>
+      </div>
+      <div style={S.toolbar}>
+        <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>共 {list.length} 家客户</div>
+        <button type="button" style={S.btnPrimary} onClick={() => setOpen(true)}>
+          + 新建客户
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>客户名称</th>
+              <th style={S.th}>行业模板</th>
+              <th style={S.th}>租户标识</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((c) => (
+              <tr key={c.id}>
+                <td style={{ ...S.td, ...S.tdName }}>{c.name}</td>
+                <td style={S.td}>{templateLabel(c.template)}</td>
+                <td style={S.td}>{c.id}</td>
+                <td style={{ ...S.td, ...S.tdActions }}>
+                  <button type="button" style={S.btnLink} onClick={() => act.switchTenant(c.id)}>
+                    切入
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {list.length === 0 ? <div style={S.empty}>暂无客户，点击右上角新建</div> : null}
+      </div>
+      {open ? <CustomerDrawer onClose={() => setOpen(false)} /> : null}
+    </div>
+  )
+}
+
+/* ───────────────────────── 治理评价标准 ───────────────────────── */
+
+interface EvalRow {
+  id: string
+  dim: string
+  score: number
+  enabled: boolean
+}
+type TenantWithEvals = TenantState & { evals?: EvalRow[] }
+
+const DEFAULT_EVALS: EvalRow[] = [
+  { id: "ev-1", dim: "发现与受理及时", score: 30, enabled: true },
+  { id: "ev-2", dim: "处置质效", score: 40, enabled: true },
+  { id: "ev-3", dim: "核查规范", score: 20, enabled: true },
+  { id: "ev-4", dim: "群众满意度", score: 10, enabled: true },
+]
+
+function EvalDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const { t, act } = useV20()
+  const cur = (t as TenantWithEvals).evals ?? DEFAULT_EVALS
+  const editing = id ? cur.find((r) => r.id === id) ?? null : null
+  const [dim, setDim] = useState(editing?.dim ?? "")
+  const [score, setScore] = useState(editing ? String(editing.score) : "")
+  const [enabled, setEnabled] = useState(editing?.enabled ?? true)
+  const [err, setErr] = useState("")
+  const save = () => {
+    if (!dim.trim()) {
+      setErr("请填写评价维度")
+      return
+    }
+    if (!/^\d+$/.test(score) || Number(score) <= 0) {
+      setErr("分值需为正整数")
+      return
+    }
+    act.editConfig((tt) => {
+      const box = tt as TenantWithEvals
+      const list: EvalRow[] = box.evals ? [...box.evals] : DEFAULT_EVALS.map((x) => ({ ...x }))
+      if (editing) {
+        const row = list.find((x) => x.id === editing.id)
+        if (row) {
+          row.dim = dim.trim()
+          row.score = Number(score)
+          row.enabled = enabled
+        }
+      } else {
+        list.push({ id: nid(), dim: dim.trim(), score: Number(score), enabled })
+      }
+      box.evals = list
+    })
+    onClose()
+  }
+  return (
+    <Drawer
+      title={editing ? "编辑评价维度" : "新增评价维度"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        <Field label="评价维度">
+          <input style={S.input} value={dim} onChange={(e) => setDim(e.target.value)} placeholder="如 处置质效" />
+        </Field>
+        <Field label="分值" hint="启用维度的分值合计建议为 100 分">
+          <input style={S.input} value={score} onChange={(e) => setScore(e.target.value)} placeholder="如 40" />
         </Field>
         <Field label="状态">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Btn v={draft.status === "启用" ? "ok" : "ghost"} sm onClick={() => setDraft({ ...draft, status: "启用" })}>启用</Btn>
-            <Btn v={draft.status === "停用" ? "warn" : "ghost"} sm onClick={() => setDraft({ ...draft, status: "停用" })}>停用</Btn>
-            {draft.status !== "启用" && <Tag c="var(--muted-foreground)">停用后派发规则与 SLA 引用自动置灰不生效</Tag>}
-          </div>
+          <Switch on={enabled} onChange={setEnabled} label="启用" />
         </Field>
-        {(usedInRule || usedInSla) && (
-          <div style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--background-soft)", fontSize: 12 }}>
-            {usedInRule && <div>被派发规则引用 → 停用后该引用自动置灰（不改规则本身）</div>}
-            {usedInSla && <div>被 SLA 时限引用 → 停用后该引用自动置灰</div>}
-          </div>
-        )}
-      </div>
+        {err ? <div style={{ fontSize: "11px", color: "var(--red)", marginTop: "-4px" }}>{err}</div> : null}
+      </FormStack>
     </Drawer>
+  )
+}
+
+function EvalPage() {
+  const { t, act } = useV20()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const rows = (t as TenantWithEvals).evals ?? DEFAULT_EVALS
+  const total = rows.filter((r) => r.enabled).reduce((a, b) => a + b.score, 0)
+  const del = delId ? rows.find((r) => r.id === delId) ?? null : null
+  return (
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>治理评价标准</div>
+        <div style={S.cardNote}>评价维度与权重，供治理驾驶舱评分口径使用 · 启用维度合计 {total} 分</div>
+      </div>
+      <div style={S.toolbar}>
+        <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>共 {rows.length} 个维度</div>
+        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+          + 新增维度
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={S.th}>评价维度</th>
+              <th style={S.th}>分值</th>
+              <th style={S.th}>状态</th>
+              <th style={S.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td style={{ ...S.td, ...S.tdName }}>{r.dim}</td>
+                <td style={S.td}>{r.score}</td>
+                <td style={S.td}>
+                  {r.enabled ? chipOf("启用", "var(--green)", "rgba(53,185,133,0.12)") : chipOf("停用", "var(--muted-foreground)", "rgba(110,129,151,0.14)")}
+                </td>
+                <td style={{ ...S.td, ...S.tdActions }}>
+                  <button type="button" style={S.btnLink} onClick={() => setOpenId(r.id)}>
+                    编辑
+                  </button>
+                  <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(r.id)}>
+                    删除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <div style={S.empty}>暂无评价维度</div> : null}
+      </div>
+      {openId !== null ? <EvalDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+      {del ? (
+        <ConfirmModal
+          title="删除评价维度"
+          body={`确认删除评价维度「${del.dim}」？删除后评分口径不再统计该维度。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              const box = tt as TenantWithEvals
+              box.evals = (box.evals ?? DEFAULT_EVALS.map((x) => ({ ...x }))).filter((x) => x.id !== del.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      ) : null}
+    </div>
   )
 }
 
 /* ═════════════════════ 默认导出：V20Config ═════════════════════ */
 
 export default function V20Config() {
-  const { s, t } = useV20()
-  const [menu, setMenu] = useState<string>("org")
-
-  const isSuperAdmin = s.currentTenantId === "seetime"
-
-  if (isSuperAdmin) {
-    return <SuperAdminCustomers />
+  const { s } = useV20()
+  const isSuper = s.currentTenantId === "seetime"
+  const [menu, setMenu] = useState(isSuper ? "customers" : "org")
+  const groups: NavGroup[] = [
+    {
+      title: "组织机构",
+      items: [
+        { k: "org", label: "组织" },
+        { k: "post", label: "岗位" },
+        { k: "role", label: "角色" },
+        { k: "account", label: "账号" },
+      ],
+    },
+    {
+      title: "派发规则",
+      items: [
+        { k: "rule", label: "派发规则" },
+        { k: "dest", label: "派发去向" },
+      ],
+    },
+    {
+      title: "办理时限",
+      items: [
+        { k: "sla", label: "时限配置" },
+        { k: "claim", label: "领取规则" },
+      ],
+    },
+    {
+      title: "基础标准",
+      items: [{ k: "std", label: "事件标准" }],
+    },
+  ]
+  if (isSuper) {
+    groups.push({
+      title: "平台管理",
+      items: [
+        { k: "customers", label: "客户管理" },
+        { k: "eval", label: "治理评价标准" },
+      ],
+    })
   }
-
-  const menus = [
-    { k: "org", label: "组织机构" },
-    { k: "dispatch", label: "派发规则" },
-    { k: "sla", label: "办理时限" },
-    { k: "std", label: "事件标准" },
-  ] as const
-
-  const menuBtn = (active: boolean): React.CSSProperties => ({
-    padding: "10px 14px", borderRadius: 8, cursor: "pointer", userSelect: "none", fontSize: 14, fontWeight: 600,
-    background: active ? "var(--primary)" : "transparent",
-    color: active ? "var(--primary-foreground)" : "var(--muted-foreground)",
-    border: `1px solid ${active ? "var(--primary)" : "transparent"}`,
-  })
-
+  const keys = groups.flatMap((g) => g.items.map((i) => i.k))
+  const cur = keys.includes(menu) ? menu : keys[0]
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 14 }}>
-      <Card style={{ padding: 12, height: "fit-content", position: "sticky", top: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted-foreground)", marginBottom: 8, paddingLeft: 4 }}>治理配置</div>
-        <div style={{ display: "grid", gap: 4 }}>
-          {menus.map(m => (
-            <div key={m.k} onClick={() => setMenu(m.k)} style={menuBtn(menu === m.k)}>{m.label}</div>
-          ))}
-        </div>
-        <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)", fontSize: 11, color: "var(--muted-foreground)" }}>
-          <div>当前租户</div>
-          <div style={{ fontSize: 12, color: "var(--foreground)", fontWeight: 600, marginTop: 2 }}>{t.meta.name}</div>
-          <div>{templateLabel(t.meta.template)}</div>
-        </div>
-      </Card>
-      <div>
-        {menu === "org" && <OrgSection />}
-        {menu === "dispatch" && <DispatchSection />}
-        {menu === "sla" && <SlaSection />}
-        {menu === "std" && <StdSection />}
+    <div style={{ display: "grid", gridTemplateColumns: "232px 1fr", gap: "14px", alignItems: "start" }}>
+      <Sidebar menu={cur} onNav={setMenu} groups={groups} />
+      <div style={{ minWidth: 0 }}>
+        {cur === "org" ? <OrgPage goTo={setMenu} /> : null}
+        {cur === "post" ? <PostPage /> : null}
+        {cur === "role" ? <RolePage /> : null}
+        {cur === "account" ? <AccountPage /> : null}
+        {cur === "rule" ? <RulePage /> : null}
+        {cur === "dest" ? <DestPage /> : null}
+        {cur === "sla" ? <SlaPage /> : null}
+        {cur === "claim" ? <ClaimPage /> : null}
+        {cur === "std" ? <StdPage /> : null}
+        {cur === "customers" ? <CustomersPage /> : null}
+        {cur === "eval" ? <EvalPage /> : null}
       </div>
     </div>
   )

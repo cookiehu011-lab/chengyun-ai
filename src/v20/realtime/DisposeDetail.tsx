@@ -1,6 +1,6 @@
 // V2.0 待处置全屏详情页 —— 100% 复用 V1.3 原生全屏办理详情页结构（1fr 主列 + 320px 决策栏），
 // 挂载 V2.0 处置状态机子阶段与原子动作：认领 / 取消认领 / 协同 / AI 起草 / 提交处置结果 / 管理操作。
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { CSSProperties, ReactNode } from "react"
 import type { CaseRec } from "../types"
 import { SUBSTAGE_LABEL, RESULT_LABEL } from "../types"
@@ -8,11 +8,13 @@ import { useV20, draftDisposeNote } from "../store"
 import { SAMPLE_IMGS } from "../seed"
 import { fmtTime } from "../ui"
 import {
-  T, withAlpha, Card, SectionLabel, ImageGallery, EvidenceCompare, type EvidenceTab,
+  T, withAlpha, Card, SectionLabel, ImageGallery,
 } from "../native"
 import {
   currentOpenMs, slaStatus, handlerLabel, roundsLabel, orgName, postName, can, caseVisibleTo, fmtDur,
+  slaFor, isOrgWide, isLocalLoopPath,
 } from "./shared"
+import VoidApplyForm from "./VoidApplyForm"
 
 // ---------- 原生决策栏通用样式（对齐 V1.3） ----------
 const inputBox: CSSProperties = {
@@ -54,32 +56,6 @@ function ReadonlyBox({ title, tone = "muted", children }: { title: string; tone?
     <div style={{ padding: 12, borderRadius: 8, backgroundColor: withAlpha(color, tone === "muted" ? 0.05 : 0.07), border: `1px solid ${withAlpha(color, 0.28)}` }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: tone === "muted" ? T.text : color }}>{title}</div>
       {children && <div style={{ fontSize: 11, color: T.textMuted, marginTop: 4, lineHeight: 1.65 }}>{children}</div>}
-    </div>
-  )
-}
-
-// 次要决策动作：点击后展开必填输入 + 确认（对齐 V1.3 决策栏的输入-执行节奏）
-function IntentInput({ label, color, placeholder, confirmLabel, onConfirm }: {
-  label: string; color: string; placeholder: string; confirmLabel?: string; onConfirm: (v: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [v, setV] = useState("")
-  const ready = v.trim() !== ""
-  return (
-    <div>
-      <button style={ghostBtn(color)} onClick={() => { setOpen(o => !o); setV("") }}>{label}</button>
-      {open && (
-        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          <textarea value={v} onChange={e => setV(e.target.value)} placeholder={placeholder} rows={2} style={inputBox} />
-          <div style={{ display: "flex", gap: 6 }}>
-            <button style={{ ...solidBtn(color), padding: 8, flex: 1 }} disabled={!ready}
-              onClick={() => { if (ready) { onConfirm(v.trim()); setOpen(false) } }}>
-              {confirmLabel ?? `确认${label}`}
-            </button>
-            <button style={{ ...ghostBtn(T.textMuted), padding: 8, flex: "0 0 56px" }} onClick={() => setOpen(false)}>取消</button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -150,10 +126,12 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
   const [imgs, setImgs] = useState<string[]>([])
   const [coordNote, setCoordNote] = useState("")
 
-  // —— 原始上报对照（仅发生时刻档；处置中先看原始依据） ——
-  const [cmpTab, setCmpTab] = useState<EvidenceTab>("after")
-  const [cmpIdx, setCmpIdx] = useState(0)
+  // —— 发现影像（发生时刻原始依据） ——
   const occurringUrls = cur.sources[0]?.imgs ?? []
+  // —— 打印派发单 / 作废申请浮层 ——
+  const [printOpen, setPrintOpen] = useState(false)
+  const [voidOpen, setVoidOpen] = useState(false)
+  useEffect(() => { setPrintOpen(false); setVoidOpen(false) }, [cur.id])
 
   // —— 计时与 SLA ——
   const st = slaStatus(t, cur)
@@ -162,10 +140,11 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
 
   const lvC = levelColor(cur.level)
   const isHandler = !!meId && cur.handlerId === meId
+  const districtWide = !!me && isOrgWide(t, me.orgId)
   const isLight = t.meta.template === "light"
-  const isBigLoop = cur.path === "大循环"
-  // 提交可见性：轻量直派始终显示；大循环案件在治理 App 现场办理提交
-  const canShowSubmit = isLight || !isBigLoop
+  const notDirect = !isLocalLoopPath(cur.path)
+  // 提交可见性：轻量直派始终显示；非属地直派案件在治理 App 现场办理提交
+  const canShowSubmit = isLight || !notDirect
 
   // —— 右栏决策组：按子阶段 + 权限精准渲染 ——
   function renderDecision() {
@@ -203,7 +182,7 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
               </div>
               <SectionLabel>处置后照（必选，可多选）</SectionLabel>
               <ImgPicker selected={imgs} onToggle={u => setImgs(w => (w.includes(u) ? w.filter(x => x !== u) : [...w, u]))} />
-              {/* 提交可见性：轻量直派始终显示；大循环案件转治理 App 现场办理 */}
+              {/* 提交可见性：属地直派件始终显示；非属地直派案件转治理 App 现场办理 */}
               {canShowSubmit ? (
                 <div style={{ marginTop: 10 }}>
                   <button style={solidBtn(T.green, !note.trim() || imgs.length === 0)} disabled={!note.trim() || imgs.length === 0}
@@ -213,10 +192,10 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
               ) : (
                 <>
                   <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 6, fontSize: 11, color: T.textMuted, backgroundColor: T.card2, border: `1px dashed ${T.border}`, lineHeight: 1.6 }}>
-                    大循环案件请在 治理App → 现场办理 提交处置结果
+                    非属地直派案件请在 治理App → 现场办理 提交处置结果
                   </div>
                   <div style={{ marginTop: 8 }}>
-                    <button style={solidBtn(T.green, true)} disabled title="大循环案件请在 治理App → 现场办理 提交处置结果">提交处置结果</button>
+                    <button style={solidBtn(T.green, true)} disabled title="非属地直派案件请在 治理App → 现场办理 提交处置结果">提交处置结果</button>
                   </div>
                 </>
               )}
@@ -235,11 +214,20 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <button style={ghostBtn(T.amber)} disabled={!meId} onClick={() => meId && act.returnAccept(cur.id, meId)}>退回受理（不在辖区）</button>
                 {can(t, meId, "dispose:void_apply") && (
-                  <IntentInput label="申请作废" color={T.textMuted} placeholder="作废原因（必填）" confirmLabel="提交作废申请"
-                    onConfirm={v => meId && act.disposeVoidApply(cur.id, meId, v)} />
+                  voidOpen ? (
+                    <VoidApplyForm
+                      hint="提交后转区级审核，处置计时暂停；批准后案件进档案（作废）。"
+                      submitLabel="提交作废申请"
+                      accent="red"
+                      onSubmit={(r, mainNo) => { if (meId) { act.disposeVoidApply(cur.id, meId, r, mainNo); setVoidOpen(false) } }}
+                      onCancel={() => setVoidOpen(false)}
+                    />
+                  ) : (
+                    <button style={ghostBtn(T.textMuted)} onClick={() => setVoidOpen(true)}>申请作废</button>
+                  )
                 )}
-                {cur.path === "小循环" && can(t, meId, "dispose:escalate") && meId && (
-                  <button style={ghostBtn(T.purple)} onClick={() => act.escalate(cur.id, meId)}>转大循环</button>
+                {!districtWide && isLocalLoopPath(cur.path) && can(t, meId, "dispose:escalate") && meId && (
+                  <button style={ghostBtn(T.purple)} onClick={() => act.escalate(cur.id, meId)}>转区级受理</button>
                 )}
               </div>
               <div style={{ fontSize: 10, color: T.textMuted, marginTop: 8, lineHeight: 1.6 }}>
@@ -268,7 +256,11 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
           <span style={{ fontFamily: T.mono, fontSize: 12, color: T.primary }}>{cur.id}</span>
           <span style={pill(T.primary)}>{SUBSTAGE_LABEL[cur.subStage]}</span>
           <span style={pill(lvC)}>{cur.level}</span>
-          <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{cur.source} · {cur.path}</span>
+          <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{cur.source} · {isLocalLoopPath(cur.path) ? "属地直派" : "人工派发"}</span>
+          <button onClick={() => setPrintOpen(true)} style={{
+            padding: "5px 12px", borderRadius: 6, fontSize: 11.5, fontWeight: 600, cursor: "pointer",
+            color: T.primary, backgroundColor: withAlpha(T.primary, 0.08), border: `1px solid ${withAlpha(T.primary, 0.32)}`,
+          }}>打印派发单</button>
         </div>
         <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", gap: 10 }}>
           <span style={{ fontSize: 17, fontWeight: 700, color: T.text }}>{cur.type.minor}</span>
@@ -282,13 +274,9 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
           {/* ② 原始上报图 */}
           <Card style={{ padding: 12 }}>
-            <EvidenceCompare
-              occurringUrls={occurringUrls}
-              occurringBadge={`发生中 · ${fmtTime(cur.sources[0]?.at ?? cur.createdAt)}`}
-              gridUrls={[]} gridBadge="处置后"
-              fieldUrls={[]} fieldBadge="外场回传"
-              tab={cmpTab} onTab={setCmpTab} idx={cmpIdx} onIdx={setCmpIdx}
-            />
+            <SectionLabel>发现影像</SectionLabel>
+            <div style={{ fontSize: 10.5, color: T.textMuted, marginBottom: 6 }}>发生中 · {fmtTime(cur.sources[0]?.at ?? cur.createdAt)}</div>
+            <ImageGallery urls={occurringUrls} />
           </Card>
 
           {/* ③ 处置要求 */}
@@ -298,7 +286,7 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
             <InfoRow label="命中岗位" value={postName(t, cur.postId)} />
             <InfoRow label="处置轮次" value={roundsLabel(cur)} />
             <InfoRow label="位置" value={cur.locationDesc} />
-            <InfoRow label="路径" value={cur.path} />
+            <InfoRow label="办理方式" value={isLocalLoopPath(cur.path) ? "属地直派" : "人工派发"} />
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0", borderBottom: `1px solid ${T.border}` }}>
               <span style={{ fontSize: 11, color: T.textMuted, width: 76, flexShrink: 0 }}>处置计时</span>
               {pausedSeg ? (
@@ -386,6 +374,45 @@ export default function DisposeDetail({ c, onBack }: { c: CaseRec; onBack: () =>
           {renderDecision()}
         </Card>
       </div>
+
+      {/* 打印派发单预览浮层 */}
+      {printOpen && (
+        <>
+          <style>{`@media print { body * { visibility: hidden !important; } #print-dispatch-sheet, #print-dispatch-sheet * { visibility: visible !important; } #print-dispatch-sheet { position: fixed; inset: 0; box-shadow: none !important; border-radius: 0 !important; max-height: none !important; overflow: visible !important; } }`}</style>
+          <div onClick={() => setPrintOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 60, backgroundColor: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "center" }} onClick={e => e.stopPropagation()}>
+              <div id="print-dispatch-sheet" style={{ width: 560, maxWidth: "100%", maxHeight: "72vh", overflowY: "auto", boxSizing: "border-box", backgroundColor: "#ffffff", color: "#1a2b4a", borderRadius: 10, boxShadow: T.shadowLg, padding: "26px 30px" }}>
+                <div style={{ textAlign: "center", borderBottom: "2px solid #1a2b4a", paddingBottom: 10, marginBottom: 12 }}>
+                  <div style={{ fontSize: 17, fontWeight: 700 }}>案件派发单</div>
+                  <div style={{ fontSize: 11, color: "#64748b", marginTop: 4, fontFamily: T.mono }}>{cur.id}</div>
+                </div>
+                {[
+                  { label: "案件类型", value: `${cur.type.category} · ${cur.type.major} · ${cur.type.minor}` },
+                  { label: "位置", value: cur.locationDesc },
+                  { label: "事件描述", value: cur.sources[0]?.desc || cur.locationDesc },
+                  { label: "承办单位", value: orgName(t, cur.orgId) },
+                  { label: "承接岗位", value: postName(t, cur.postId) },
+                  { label: "处置时限", value: `${slaFor(t, cur).disposal ?? "—"} 小时` },
+                  { label: "来源单号", value: cur.sources.map(s => s.sourceNo).join(" / ") },
+                ].map(r => (
+                  <div key={r.label} style={{ display: "flex", gap: 12, padding: "6px 0", borderBottom: "1px solid #e2e8f0", fontSize: 12 }}>
+                    <span style={{ width: 76, flexShrink: 0, color: "#64748b" }}>{r.label}</span>
+                    <span style={{ flex: 1, lineHeight: 1.6 }}>{r.value}</span>
+                  </div>
+                ))}
+                <div style={{ borderTop: "1px dashed #cbd5e1", marginTop: 14, paddingTop: 8, display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#64748b" }}>
+                  <span>打印时间 {fmtTime(Date.now())}</span>
+                  <span>城运AI · 派发单</span>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button onClick={() => setPrintOpen(false)} style={{ padding: "8px 22px", borderRadius: 6, fontSize: 12.5, fontWeight: 600, cursor: "pointer", backgroundColor: "transparent", border: "1px solid rgba(255,255,255,0.55)", color: "#ffffff" }}>取消</button>
+                <button onClick={() => window.print()} style={{ padding: "8px 22px", borderRadius: 6, fontSize: 12.5, fontWeight: 600, cursor: "pointer", backgroundColor: T.primary, border: "none", color: T.cardSolid }}>确认打印</button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }

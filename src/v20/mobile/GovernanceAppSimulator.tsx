@@ -274,7 +274,7 @@ function CaseDetailDrawer({ c, onClose }: { c: CaseRec; onClose: () => void }) {
               {/* AI 辅助起草 + 处置说明 */}
               <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>处置说明</div>
               <div style={{ marginBottom: 6 }}>
-                <Btn v="warn" sm onClick={onAIDraft} style={{ width: "100%", marginBottom: 6 }}>
+                <Btn v="warn" sm onClick={onAIDraft} disabled={disposeImgs.length === 0} title="请先上传当轮现场处置照片" style={{ width: "100%", marginBottom: 6 }}>
                   ✨ AI 辅助起草
                 </Btn>
               </div>

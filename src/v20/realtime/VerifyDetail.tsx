@@ -8,11 +8,12 @@ import { useV20 } from "../store"
 import { SAMPLE_IMGS } from "../seed"
 import { fmtTime } from "../ui"
 import {
-  T, withAlpha, Card, SectionLabel, AgentJudgment, SubmissionCards, EvidenceCompare,
-  type EvidenceTab, type SubmitRec, type FieldReturnRec,
+  T, withAlpha, Card, SectionLabel, AgentJudgment, SubmissionCards, eventImage,
+  type SubmitRec, type FieldReturnRec,
 } from "../native"
 import {
   currentOpenMs, slaStatus, handlerLabel, roundsLabel, orgName, slaFor, can, voidOriginLabel, fmtDur,
+  slaSummary, isOrgWide, isLocalLoopPath,
 } from "./shared"
 
 // ---------- 原生决策栏通用样式（对齐 V1.3） ----------
@@ -139,6 +140,82 @@ function TraceTimeline({ c }: { c: CaseRec }) {
   )
 }
 
+// ---------- 三档证据对照：处置后 | 相机最新 | 外场核查 ----------
+type VerifyTab = "after" | "camera" | "field"
+
+function VerifyCompare({ afterUrls, afterBadge, cameraName, cameraUrl, fieldUrls, fieldBadge, tab, onTab, idx, onIdx }: {
+  afterUrls: string[]; afterBadge: string
+  cameraName: string | null; cameraUrl: string | null
+  fieldUrls: string[]; fieldBadge: string
+  tab: VerifyTab; onTab: (t: VerifyTab) => void; idx: number; onIdx: (i: number) => void
+}) {
+  const tabs: { key: VerifyTab; label: string }[] = [
+    { key: "after", label: "处置后" },
+    { key: "camera", label: "相机最新" },
+    { key: "field", label: "外场核查" },
+  ]
+  const list = tab === "after" ? afterUrls : tab === "camera" ? (cameraUrl ? [cameraUrl] : []) : fieldUrls
+  const badge = tab === "after"
+    ? afterBadge
+    : tab === "camera"
+      ? (cameraName ? `${cameraName} · 实时快照` : "无绑定相机")
+      : fieldBadge
+  const safeIdx = Math.min(idx, Math.max(0, list.length - 1))
+  const curUrl = list[safeIdx]
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
+        {tabs.map(tb => {
+          const on = tab === tb.key
+          return (
+            <button
+              key={tb.key}
+              onClick={() => { onTab(tb.key); onIdx(0) }}
+              style={{
+                fontSize: 11.5, fontWeight: on ? 700 : 600, padding: "4px 12px", borderRadius: 999, cursor: "pointer",
+                color: on ? T.primary : T.textMuted,
+                backgroundColor: on ? withAlpha(T.primary, 0.1) : "transparent",
+                border: `1px solid ${on ? withAlpha(T.primary, 0.38) : T.border}`,
+              }}
+            >{tb.label}</button>
+          )
+        })}
+        <span style={{ marginLeft: "auto", fontSize: 10.5, color: T.textMuted }}>{badge}</span>
+      </div>
+      {curUrl ? (
+        <div style={{ borderRadius: 10, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: "#000" }}>
+          <img src={curUrl} alt={badge} draggable={false} style={{ width: "100%", display: "block", maxHeight: 340, objectFit: "cover" }} />
+        </div>
+      ) : tab === "camera" ? (
+        <div style={{ padding: "34px 0", textAlign: "center", backgroundColor: T.card2, borderRadius: 10, border: `1px dashed ${T.border}` }}>
+          <div style={{ fontSize: 12, color: T.textMuted, fontWeight: 600 }}>人工上报点位，无绑定相机实时画面</div>
+          <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 4 }}>请以「处置后」「外场核查」影像为准开展核查</div>
+        </div>
+      ) : (
+        <div style={{ padding: "34px 0", textAlign: "center", backgroundColor: T.card2, borderRadius: 10, border: `1px dashed ${T.border}`, fontSize: 11.5, color: T.textMuted }}>
+          暂无该档影像
+        </div>
+      )}
+      {list.length > 1 && (
+        <div style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto" }}>
+          {list.map((u, i) => (
+            <div
+              key={`${u}-${i}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => onIdx(i)}
+              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onIdx(i) } }}
+              style={{ width: 72, height: 50, borderRadius: 6, overflow: "hidden", cursor: "pointer", flexShrink: 0, border: `2px solid ${i === safeIdx ? T.primary : "transparent"}`, backgroundColor: "#000" }}
+            >
+              <img src={u} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", WebkitUserDrag: "none" }} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---------- 主组件 ----------
 export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => void }) {
   const { t, me, act } = useV20()
@@ -154,7 +231,7 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
   const [localNote, setLocalNote] = useState("")
 
   // —— 三图对照档位与索引：存在外场回传时默认核查最新一张（对齐 V1.3 默认档） ——
-  const [tab, setTab] = useState<EvidenceTab>(() => (c.fieldReturns.length ? "field" : "after"))
+  const [tab, setTab] = useState<VerifyTab>(() => (c.fieldReturns.length ? "field" : "after"))
   const [idx, setIdx] = useState(0)
   useEffect(() => {
     if (cur.fieldReturns.length) {
@@ -166,9 +243,9 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
     }
   }, [cur.id, cur.subStage])
 
-  // —— EvidenceCompare 数据映射 ——
-  const occurringUrls = cur.sources[0]?.imgs ?? []
-  const occurringBadge = `发生中 · ${fmtTime(cur.sources[0]?.at ?? cur.createdAt)}`
+  // —— 三档证据对照数据映射：处置后（轮次回传）/ 相机最新（绑定相机快照）/ 外场核查 ——
+  const cameraUrl = cur.camera ? eventImage(cur.type.minor) : null
+  const districtWide = !!me && isOrgWide(t, me.orgId)
   const latestRound = cur.rounds[cur.rounds.length - 1]
   const gridUrls = latestRound?.imgs ?? []
   const gridBadge = latestRound ? `处置后 · 第${latestRound.round}轮` : "处置后"
@@ -193,6 +270,7 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
 
   // —— 计时与 SLA ——
   const st = slaStatus(t, cur)
+  const wf = slaSummary(cur)
   const openSegs = cur.sla.filter(x => x.end === null)
   const pausedSeg = openSegs.find(x => x.pausedBy)
   const lim = slaFor(t, cur)
@@ -315,8 +393,8 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <button style={solidBtn(T.green)} disabled={!meId} onClick={() => act.localConfirm(cur.id)}>确认属地闭环</button>
             <button style={ghostBtn(T.amber, !localNote.trim())} disabled={!localNote.trim()} onClick={() => act.localFail(cur.id, localNote.trim())}>不通过退回</button>
-            {cur.path === "小循环" && can(t, meId, "dispose:escalate") && meId && (
-              <button style={ghostBtn(T.purple)} onClick={() => act.escalate(cur.id, meId)}>转大循环</button>
+            {!districtWide && isLocalLoopPath(cur.path) && can(t, meId, "dispose:escalate") && meId && (
+              <button style={ghostBtn(T.purple)} onClick={() => act.escalate(cur.id, meId)}>转区级受理</button>
             )}
           </div>
         </>
@@ -353,7 +431,7 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
           <span style={{ fontFamily: T.mono, fontSize: 12, color: T.primary }}>{cur.id}</span>
           <span style={pill(T.primary)}>{SUBSTAGE_LABEL[cur.subStage]}</span>
           <span style={pill(lvC)}>{cur.level}</span>
-          <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{cur.source} · {cur.path}</span>
+          <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{cur.source} · {isLocalLoopPath(cur.path) ? "属地直派" : "人工派发"}</span>
         </div>
         <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", gap: 10 }}>
           <span style={{ fontSize: 17, fontWeight: 700, color: T.text }}>{cur.type.minor}</span>
@@ -367,9 +445,9 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
           {/* ② 三图对照 */}
           <Card style={{ padding: 12 }}>
-            <EvidenceCompare
-              occurringUrls={occurringUrls} occurringBadge={occurringBadge}
-              gridUrls={gridUrls} gridBadge={gridBadge}
+            <VerifyCompare
+              afterUrls={gridUrls} afterBadge={gridBadge}
+              cameraName={cur.camera ?? null} cameraUrl={cameraUrl}
               fieldUrls={fieldUrls} fieldBadge={fieldBadge}
               tab={tab} onTab={setTab} idx={idx} onIdx={setIdx}
             />
@@ -394,11 +472,11 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
             <InfoRow label="类型" value={`${cur.type.category} · ${cur.type.major} · ${cur.type.minor}`} />
             <InfoRow label="等级" value={cur.level} />
             <InfoRow label="责任单位" value={orgName(t, cur.orgId)} />
-            <InfoRow label="办理人" value={handlerLabel(t, cur)} />
+            <InfoRow label="办理方" value={handlerLabel(t, cur)} />
             <InfoRow label="处置轮次" value={roundsLabel(cur)} />
             <InfoRow label="空间" value={cur.spatialUnit} />
             <InfoRow label="位置" value={cur.locationDesc} />
-            <InfoRow label="路径" value={cur.path} />
+            <InfoRow label="办理方式" value={isLocalLoopPath(cur.path) ? "属地直派" : "人工派发"} />
             <InfoRow label="时限配置" value={lim.disposal != null || lim.check != null ? `处置 ${lim.disposal ?? "—"} 小时 / 核查 ${lim.check ?? "—"} 小时` : "未配置"} />
           </Card>
 
@@ -437,7 +515,45 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
               <span style={{ fontSize: 11, fontWeight: 600, color: st.over ? T.red : st.warn ? T.amber : T.green }}>{st.label}</span>
             </div>
           </div>
-          {renderDecision()}
+          {/* 工作流信息：环节 + 有效耗时 + 暂停扣除明细 */}
+          <div style={{ border: `1px solid ${T.border}`, borderRadius: 8, backgroundColor: T.card2, padding: "10px 11px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 5, fontSize: 11, color: T.textMuted }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: T.text }}>工作流信息</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 10, width: 64, flexShrink: 0 }}>当前核查环节</span>
+              <span style={{ fontSize: 11, color: T.text }}>{SUBSTAGE_LABEL[cur.subStage]}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 10, width: 64, flexShrink: 0 }}>有效已耗时</span>
+              <span style={{ fontFamily: T.mono, fontSize: 11, color: T.text, fontWeight: 600 }}>{wf.effectiveText}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 10, width: 64, flexShrink: 0 }}>累计时长</span>
+              <span style={{ fontFamily: T.mono, fontSize: 11 }}>{wf.totalText}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 10, width: 64, flexShrink: 0 }}>暂停扣除</span>
+              <span style={{ fontSize: 11, color: T.amber, fontWeight: 600 }}>{wf.pausedText}</span>
+            </div>
+            {wf.pauseItems.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 4, borderTop: `1px dashed ${T.border}` }}>
+                {wf.pauseItems.map((p, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span style={{ fontSize: 10.5 }}>{p.label}</span>
+                    <span style={{ fontSize: 10.5, fontFamily: T.mono }}>{p.durationText}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {/* 决策动作区：全宽沉底，随右栏滚动常驻可见 */}
+          <div style={{
+            position: "sticky", bottom: 0, zIndex: 2,
+            margin: "auto -16px -16px", padding: "12px 16px 16px",
+            backgroundColor: T.panelSolid, borderTop: `1px solid ${T.border}`,
+            borderBottomLeftRadius: 14, borderBottomRightRadius: 14,
+          }}>
+            {renderDecision()}
+          </div>
         </Card>
       </div>
     </div>

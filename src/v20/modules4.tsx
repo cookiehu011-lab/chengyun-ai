@@ -2,7 +2,10 @@
 // 严格复用 store.tsx 纯函数、ui.tsx 基础件、types.ts 类型。
 // 绝对不修改 store.tsx / types.ts。图片统一走 assetUrl()，严禁硬编码根路径。
 import React, { useState } from "react"
-import { useV20, resultStats, naturalMs, effectiveMs, fmtDur } from "./store"
+import {
+  useV20, naturalMs, effectiveMs, fmtDur,
+  casesInScope, workbenchGuard, slaSummary, accountOrgLabel, isOrgWide,
+} from "./store"
 import {
   Btn, Tag, Card, SectionTitle, Drawer, Field, TextInput,
   Table, Td, ImgThumb, ImgViewer, PageHead, assetUrl, fmtTime,
@@ -20,36 +23,76 @@ const resultColor: Record<CloseResult, string> = {
   SPECIAL_NO_ISSUE: "#E45E58",
 }
 
+/* ─────────────────────── 范围隔离（P0-1）共用 ─────────────────────── */
+
+/** 浅灰口径注记（对齐 V1.3 engine S.cardNote：11px / muted） */
+const noteStyle: React.CSSProperties = { fontSize: 11, color: "var(--muted-foreground)" }
+
+/** 当前账号数据范围文案：区级/超管=全区，其余=所属组织（街道/单位） */
+function scopeRangeLabel(t: TenantState, accountId: string | undefined): string {
+  if (accountId && !isOrgWide(t, accountId)) return accountOrgLabel(t, accountId) || "本单位"
+  return "全区"
+}
+
+/** 范围内口径统计：基于 casesInScope 结果汇总；合案从属单不计，分母按 closeKind/result 剔除 */
+function scopedStats(cases: CaseRec[]) {
+  const ended = cases.filter(c => c.status === "ENDED" && c.result)
+  const by = (r: CloseResult) => ended.filter(c => c.result === r).length
+  const camera = cases.filter(c => c.sources[0]?.source === "摄像头识别")
+  return {
+    total: ended.length,
+    closed: by("CLOSED"),
+    localClosed: by("LOCAL_CLOSED"),
+    /** 区级立案考核分母：已剔除街道闭环 */
+    districtFiled: ended.filter(c => c.result !== "LOCAL_CLOSED").length,
+    /** 单位处置时长分母：结案中已剔除自然消散 */
+    disposalBase: ended.filter(c => (c.result === "CLOSED" || c.result === "LOCAL_CLOSED") && c.closeKind !== "自然消散").length,
+    cameraFunnel: {
+      /** 相机识别漏斗：仅相机来源计入，人工上报来源剔除 */
+      identified: camera.length,
+      filed: camera.filter(c => c.status === "ENDED" && c.result === "CLOSED").length,
+    },
+  }
+}
+
+/** 口径说明一句话（Dashboard / Stats 顶部共用） */
+function scopeNote(st: ReturnType<typeof scopedStats>): string {
+  return `自然消散结案不计入单位处置时长分母（现 ${st.disposalBase} 件）；街道闭环不计入区级立案考核分母（现 ${st.districtFiled} 件）；人工上报来源不计入相机识别漏斗`
+}
+
 /* ─────────────────────── 1. V20Dashboard ─────────────────────── */
 
 export function V20Dashboard(props: { children: React.ReactNode }) {
-  const { t } = useV20()
-  const stats = resultStats(t)
+  const { t, me } = useV20()
+  // 范围隔离（P0-1）：统计口径按顶栏账号辖区过滤
+  const st = scopedStats(casesInScope(t, me?.id))
   // 城管模板(template=city) → "街道闭环"；景区(scenic)/轻量(light) → "属地闭环"
   const label = t.meta.localClosedLabel
 
   return (
-    <div style={{ position: "relative", height: "100%", width: "100%" }}>
-      {/* 100% 保留 V1.3 大屏完整交互（父组件 children 透传） */}
-      {props.children}
-
-      {/* 右上角属地闭环 chip：圆角胶囊、浅绿底、fixed top */}
-      <div
-        style={{
-          position: "fixed", top: 64, right: 24, zIndex: 100,
-          display: "inline-flex", alignItems: "center", gap: 6,
-          padding: "6px 14px", borderRadius: 999,
-          background: "rgba(53,185,133,0.14)",
-          color: "#35B985",
-          border: "1px solid rgba(53,185,133,0.35)",
-          fontSize: 12, fontWeight: 600,
-          boxShadow: "0 2px 10px rgba(53,185,133,0.18)",
-          backdropFilter: "blur(4px)",
-        }}
-      >
-        <span style={{ width: 7, height: 7, borderRadius: 4, background: "#35B985" }} />
-        {label}（小循环）· {stats.localClosed} 件
+    <div style={{ position: "relative", height: "100%", width: "100%", display: "flex", flexDirection: "column" }}>
+      {/* 页头行：锁定口径说明（内嵌，不遮挡顶栏）+ 属地闭环 chip（原悬浮角标内嵌化） */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 18px 6px", flexShrink: 0 }}>
+        <span style={noteStyle}>当前范围：{scopeRangeLabel(t, me?.id)}</span>
+        <span style={noteStyle}>{scopeNote(st)}</span>
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "inline-flex", alignItems: "center", gap: 6,
+            padding: "5px 12px", borderRadius: 999,
+            background: "rgba(53,185,133,0.14)",
+            color: "#35B985",
+            border: "1px solid rgba(53,185,133,0.35)",
+            fontSize: 12, fontWeight: 600,
+          }}
+        >
+          <span style={{ width: 7, height: 7, borderRadius: 4, background: "#35B985" }} />
+          {label}（小循环）· {st.localClosed} 件
+        </div>
       </div>
+
+      {/* 100% 保留 V1.3 大屏完整交互（父组件 children 透传） */}
+      <div style={{ flex: 1, minHeight: 0 }}>{props.children}</div>
     </div>
   )
 }
@@ -65,9 +108,18 @@ const ARCHIVE_TABS = (localLabel: string) => [
   { k: "SPECIAL_NO_ISSUE", label: "专项无问题" },
 ]
 
+/* 结案 Tab 二级筛选细类（依据 closeKind：自然消散 / 其余=核查结案） */
+const CLOSE_SUB_TABS = [
+  { k: "all", label: "全部" },
+  { k: "核查结案", label: "核查结案" },
+  { k: "自然消散", label: "自然消散" },
+]
+
 export function V20Archive() {
-  const { t } = useV20()
+  const { t, me } = useV20()
   const [tab, setTab] = useState<string>("all")
+  const [closeSub, setCloseSub] = useState<string>("all")
+  const [kw, setKw] = useState("")
   const [selectedCase, setSelectedCase] = useState<CaseRec | null>(null)
   const [viewer, setViewer] = useState<string | null>(null)
 
@@ -78,8 +130,21 @@ export function V20Archive() {
 
   const localLabel = t.meta.localClosedLabel
   const tabs = ARCHIVE_TABS(localLabel)
-  const all = t.cases.filter(c => !c.mergedInto)
-  const filtered = tab === "all" ? all : all.filter(c => c.result === tab)
+  // 范围隔离（P0-1）：按顶栏账号辖区过滤；档案仅收录终态案件（result 非空，已结束）
+  const all = casesInScope(t, me?.id).filter(c => c.result && !c.mergedInto)
+
+  // 搜索索引：主案号 + 位置/类型 + 全部外部源单号
+  const q = kw.trim().toLowerCase()
+  const hitKw = (c: CaseRec) => {
+    if (!q) return true
+    return [c.id, c.locationDesc, c.type.category, c.type.major, c.type.minor, ...c.sources.map(s => s.sourceNo)]
+      .join("\n").toLowerCase().includes(q)
+  }
+  let filtered = (tab === "all" ? all : all.filter(c => c.result === tab)).filter(hitKw)
+  // 结案 Tab 二级筛选：核查结案（默认）/ 自然消散（closeKind）
+  if (tab === "CLOSED" && closeSub !== "all") {
+    filtered = filtered.filter(c => closeSub === "自然消散" ? c.closeKind === "自然消散" : c.closeKind !== "自然消散")
+  }
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", padding: 18, gap: 10 }}>
@@ -88,8 +153,38 @@ export function V20Archive() {
         tabs={tabs}
         tab={tab}
         onTab={setTab}
-        right={<span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>共 {filtered.length} 件</span>}
+        right={
+          <>
+            <TextInput
+              value={kw}
+              onChange={e => setKw(e.target.value)}
+              placeholder="搜索案号 / 位置 / 类型 / 源单号"
+              style={{ width: 240, height: 32 }}
+            />
+            <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>共 {filtered.length} 件</span>
+          </>
+        }
       />
+
+      {tab === "CLOSED" && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>结案细类</span>
+          {CLOSE_SUB_TABS.map(x => (
+            <div
+              key={x.k}
+              onClick={() => setCloseSub(x.k)}
+              style={{
+                padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                background: closeSub === x.k ? "var(--primary)" : "var(--card)",
+                color: closeSub === x.k ? "var(--primary-foreground)" : "var(--muted-foreground)",
+                border: `1px solid ${closeSub === x.k ? "var(--primary)" : "var(--border)"}`,
+              }}
+            >
+              {x.label}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div style={{ flex: 1, overflow: "auto" }}>
         <Table
@@ -103,7 +198,7 @@ export function V20Archive() {
             { k: "time", label: "完成时间", w: 140 },
             { k: "op", label: "操作", w: 80 },
           ]}
-          empty="档案中暂无事件"
+          empty={q ? "未找到匹配的事件" : "档案中暂无事件"}
         >
           {filtered.map(c => (
             <ArchiveRow key={c.id} c={c} onOpen={() => setSelectedCase(c)} />
@@ -142,7 +237,10 @@ function ArchiveRow({ c, onOpen }: { c: CaseRec; onOpen: () => void }) {
       </Td>
       <Td>
         {r
-          ? <Tag c={resultColor[r]}>{RESULT_LABEL[r]}</Tag>
+          ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Tag c={resultColor[r]}>{RESULT_LABEL[r]}</Tag>
+              {r === "CLOSED" && c.closeKind === "自然消散" && <Tag c="#8B5CF6">自然消散</Tag>}
+            </span>
           : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>进行中</span>}
       </Td>
       <Td>{c.endedAt ? fmtTime(c.endedAt) : "—"}</Td>
@@ -199,12 +297,12 @@ function ArchiveDetailDrawer({
   viewer: string | null
   setViewer: (v: string | null) => void
 }) {
-  const { t } = useV20()
   const [expandAll, setExpandAll] = useState(false)
 
-  const stats = resultStats(t)
-  const natMs = naturalMs(c)
-  const effMs = effectiveMs(c)
+  // SLA 账本统一走 slaSummary：自然总历时 / 有效办理耗时 / 暂停扣除与明细
+  const sla = slaSummary(c)
+  // 自然消散理由：取时间线中「自然消散」留痕详情
+  const naturalReason = c.timeline.find(tr => tr.action.includes("自然消散"))?.detail
 
   // rounds：默认展开最新 2 轮，expandAll 展开全部
   const showRounds = expandAll ? c.rounds : c.rounds.slice(-2)
@@ -232,10 +330,22 @@ function ArchiveDetailDrawer({
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ fontFamily: "JetBrains Mono, monospace", color: "var(--accent)" }}>{c.id}</span>
         {c.result && <Tag c={resultColor[c.result]}>{RESULT_LABEL[c.result]}</Tag>}
+        {c.closeKind === "自然消散" && <Tag c="#8B5CF6">结案·自然消散</Tag>}
         <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path}</Tag>
       </div>
     }>
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+
+        {/* 自然消散：头部标注与理由 */}
+        {c.closeKind === "自然消散" && (
+          <div style={{
+            padding: "10px 14px", borderRadius: 8,
+            background: "rgba(139,92,246,0.08)", border: "1px solid rgba(139,92,246,0.25)",
+            fontSize: 12, color: "#8B5CF6",
+          }}>
+            ℹ 本事件为「结案·自然消散」{naturalReason ? `：${naturalReason}` : ""}
+          </div>
+        )}
 
         {/* 基本信息 */}
         <Card>
@@ -255,7 +365,7 @@ function ArchiveDetailDrawer({
 
         {/* 多来源凭证区（sources 并列展示） */}
         <Card>
-          <SectionTitle extra={<Tag c="#326DFF">{c.sources.length} 份来源</Tag>}>
+          <SectionTitle extra={<Tag c="#326DFF">来源接入数 {c.sources.length}</Tag>}>
             多来源凭证
           </SectionTitle>
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -403,17 +513,28 @@ function ArchiveDetailDrawer({
           <SectionTitle extra={
             <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
               <div>
-                <span style={{ color: "var(--muted-foreground)" }}>总自然历时：</span>
-                <b>{fmtDur(natMs)}</b>
+                <span style={{ color: "var(--muted-foreground)" }}>自然总历时：</span>
+                <b>{sla.totalText}</b>
               </div>
               <div>
-                <span style={{ color: "var(--muted-foreground)" }}>有效耗时：</span>
-                <b style={{ color: "#326DFF" }}>{fmtDur(effMs)}</b>
+                <span style={{ color: "var(--muted-foreground)" }}>有效办理耗时：</span>
+                <b style={{ color: "#326DFF" }}>{sla.effectiveText}</b>
+              </div>
+              <div>
+                <span style={{ color: "var(--muted-foreground)" }}>已暂停扣除：</span>
+                <b style={{ color: "#FF7A42" }}>{sla.pausedText}</b>
               </div>
             </div>
           }>
             SLA 账本（{c.sla.length} 段）
           </SectionTitle>
+          {sla.pauseItems.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+              {sla.pauseItems.map((p, i) => (
+                <Tag key={i} c="#FF7A42">⏸ {p.label} · 扣除 {p.durationText}</Tag>
+              ))}
+            </div>
+          )}
           {c.sla.length === 0 ? (
             <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>暂无 SLA 分段记录</div>
           ) : (
@@ -453,13 +574,24 @@ function ArchiveDetailDrawer({
         </Card>
 
         {/* 属地闭环（小循环）统计提示 */}
-        {stats.localClosed > 0 && c.result === "LOCAL_CLOSED" && (
+        {c.result === "LOCAL_CLOSED" && (
           <div style={{
             padding: "10px 14px", borderRadius: 8,
             background: "rgba(53,185,133,0.08)", border: "1px solid rgba(53,185,133,0.25)",
             fontSize: 12, color: "#35B985",
           }}>
             ℹ 本事件为「{localLabel}」（小循环），不计入区级立案考核分母。
+          </div>
+        )}
+
+        {/* 作废原因 */}
+        {c.result === "VOIDED" && c.voidReason && (
+          <div style={{
+            padding: "10px 14px", borderRadius: 8,
+            background: "rgba(110,129,151,0.10)", border: "1px solid rgba(110,129,151,0.30)",
+            fontSize: 12, color: "var(--muted-foreground)",
+          }}>
+            ℹ 作废原因：{c.voidReason}
           </div>
         )}
       </div>
@@ -470,53 +602,50 @@ function ArchiveDetailDrawer({
 /* ─────────────────────── 3. V20Stats ─────────────────────── */
 
 export function V20Stats(props: { children: React.ReactNode }) {
-  const { t } = useV20()
-  const stats = resultStats(t)
+  const { t, me } = useV20()
+  // 范围隔离（P0-1）：口径角标数字按顶栏账号辖区过滤
+  const stats = scopedStats(casesInScope(t, me?.id))
 
   return (
-    <div style={{ position: "relative", height: "100%", width: "100%" }}>
-      {/* 注入 V2.0 口径角标层 —— 叠加在 V1.3 图表之上，不干扰原有交互 */}
-      <div
-        style={{
-          position: "fixed", top: 64, right: 24, zIndex: 99,
-          display: "flex", flexDirection: "column", gap: 8,
-          pointerEvents: "none", // 不拦截 V1.3 内部交互
-        }}
-      >
-        {/* 综合态势角标：多源同案只计 1 件 + 相机漏斗 */}
-        <div style={{
-          padding: "8px 14px", borderRadius: 10,
-          background: "rgba(50,109,255,0.08)",
-          border: "1px solid rgba(50,109,255,0.25)",
-          fontSize: 11.5, color: "#326DFF", fontWeight: 600,
-          backdropFilter: "blur(4px)", pointerEvents: "auto",
-          boxShadow: "0 2px 10px rgba(50,109,255,0.12)",
-        }}>
-          📊 多源同案只计 1 件
-          <span style={{ marginLeft: 10, color: "var(--muted-foreground)", fontWeight: 500 }}>
-            相机漏斗 {stats.cameraFunnel.identified} 识别 → {stats.cameraFunnel.filed} 立案
-            <span style={{ fontSize: 10 }}>（手工来源不计入漏斗）</span>
-          </span>
-        </div>
+    <div style={{ position: "relative", height: "100%", width: "100%", display: "flex", flexDirection: "column" }}>
+      {/* 页头行：锁定口径说明（内嵌，不遮挡顶栏）+ 口径角标（原悬浮胶囊内嵌化） */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 18px 6px", flexShrink: 0 }}>
+        <span style={noteStyle}>当前范围：{scopeRangeLabel(t, me?.id)}</span>
+        <span style={noteStyle}>{scopeNote(stats)}</span>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {/* 综合态势角标：多源同案只计 1 件 + 相机漏斗 */}
+          <div style={{
+            display: "inline-flex", alignItems: "center", gap: 8,
+            padding: "5px 12px", borderRadius: 10,
+            background: "rgba(50,109,255,0.08)",
+            border: "1px solid rgba(50,109,255,0.25)",
+            fontSize: 11.5, color: "#326DFF", fontWeight: 600,
+          }}>
+            📊 多源同案只计 1 件
+            <span style={{ color: "var(--muted-foreground)", fontWeight: 500 }}>
+              相机漏斗 {stats.cameraFunnel.identified} 识别 → {stats.cameraFunnel.filed} 立案
+              <span style={{ fontSize: 10 }}>（人工上报来源不计入漏斗）</span>
+            </span>
+          </div>
 
-        {/* 流程运行角标：属地闭环单列 */}
-        <div style={{
-          padding: "8px 14px", borderRadius: 10,
-          background: "rgba(53,185,133,0.10)",
-          border: "1px solid rgba(53,185,133,0.30)",
-          fontSize: 11.5, color: "#35B985", fontWeight: 600,
-          backdropFilter: "blur(4px)", pointerEvents: "auto",
-          boxShadow: "0 2px 10px rgba(53,185,133,0.12)",
-        }}>
-          🔄 {t.meta.localClosedLabel}单列 · {stats.localClosed} 件
-          <span style={{ marginLeft: 8, color: "var(--muted-foreground)", fontWeight: 500, fontSize: 10 }}>
-            不计入区级立案考核分母
-          </span>
+          {/* 流程运行角标：属地闭环单列 */}
+          <div style={{
+            display: "inline-flex", alignItems: "center", gap: 8,
+            padding: "5px 12px", borderRadius: 10,
+            background: "rgba(53,185,133,0.10)",
+            border: "1px solid rgba(53,185,133,0.30)",
+            fontSize: 11.5, color: "#35B985", fontWeight: 600,
+          }}>
+            🔄 {t.meta.localClosedLabel}单列 · {stats.localClosed} 件
+            <span style={{ color: "var(--muted-foreground)", fontWeight: 500, fontSize: 10 }}>
+              不计入区级立案考核分母
+            </span>
+          </div>
         </div>
       </div>
 
       {/* 100% 保留 V1.3 四维页签 */}
-      {props.children}
+      <div style={{ flex: 1, minHeight: 0 }}>{props.children}</div>
     </div>
   )
 }
@@ -526,16 +655,34 @@ export function V20Stats(props: { children: React.ReactNode }) {
 const WB_CHAT_KEY = "seetime_v20_wb_chats"
 
 export function V20Workbench(props: { children: React.ReactNode }) {
-  const { t } = useV20()
+  const { t, me } = useV20()
   const [queryId, setQueryId] = useState("")
   const [queryCase, setQueryCase] = useState<CaseRec | null>(null)
+  // 范围拦截（P0-1）：跨辖区查询的拦截结果态（禁止展示案件任何信息）
+  const [blockedMsg, setBlockedMsg] = useState<string | null>(null)
+  const [notFound, setNotFound] = useState(false)
 
   const onQuery = () => {
     const q = queryId.trim().toUpperCase()
-    if (!q) { setQueryCase(null); return }
+    if (!q) {
+      setQueryCase(null)
+      setBlockedMsg(null)
+      setNotFound(false)
+      return
+    }
+    // P0-1：查询前先走辖区拦截，跨辖区案号一律不予展示
+    const guard = workbenchGuard(t, me?.id, q)
+    if (!guard.allowed) {
+      setQueryCase(null)
+      setNotFound(false)
+      setBlockedMsg(guard.message ?? "当前账号无权查看其他辖区案卷")
+      return
+    }
+    setBlockedMsg(null)
     // 案件号精确匹配（忽略 mergedInto 过滤：工作台查询要能看到所有案件）
     const found = t.cases.find(c => c.id.toUpperCase() === q)
     setQueryCase(found ?? null)
+    setNotFound(!found)
   }
 
   return (
@@ -565,10 +712,35 @@ export function V20Workbench(props: { children: React.ReactNode }) {
           {props.children}
         </div>
 
-        {/* 右侧：案件查询结果 */}
-        {queryCase && (
+        {/* 右侧：辖区拦截结果态（不展示案件任何信息） */}
+        {blockedMsg ? (
+          <div style={{
+            width: 380, borderLeft: "1px solid var(--border)", background: "var(--card)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+          }}>
+            <div style={{
+              width: "100%", border: "1px solid var(--border)", borderRadius: 10,
+              background: "var(--card)", boxShadow: "var(--shadow)",
+              padding: "26px 18px", textAlign: "center",
+              display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+            }}>
+              <span style={{ fontSize: 24 }}>🚫</span>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--foreground)" }}>{blockedMsg}</div>
+              <div style={{ fontSize: 11, color: "var(--muted-foreground)" }}>
+                工作台仅可查询本账号辖区内的案件
+              </div>
+            </div>
+          </div>
+        ) : notFound ? (
+          <div style={{
+            width: 380, borderLeft: "1px solid var(--border)", background: "var(--card)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+          }}>
+            <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>未找到该案号对应的案件</div>
+          </div>
+        ) : queryCase ? (
           <WorkbenchCasePanel c={queryCase} />
-        )}
+        ) : null}
       </div>
     </div>
   )

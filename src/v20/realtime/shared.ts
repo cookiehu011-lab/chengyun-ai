@@ -5,12 +5,17 @@ import { SUBSTAGE_LABEL, STATUS_LABEL } from "../types"
 import {
   fmtDur, isOverdue, accountOrgLabel, accountTag, can as canAction,
   tenantHasAction, tenantHasSelfCheck, caseVisibleTo, inStatus,
-  agentPool, slaFor,
+  agentPool, slaFor, isOrgWide, slaSummary,
 } from "../store"
 
 export { fmtDur, isOverdue, accountOrgLabel, accountTag, canAction as can,
   tenantHasAction, tenantHasSelfCheck, caseVisibleTo, inStatus,
-  SUBSTAGE_LABEL, STATUS_LABEL, agentPool, slaFor }
+  SUBSTAGE_LABEL, STATUS_LABEL, agentPool, slaFor, isOrgWide, slaSummary }
+
+/** 判定案件/规则演算是否走属地直派路径（展示层统一用「属地直派」措辞，不落循环字样） */
+export function isLocalLoopPath(path: CaseRec["path"]): boolean {
+  return path === "小循环"
+}
 
 /** 当前 open 状态段的持续毫秒（用于实时计时） */
 export function currentOpenMs(c: CaseRec): number {
@@ -117,6 +122,7 @@ export function voidOriginLabel(o: CaseRec["voidOrigin"]): string {
   if (o === "FROM_ACCEPT") return "发起于 受理立案阶段"
   if (o === "FROM_DISPOSE") return "发起于 现场处置阶段"
   if (o === "FROM_CLOSE_REVIEW") return "发起于 结案审核阶段"
+  if (o === "FROM_REPEAT") return "重复立案作废（关联保留主案）"
   return "—"
 }
 

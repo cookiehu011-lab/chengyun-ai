@@ -18665,16 +18665,17 @@ function TopNav({
         paddingLeft: 16,
         paddingRight: 16,
         gap: 0,
+        overflow: "hidden",
         zIndex: 10,
       }}
     >
-      {/* Brand */}
+      {/* 品牌区：城运AI + V2.0 徽标 */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 12,
-          marginRight: 20,
+          gap: 10,
+          marginRight: 12,
           flexShrink: 0,
         }}
       >
@@ -18717,6 +18718,20 @@ function TopNav({
           </div>
           <div style={{ fontSize: 10, color: T.textMuted, fontWeight: 500, letterSpacing: "0.03em" }}>东城城指中心</div>
         </div>
+        {/* V2.0 徽标 */}
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 600,
+            color: T.textMuted,
+            whiteSpace: "nowrap",
+            padding: "1px 8px",
+            borderRadius: 999,
+            border: `1px solid ${T.border}`,
+          }}
+        >
+          {APP_VERSION}
+        </span>
       </div>
 
       {/* Divider */}
@@ -18725,13 +18740,13 @@ function TopNav({
           width: 1,
           height: 24,
           backgroundColor: T.border,
-          marginRight: 16,
+          marginRight: 12,
           flexShrink: 0,
         }}
       />
 
-      {/* Nav items */}
-      <nav style={{ display: "flex", alignItems: "center", gap: 2, flex: 1, minWidth: 0 }}>
+      {/* 导航（6 模块） */}
+      <nav style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
         {navList.map((item) => {
           const isActive = activeModule === item.id
           return (
@@ -18742,7 +18757,7 @@ function TopNav({
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                padding: "7px 10px",
+                padding: "6px 8px",
                 borderRadius: 9,
                 border: "none",
                 cursor: "pointer",
@@ -18784,39 +18799,11 @@ function TopNav({
             </button>
           )
         })}
-      {/* V2.0 三大控制器（顶栏右侧） */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
-        {/* 控制器1：多租户 + 账号切换器 */}
-        <select
-          value={currentTenantId}
-          onChange={(e) => onSwitchTenant(e.target.value)}
-          style={{
-            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
-            outline: "none", maxWidth: 120, minWidth: 0,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}
-          title="切换租户"
-        >
-          {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
-        <select
-          value={webAccountId}
-          onChange={(e) => onSwitchWeb(e.target.value)}
-          style={{
-            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
-            outline: "none", maxWidth: 120, minWidth: 0,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}
-          title="切换账号"
-        >
-          {(tenants.find(x => x.id === currentTenantId)?.accounts ?? []).map((a) => (
-            <option key={a.id} value={a.id}>{a.name}</option>
-          ))}
-        </select>
+      </nav>
 
-        {/* 控制器2：📱 治理 App 开关（胶囊高亮） */}
+      {/* 右侧控制器组：治理App开关 → 租户 → 账号 → 皮肤 → 重置 */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto", flexShrink: 0 }}>
+        {/* 治理App 开关胶囊（带角标） */}
         <button
           onClick={onToggleApp}
           title="右侧分屏展示治理 App 仿真器"
@@ -18838,53 +18825,38 @@ function TopNav({
             borderRadius: 8, padding: "0 5px", lineHeight: "14px",
           }}>{appMineCount}</span>
         </button>
-
-        {/* 控制器3：重置演示数据（小图标） */}
-        <button
-          onClick={() => { if (confirm("确定重置 V2.0 演示数据？")) onResetAll() }}
-          title="重置 V2.0 演示数据"
+        {/* 租户下拉 */}
+        <select
+          value={currentTenantId}
+          onChange={(e) => onSwitchTenant(e.target.value)}
           style={{
-            width: 28, height: 28, borderRadius: 6, border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)", color: T.textSub, cursor: "pointer",
-            fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center",
+            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
+            outline: "none", maxWidth: 120, minWidth: 0,
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
           }}
-        >↻</button>
-      </div>
-      </nav>
-
-      {/* Right: status + user */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "5px 10px",
-            borderRadius: 16,
-            border: `1px solid rgba(53,185,133,0.25)`,
-            backgroundColor: "rgba(53,185,133,0.08)",
-            boxShadow: "inset 0 1px 0 var(--inset-hi)",
-          }}
+          title="切换租户"
         >
-          <span
-            className="pulse-dot"
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              backgroundColor: T.green,
-              display: "block",
-            }}
-          />
-          <span style={{ fontSize: 11, color: T.green, fontWeight: 600 }}>实时运行中</span>
-        </div>
+          {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        {/* 账号下拉 */}
+        <select
+          value={webAccountId}
+          onChange={(e) => onSwitchWeb(e.target.value)}
+          style={{
+            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
+            outline: "none", maxWidth: 120, minWidth: 0,
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          }}
+          title="切换账号"
+        >
+          {(tenants.find(x => x.id === currentTenantId)?.accounts ?? []).map((a) => (
+            <option key={a.id} value={a.id}>{a.name}</option>
+          ))}
+        </select>
+
+        {/* 分隔线 */}
         <div style={{ width: 1, height: 18, backgroundColor: T.border }} />
         {/* 皮肤切换：清爽 / 科技 */}
         <div
@@ -18944,9 +18916,16 @@ function TopNav({
             )
           })}
         </div>
-        {/* 原型版本标识：评审对照 V1.0（/v1/）与当前版本用 */}
-        <div style={{ width: 1, height: 18, backgroundColor: T.border }} />
-        <span style={{ fontSize: 10.5, fontWeight: 600, color: T.textMuted, whiteSpace: "nowrap" }}>{APP_VERSION}</span>
+        {/* 重置演示数据（小图标） */}
+        <button
+          onClick={() => { if (confirm("确定重置 V2.0 演示数据？")) onResetAll() }}
+          title="重置 V2.0 演示数据"
+          style={{
+            width: 28, height: 28, borderRadius: 6, border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)", color: T.textSub, cursor: "pointer",
+            fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center",
+          }}
+        >↻</button>
       </div>
     </header>
   )

@@ -5,7 +5,7 @@ import { useV20 } from "../store"
 import { T, eventImage, Card, SectionLabel, ImageGallery } from "../native"
 import {
   useAgentPool, currentOpenMs, slaStatus, handlerLabel, orgName, postName,
-  situationText, fmtDur, isOverdue,
+  situationText, fmtDur, isOverdue, isOrgWide, isLocalLoopPath,
 } from "./shared"
 
 const POOL_LIST_LIMIT = 30
@@ -114,11 +114,15 @@ function Timing({ t, c }: { t: TenantState; c: CaseRec }) {
 }
 
 const POOL_COLS = "64px 116px 96px 1.3fr 1.15fr 128px 1.1fr"
+/** 区级视角：案号列加宽，容纳「属地自办」标记 */
+const POOL_COLS_LOCAL = "64px 152px 96px 1.3fr 1.15fr 128px 1.1fr"
 
 export default function AgentPool({ onBack }: { onBack: () => void }) {
   const { t, me } = useV20()
   const accountId = me?.id ?? ""
   const pool = useAgentPool(t, accountId)
+  const districtWide = !!me && isOrgWide(t, me.orgId)
+  const cols = districtWide ? POOL_COLS_LOCAL : POOL_COLS
 
   const [poolKey, setPoolKey] = useState<PoolKey>("accept")
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -200,7 +204,9 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
       <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 12, padding: 12, flex: 1, minHeight: 0, overflow: "hidden" }}>
         {/* 左栏：五态状态卡 */}
         <div style={{ display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", paddingRight: 2 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, letterSpacing: "0.05em", padding: "2px 2px 0" }}>
+          <style>{`@keyframes agentPoolBreath { 0%, 100% { box-shadow: 0 0 0 0 rgba(${T.primaryRGB},0.42); } 50% { box-shadow: 0 0 0 7px rgba(${T.primaryRGB},0.05); } }`}</style>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11, fontWeight: 700, color: T.textMuted, letterSpacing: "0.05em", padding: "2px 2px 0" }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: T.primary, flexShrink: 0, animation: "agentPoolBreath 2.2s ease-in-out infinite" }} />
             Agent 工作分布 · 点击任一状态查看该态明细
           </div>
           {POOL_META.map(m => {
@@ -254,6 +260,30 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
               </div>
             )
           })}
+          {/* Agent 与人工职责对照 */}
+          <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, backgroundColor: T.card, boxShadow: T.shadow, padding: "10px 12px" }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, letterSpacing: "0.05em", marginBottom: 8 }}>Agent 与人工职责对照</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 10.5, fontWeight: 700, color: T.accent, marginBottom: 5 }}>Agent 负责</div>
+                {["证据归集与要素识别", "规则演算与派发建议", "计时账本与超时预警", "疑似同案比对提示"].map(x => (
+                  <div key={x} style={{ fontSize: 10.5, color: T.textSub, lineHeight: 1.7, display: "flex", gap: 5 }}>
+                    <span style={{ width: 4, height: 4, borderRadius: "50%", backgroundColor: T.accent, flexShrink: 0, marginTop: 7 }} />
+                    {x}
+                  </div>
+                ))}
+              </div>
+              <div>
+                <div style={{ fontSize: 10.5, fontWeight: 700, color: T.primary, marginBottom: 5 }}>人工负责</div>
+                {["立案与派发确认", "现场处置与结果回传", "结案与作废审批", "最终责任判定"].map(x => (
+                  <div key={x} style={{ fontSize: 10.5, color: T.textSub, lineHeight: 1.7, display: "flex", gap: 5 }}>
+                    <span style={{ width: 4, height: 4, borderRadius: "50%", backgroundColor: T.primary, flexShrink: 0, marginTop: 7 }} />
+                    {x}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
           <div style={{ fontSize: 10.5, color: T.textMuted, lineHeight: 1.65, padding: "2px 2px 6px" }}>
             处理池只做监控与追溯，件数不计入人工待办；办理动作请回到对应页签的待办队列完成。
           </div>
@@ -281,7 +311,7 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
             { k: "等级", v: detail.level },
             { k: "空间单元", v: detail.spatialUnit },
             { k: "位置", v: detail.locationDesc },
-            { k: "路径", v: detail.path },
+            { k: "办理方式", v: isLocalLoopPath(detail.path) ? "属地直派" : "人工派发" },
             { k: "发生时间", v: firstSrc ? fmtTime(firstSrc.at) : "—" },
             { k: "来源时间", v: detail.sources.map(s => `${s.source} ${fmtTime(s.at)}`).join("；") || "—" },
           ]
@@ -301,6 +331,9 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
                 <span style={{ fontSize: 12, fontWeight: 600, color: T.text }}>{detail.type.minor}</span>
                 <span style={{ fontSize: 10.5, padding: "2px 7px", borderRadius: 5, color: T.textMuted, border: `1px solid ${T.border}`, backgroundColor: T.card2 }}>{detail.level}</span>
                 <span style={{ fontSize: 10.5, padding: "2px 8px", borderRadius: 5, fontWeight: 700, color: meta.color, backgroundColor: `rgba(${meta.rgb},0.10)`, border: `1px solid rgba(${meta.rgb},0.30)` }}>{meta.label}</span>
+                {districtWide && isLocalLoopPath(detail.path) && (
+                  <span style={{ fontSize: 10.5, padding: "2px 8px", borderRadius: 5, fontWeight: 700, color: T.textSub, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>属地自办 · 区级只读</span>
+                )}
                 <span style={{ fontSize: 11, color: T.textMuted, marginLeft: "auto" }}>只读运行详情 · 办理动作在待办队列完成</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ fontSize: 11, color: T.textMuted, fontFamily: T.mono }}>第 {detailIndex + 1} / 共 {matched.length} 条</span>
@@ -500,12 +533,12 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
 
             {/* 行 */}
             <div style={{ marginTop: 10, border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden" }}>
-              <div style={{ display: "grid", gridTemplateColumns: POOL_COLS, gap: 12, alignItems: "center", padding: "7px 12px", backgroundColor: "var(--row-bg)", borderBottom: `1px solid ${T.border}`, fontSize: 10.5, fontWeight: 700, color: T.textMuted }}>
+              <div style={{ display: "grid", gridTemplateColumns: cols, gap: 12, alignItems: "center", padding: "7px 12px", backgroundColor: "var(--row-bg)", borderBottom: `1px solid ${T.border}`, fontSize: 10.5, fontWeight: 700, color: T.textMuted }}>
                 <div>缩略图</div>
                 <div>案号</div>
                 <div>类型</div>
                 <div>责任单位</div>
-                <div>办理人</div>
+                <div>办理方</div>
                 <div>环节计时</div>
                 <div>当前情况</div>
               </div>
@@ -529,7 +562,7 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
                       e.currentTarget.style.backgroundColor = "transparent"
                       e.currentTarget.style.boxShadow = "none"
                     }}
-                    style={{ display: "grid", gridTemplateColumns: POOL_COLS, gap: 12, alignItems: "center", padding: "9px 12px", borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "background-color .12s ease" }}
+                    style={{ display: "grid", gridTemplateColumns: cols, gap: 12, alignItems: "center", padding: "9px 12px", borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "background-color .12s ease" }}
                   >
                     <div>
                       <button
@@ -542,7 +575,12 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
                         <img src={thumb} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                       </button>
                     </div>
-                    <div style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.id}>{c.id}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                      <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.id}>{c.id}</span>
+                      {districtWide && isLocalLoopPath(c.path) && (
+                        <span style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, color: T.textSub, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>属地自办</span>
+                      )}
+                    </div>
                     <div style={{ fontSize: 12, fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.type.minor}>{c.type.minor}</div>
                     <div style={{ fontSize: 12, color: c.orgId ? T.textSub : T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.orgId ? orgName(t, c.orgId) : "待派发"}>
                       {c.orgId ? orgName(t, c.orgId) : "待派发"}

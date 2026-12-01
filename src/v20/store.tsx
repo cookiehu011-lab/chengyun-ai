@@ -126,6 +126,72 @@ export function caseVisibleTo(t: TenantState, accountId: string | undefined, c: 
 }
 export const inStatus = (c: CaseRec, st: MainStatus) => c.status === st && !c.mergedInto
 
+/* ───────────────────────── 配置防呆与辖区契约 ───────────────────────── */
+
+export type RefCheckKind = "org" | "post" | "role" | "standard"
+
+/** 删除组织/岗位/角色或停用事件标准前的防呆校验（含「在途案件引用」硬拦截，供按钮置灰 + title） */
+export function refCheck(t: TenantState, kind: RefCheckKind, id: string): { ok: boolean; reason?: string } {
+  // 在途案件：处于未归档环节且非并案从属单
+  const live = (c: CaseRec) => c.status !== "ENDED" && !c.mergedInto
+  const reasons: string[] = []
+  if (kind === "org") {
+    if (t.orgs.some(o => o.parentId === id)) reasons.push("存在下级组织")
+    if (t.posts.some(p => p.orgId === id)) reasons.push("被岗位引用")
+    if (t.accounts.some(a => a.orgId === id)) reasons.push("被账号引用")
+    if (t.cases.some(c => c.orgId === id && live(c))) reasons.push("存在在途案件")
+  } else if (kind === "post") {
+    if (t.accounts.some(a => a.postId === id)) reasons.push("被账号引用")
+    if (t.cases.some(c => c.postId === id && live(c))) reasons.push("存在在途案件")
+  } else if (kind === "role") {
+    if (t.posts.some(p => p.roleId === id)) reasons.push("被岗位引用")
+  } else if (kind === "standard") {
+    const std = t.stds.find(x => x.id === id)
+    if (std) {
+      if (t.rules.some(r => r.event.level !== "none" && r.event.level !== "all" && r.event.value === std.minor)) reasons.push("被派发规则引用")
+      if (t.slas.some(r => r.events.some(e => e.level !== "none" && e.level !== "all" && e.value === std.minor))) reasons.push("被 SLA 时限引用")
+      if (t.cases.some(c => c.type.minor === std.minor && live(c))) reasons.push("存在在途案件")
+    }
+  }
+  if (reasons.length === 0) return { ok: true }
+  return { ok: false, reason: `${reasons.join("；")}，禁止删除` }
+}
+
+/** 按账号管辖范围返回案件（街道账号=其组织辖区，含本单位终态；区级/超管=全部）；复用 caseVisibleTo 再按辖区过滤 */
+export function casesInScope(t: TenantState, accountId: string | undefined): CaseRec[] {
+  const acc = t.accounts.find(a => a.id === accountId)
+  if (!acc) return []
+  const cs = t.cases.filter(c => caseVisibleTo(t, accountId, c))
+  if (isOrgWide(t, acc.orgId)) return cs
+  const scope = orgSubtree(t.orgs, acc.orgId)
+  return cs.filter(c => scope.has(c.orgId ?? ""))
+}
+
+/** 工作台案号查询权限拦截：案号存在但不属于当前账号辖区时不放行 */
+export function workbenchGuard(t: TenantState, accountId: string | undefined, query: string): { allowed: boolean; message?: string } {
+  const q = query.trim()
+  if (!q) return { allowed: true }
+  const c = t.cases.find(x => x.id === q) ?? t.cases.find(x => x.id.endsWith(q))
+  if (!c || caseVisibleTo(t, accountId, c)) return { allowed: true }
+  return { allowed: false, message: "当前账号无权查看其他辖区案卷" }
+}
+
+/** SLA 汇总：自然总历时 / 有效办理耗时 / 已暂停扣除与明细（口径与 effectiveMs 一致：作废待审暂停处置计时、外场核查暂停核查计时；退回重办/退补不暂停） */
+export function slaSummary(c: CaseRec): {
+  totalText: string
+  effectiveText: string
+  pausedText: string
+  pauseItems: { label: string; durationText: string }[]
+} {
+  const total = naturalMs(c)
+  const eff = effectiveMs(c)
+  const paused = Math.max(0, total - eff)
+  const pauseItems = c.sla
+    .filter(s => s.pausedBy && s.end != null)
+    .map(s => ({ label: `${s.pausedBy}（${s.label}）`, durationText: fmtDur((s.end as number) - s.start) }))
+  return { totalText: fmtDur(total), effectiveText: fmtDur(eff), pausedText: fmtDur(paused), pauseItems }
+}
+
 /* ───────────────────────── 列表过滤与统计 ───────────────────────── */
 
 export function agentPool(t: TenantState, accountId: string) {
@@ -180,6 +246,16 @@ export function resultStats(t: TenantState) {
 
 /* ───────────────────────── Action 实现 ───────────────────────── */
 
+/** 作废申请原因统一选项（供各阶段作废入口快选/下拉；「重复立案」可附带关联保留主案号） */
+export const VOID_REASON_OPTIONS = [
+  "非本辖区",
+  "不属职权范围",
+  "重复立案（关联保留主案）",
+  "虚假上报",
+  "已自行解决",
+  "其他",
+]
+
 export interface RegisterInput {
   source: CaseRec["source"]
   type: { category: string; major: string; minor: string }
@@ -189,6 +265,16 @@ export interface RegisterInput {
   imgs: string[]
   reporter?: string
   desc?: string
+  /** 外部源单号（如 WX-20261130-092）；提供后同渠道+同源单号重复登记将被幂等拦截 */
+  sourceNo?: string
+}
+
+/** registerCase 返回：created=新建立案；duplicate=重复拦截（材料已并入原事件，caseId 为原案） */
+export interface RegisterResult {
+  kind: "created" | "duplicate"
+  caseId: string
+  /** 供 UI 直接提示的中文文案 */
+  message: string
 }
 
 type Mut = (fn: (s: V20State) => void) => void
@@ -234,6 +320,7 @@ function makeActions(mut: Mut) {
         const id = takeCaseNo(t)
         const c = blankCase(id, t, "摄像头识别", { category: cl.category, major: cl.major, minor: cl.minor }, "一般", cl.locationDesc, cl.spatialUnit, m, cl.imgs)
         applyMatch(c, m, t)
+        if (cl.camera) c.camera = cl.camera
         t.cases.push(c)
         cl.status = "有效"; cl.caseId = id
       })
@@ -318,29 +405,31 @@ function makeActions(mut: Mut) {
         addTrace(c, t, s.webAccountId, pass ? "值班长复核通过" : "值班长复核驳回", note)
       })
     },
-    /** 受理时申请作废 → ⑤（对外状态仍停在待受理） */
-    acceptVoidApply(caseId: string, reason: string) {
+    /** 受理时申请作废 → ⑤（对外状态仍停在待受理）；repeatMainNo 供「重复立案（关联保留主案）」 */
+    acceptVoidApply(caseId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_ACCEPT" || !reason.trim() || !can(t, s.webAccountId, "accept:void_apply")) return
         c.voidOrigin = "FROM_ACCEPT"; c.voidApplicantId = s.webAccountId; c.voidReason = reason
+        if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
         c.subStage = "ACCEPT_VOID_REVIEW"
-        addTrace(c, t, s.webAccountId, "受理时申请作废", `${reason}（状态保持待受理，转⑤审核）`)
+        addTrace(c, t, s.webAccountId, "受理时申请作废", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}（状态保持待受理，转⑤审核）`)
       })
     },
-    /** ④ 审结案阶段审核人发起作废申请 → ⑤（仍留待核查，核查计时暂停） */
-    closeVoidApply(caseId: string, byId: string, reason: string) {
+    /** ④ 审结案阶段审核人发起作废申请 → ⑤（仍留待核查，核查计时暂停）；repeatMainNo 供「重复立案（关联保留主案）」 */
+    closeVoidApply(caseId: string, byId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_VERIFY" || c.subStage !== "VERIFY_DISTRICT_CLOSE" || !reason.trim()) return
         c.subStage = "VERIFY_VOID_REVIEW"
         c.voidOrigin = "FROM_CLOSE_REVIEW"; c.voidApplicantId = byId; c.voidReason = reason
+        if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
         const seg = c.sla.find(x => x.kind === "核查" && !x.end)
         if (seg) seg.pausedBy = "作废审核"
-        addTrace(c, t, byId, "申请作废（审结案阶段，转⑤审核）", reason)
+        addTrace(c, t, byId, "申请作废（审结案阶段，转⑤审核）", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}`)
       })
     },
-    /** 批准作废（强制校验：申请人本人不可自审） */
+    /** 批准作废（强制校验：申请人本人不可自审）；重复立案作废（带 repeatMainNo）归为 FROM_REPEAT，并在主案留痕 */
     voidApprove(caseId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -349,11 +438,16 @@ function makeActions(mut: Mut) {
         if (c.subStage !== "ACCEPT_VOID_REVIEW" && c.subStage !== "VERIFY_VOID_REVIEW") return
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "VOIDED"
         c.endedAt = Date.now(); c.endedById = s.webAccountId
+        if (c.repeatMainNo) {
+          c.voidOrigin = "FROM_REPEAT"
+          const main = t.cases.find(x => x.id === c.repeatMainNo && x.id !== c.id)
+          if (main) addTrace(main, t, s.webAccountId, "关联副案已作废", `${c.id}（${c.voidReason ?? ""}）`)
+        }
         closeOpenSegs(c)
         addTrace(c, t, s.webAccountId, "批准作废（进档案·作废）", c.voidReason)
       })
     },
-    /** 驳回作废：受理源回①；处置源回③原承办人继续且恢复处置计时（不重走②）；审结案源回④ */
+    /** 驳回作废：受理源回①；处置源回③原承办人继续且恢复处置计时（不重走②）；审结案源回④；重复立案作废按申请阶段归位并撤销主案关联 */
     voidReject(caseId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -361,15 +455,16 @@ function makeActions(mut: Mut) {
         if (!c.voidApplicantId || c.voidApplicantId === s.webAccountId) return
         const origin = c.voidOrigin
         const applicant = c.voidApplicantId
-        c.voidOrigin = undefined; c.voidApplicantId = undefined; c.voidReason = undefined
-        if (c.subStage === "ACCEPT_VOID_REVIEW" && origin === "FROM_ACCEPT") {
+        const repeatMainNo = c.repeatMainNo
+        c.voidOrigin = undefined; c.voidApplicantId = undefined; c.voidReason = undefined; c.repeatMainNo = undefined
+        if (c.subStage === "ACCEPT_VOID_REVIEW" && (origin === "FROM_ACCEPT" || origin === "FROM_REPEAT")) {
           c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_HANDLING"
           c.acceptorId = applicant ?? c.acceptorId
-          addTrace(c, t, s.webAccountId, "驳回作废", "恢复①受理办理")
-        } else if (c.subStage === "VERIFY_VOID_REVIEW" && origin === "FROM_DISPOSE") {
+          addTrace(c, t, s.webAccountId, "驳回作废", `${repeatMainNo ? "重复立案关联已撤销，" : ""}恢复①受理办理`)
+        } else if (c.subStage === "VERIFY_VOID_REVIEW" && (origin === "FROM_DISPOSE" || origin === "FROM_REPEAT")) {
           c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_DOING"
           openSeg(c, "处置", `处置轮次${Math.max(1, c.rounds.length)}（续）`)
-          addTrace(c, t, s.webAccountId, "驳回作废", "回③原承办人继续处置，恢复处置计时")
+          addTrace(c, t, s.webAccountId, "驳回作废", `${repeatMainNo ? "重复立案关联已撤销，" : ""}回③原承办人继续处置，恢复处置计时`)
         } else if (c.subStage === "VERIFY_VOID_REVIEW" && origin === "FROM_CLOSE_REVIEW") {
           c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_DISTRICT_CLOSE"
           openSeg(c, "核查", "结案审核（作废驳回后）")
@@ -410,6 +505,83 @@ function makeActions(mut: Mut) {
         addTrace(main, t, s.webAccountId, "并入同案来源", `${sub.id}（${srcs.map(x => x.sourceNo).join("、")}）`)
       })
     },
+    /** 待受理线索并入主案：线索完整凭证（来源渠道/源单号/图片/描述）追加进主案 sources，线索不再独立派单 */
+    mergeClueIntoCase(clueId: string, mainCaseId: string, note: string): { ok: boolean; reason?: string } {
+      let out: { ok: boolean; reason?: string } = { ok: false, reason: "线索或主案不存在" }
+      mut(s => {
+        const t = T(s)
+        const cl = t.clues.find(x => x.id === clueId)
+        const main = caseOf(t, mainCaseId)
+        if (!cl || !main) return
+        if (main.mergedInto) { out = { ok: false, reason: "目标案件本身是并案从属单，不能再并入" }; return }
+        if (main.status === "ENDED") { out = { ok: false, reason: "主案已归档，无法并入" }; return }
+        if (cl.status === "无效") { out = { ok: false, reason: "线索已判无效，无法并入" }; return }
+        if (cl.caseId || cl.mergedInto) { out = { ok: false, reason: "该线索已并入案件或已立案办理" }; return }
+        const card: SourceRec = {
+          source: cl.source ?? (cl.camera ? "摄像头识别" : "群众上报"),
+          sourceNo: cl.sourceNo?.trim() || cl.id,
+          imgs: [...cl.imgs],
+          at: cl.at,
+          desc: cl.aiHint,
+        }
+        main.sources.push(card)
+        cl.mergedInto = main.id
+        cl.mergedNote = note.trim() || undefined
+        addTrace(main, t, s.webAccountId, "并入线索来源", `${cl.id}（${card.source} · ${card.sourceNo}）${note.trim() ? `：${note.trim()}` : ""}`)
+        out = { ok: true }
+      })
+      return out
+    },
+    /** 解除主案与副来源的关联：仅主案未归档时允许；副来源退回待受理池独立办理，双方均留痕 */
+    unmergeSource(mainCaseId: string, sourceNo: string, reason: string): { ok: boolean; reason?: string } {
+      let out: { ok: boolean; reason?: string } = { ok: false, reason: "主案不存在" }
+      mut(s => {
+        const t = T(s)
+        const main = caseOf(t, mainCaseId)
+        if (!main) return
+        if (main.result) { out = { ok: false, reason: "主案已归档，无法解除来源关联" }; return }
+        if (!reason.trim()) { out = { ok: false, reason: "解除原因必填" }; return }
+        const idx = main.sources.findIndex(x => x.sourceNo === sourceNo)
+        if (idx < 0) { out = { ok: false, reason: "主案不存在该来源凭证" }; return }
+        if (main.sources.length <= 1) { out = { ok: false, reason: "主案仅剩单一来源，不适用解除关联" }; return }
+        const card = main.sources[idx]
+        const sub = t.cases.find(c => c.mergedInto === main.id && c.sources.some(x => x.sourceNo === sourceNo && x.source === card.source))
+        const cl = t.clues.find(x => x.mergedInto === main.id && (x.sourceNo ?? x.id) === sourceNo)
+        if (!sub && !cl) { out = { ok: false, reason: "该来源为主案原生来源，无对应从属单可退回" }; return }
+        main.sources.splice(idx, 1)
+        if (sub) {
+          sub.mergedInto = undefined
+          sub.status = "PENDING_ACCEPT"; sub.subStage = "ACCEPT_POOL"; sub.endedAt = undefined
+          addTrace(sub, t, s.webAccountId, "解除并案", `${reason.trim()}（退回待受理池独立办理）`)
+        } else if (cl) {
+          cl.mergedInto = undefined; cl.mergedNote = undefined
+          cl.status = "待审核"; cl.caseId = undefined
+          addTrace(main, t, s.webAccountId, "解除线索关联", `${cl.id}（${card.source} · ${sourceNo}）：${reason.trim()}（退回线索池）`)
+          out = { ok: true }
+          return
+        }
+        addTrace(main, t, s.webAccountId, "解除来源关联", `${card.source} · ${sourceNo}：${reason.trim()}`)
+        out = { ok: true }
+      })
+      return out
+    },
+    /** 确认自然消散并结案：reason 必填；进事件档案「结案-自然消散」细类，离开在途列表 */
+    naturalClose(caseId: string, reason: string): { ok: boolean; reason?: string } {
+      let out: { ok: boolean; reason?: string } = { ok: false, reason: "案件不存在" }
+      mut(s => {
+        const t = T(s), c = caseOf(t, caseId)
+        if (!c) return
+        if (c.mergedInto) { out = { ok: false, reason: "并案从属单不可单独结案" }; return }
+        if (c.status === "ENDED" || c.result) { out = { ok: false, reason: "案件已归档，无法自然消散" }; return }
+        if (!reason.trim()) { out = { ok: false, reason: "自然消散原因必填" }; return }
+        closeOpenSegs(c)
+        c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "CLOSED"; c.closeKind = "自然消散"
+        c.endedAt = Date.now(); c.endedById = s.webAccountId
+        addTrace(c, t, s.webAccountId, "确认自然消散（进档案·结案·自然消散）", reason.trim())
+        out = { ok: true }
+      })
+      return out
+    },
     /** 确认并派发给一个单位（规则预填或人工单选）→ ② */
     dispatchCase(caseId: string, orgId: string) {
       mut(s => {
@@ -426,21 +598,42 @@ function makeActions(mut: Mut) {
     },
 
     /* —— 中心登记 / 模拟接入 —— */
-    registerCase(input: RegisterInput): string | undefined {
-      let id: string | undefined
+    /** 中心登记：同渠道+同源单号幂等（重复登记不新建案，新材料并入原源单）；无源单号输入时保持原随机编号行为 */
+    registerCase(input: RegisterInput): RegisterResult | undefined {
+      let out: RegisterResult | undefined
       mut(s => {
         const t = T(s)
+        // 幂等拦截：查找已有同渠道+同源单号凭证（从属单已并入主案的，落到主案）
+        if (input.sourceNo?.trim()) {
+          const no = input.sourceNo.trim()
+          const hit = t.cases.find(c => c.sources.some(x => x.source === input.source && x.sourceNo === no))
+          const target = hit?.mergedInto ? t.cases.find(x => x.id === hit.mergedInto) ?? hit : hit
+          if (target) {
+            const card = target.sources.find(x => x.source === input.source && x.sourceNo === no)
+            if (card) {
+              // 新材料并入原源单：追加图片与补充说明，不新建案、不产生多条
+              for (const im of input.imgs) if (!card.imgs.includes(im)) card.imgs.push(im)
+              const add = input.desc?.trim()
+              if (add && !(card.desc ?? "").includes(add)) card.desc = card.desc ? `${card.desc}；补充：${add}` : add
+              if (!card.reporter && input.reporter) card.reporter = input.reporter
+              addTrace(target, t, s.webAccountId, "重复登记拦截", `同渠道（${input.source}）同源单号 ${no}，材料已并入原事件`)
+              out = { kind: "duplicate", caseId: target.id, message: "已存在相同源单号，材料已并入原事件" }
+              return
+            }
+          }
+        }
         const m = matchDispatchRule(t, input.source, input.type, input.spatialUnit)
         const cid = takeCaseNo(t)
         const c = blankCase(cid, t, input.source, input.type, input.level, input.locationDesc, input.spatialUnit, m, input.imgs)
         c.sources[0].reporter = input.reporter
         c.sources[0].desc = input.desc
+        if (input.sourceNo?.trim()) c.sources[0].sourceNo = input.sourceNo.trim()
         applyMatch(c, m, t)
         t.cases.push(c)
-        addTrace(c, t, s.webAccountId, "中心登记接入", `${input.source} · ${input.type.minor}`)
-        id = cid
+        addTrace(c, t, s.webAccountId, "中心登记接入", `${input.source} · ${input.type.minor}${input.sourceNo ? ` · ${input.sourceNo}` : ""}`)
+        out = { kind: "created", caseId: cid, message: "登记成功，已进入待受理" }
       })
-      return id
+      return out
     },
 
     /* —— 待处置 —— */
@@ -507,8 +700,8 @@ function makeActions(mut: Mut) {
         addTrace(c, t, byId, "不在辖区退回", "回①待受理")
       })
     },
-    /** 无法处置申请作废 → ⑤（暂停处置计时，进待核查交区级；社区角色无此权限） */
-    disposeVoidApply(caseId: string, byId: string, reason: string) {
+    /** 无法处置申请作废 → ⑤（暂停处置计时，进待核查交区级；社区角色无此权限）；repeatMainNo 供「重复立案」关联保留主案 */
+    disposeVoidApply(caseId: string, byId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage) || !reason.trim()) return
@@ -518,7 +711,8 @@ function makeActions(mut: Mut) {
         if (last) last.pausedBy = "作废审核"
         c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_VOID_REVIEW"
         c.voidOrigin = "FROM_DISPOSE"; c.voidApplicantId = byId; c.voidReason = reason
-        addTrace(c, t, byId, "无法处置申请作废", `${reason}（暂停处置计时，转⑤区级审核）`)
+        if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
+        addTrace(c, t, byId, "无法处置申请作废", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}（暂停处置计时，转⑤区级审核）`)
       })
     },
     /** 小循环街道/片区负责人：转上级大循环（进①待受理，保留前段记录） */
@@ -750,7 +944,8 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_store_rev1"
+/** v2 rev2：新增 specialTask/camera/closeKind/repeatMainNo/mergedInto 等字段，版本号升级即触发旧持久化整体重置（原型可接受），避免旧数据缺新字段导致异常 */
+export const STORE_KEY = "seetime_v20_store_rev2"
 
 function loadInitial(): V20State {
   try {

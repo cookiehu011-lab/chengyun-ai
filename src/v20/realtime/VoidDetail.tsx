@@ -3,13 +3,12 @@ import { useEffect, useState, type CSSProperties } from "react"
 import type { CaseRec } from "../types"
 import { useV20 } from "../store"
 import {
-  T, withAlpha, Card, SectionLabel, ImageGallery, EvidenceCompare,
-  type EvidenceTab,
+  T, withAlpha, Card, SectionLabel, ImageGallery,
 } from "../native"
 import { fmtTime } from "../ui"
 import {
   SUBSTAGE_LABEL, currentOpenMs, slaStatus, handlerLabel, can,
-  fmtDur, accountTag, voidOriginLabel,
+  fmtDur, accountTag, voidOriginLabel, isLocalLoopPath,
 } from "./shared"
 
 /* ───── 样式常量（V1.3 决策栏同款） ───── */
@@ -105,10 +104,11 @@ function TraceList({ rows }: { rows: TraceRow[] }) {
 
 /* ───── 驳回落点提示（与作废退回逻辑一致，仅提示文案） ───── */
 
-function rejectTargetLabel(o: CaseRec["voidOrigin"]): string {
-  if (o === "FROM_DISPOSE") return "③现场处置（恢复处置计时）"
-  if (o === "FROM_CLOSE_REVIEW") return "④结案审核"
-  return "①受理办理（原受理人继续派发）"
+function rejectTargetLabel(c: CaseRec): string {
+  const repeat = c.voidOrigin === "FROM_REPEAT" ? "重复立案关联已撤销，" : ""
+  if (c.voidOrigin === "FROM_CLOSE_REVIEW") return `${repeat}④结案审核`
+  if (c.subStage === "ACCEPT_VOID_REVIEW") return `${repeat}①受理办理（原受理人继续派发）`
+  return `${repeat}③现场处置（恢复处置计时）`
 }
 
 /* ───── 主组件 ───── */
@@ -134,8 +134,6 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
   /* 证据与信息 */
   const occur = c.sources[0]
   const occurUrls = occur?.imgs ?? []
-  const [evTab, setEvTab] = useState<EvidenceTab>("after")
-  const [evIdx, setEvIdx] = useState(0)
   const times = c.sources.map(s => s.at)
   const earliestAt = times.length ? Math.min(...times) : c.createdAt
   const latestAt = times.length ? Math.max(...times) : c.createdAt
@@ -149,6 +147,12 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
 
   const isSelf = !!me && !!c.voidApplicantId && me.id === c.voidApplicantId
   const canVoid = can(t, me?.id, "verify:approve_void")
+
+  /* 暂停计时说明：以当前开放且因作废审核暂停的计时段为准（处置期申请→处置计时暂停中） */
+  const pausedVoidSeg = c.sla.find(x => x.end == null && x.pausedBy === "作废审核")
+  const pauseNote = pausedVoidSeg
+    ? `作废审核中 · ${pausedVoidSeg.kind}计时暂停中`
+    : "作废审核中 · 案件保持待受理，原计时不受影响"
 
   const header = (
     <div style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card, display: "flex", alignItems: "center", gap: 12, flexShrink: 0, boxShadow: T.shadow }}>
@@ -176,7 +180,12 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
           </span>
         </div>
         <div style={{ fontSize: 12, color: T.text, lineHeight: 1.6 }}>{c.voidReason || "（未填写原因）"}</div>
-        <div style={{ fontSize: 10, color: T.textMuted, marginTop: 6 }}>{voidOriginLabel(c.voidOrigin)}</div>
+        <div style={{ fontSize: 10, color: T.textMuted, marginTop: 6 }}>申请环节：{voidOriginLabel(c.voidOrigin)}</div>
+        {c.repeatMainNo && (
+          <div style={{ fontSize: 11, color: T.text, marginTop: 6, lineHeight: 1.6 }}>
+            重复立案（关联保留主案 <span style={{ fontFamily: T.mono, color: T.primary, fontWeight: 600 }}>{c.repeatMainNo}</span>）：材料并入主案办理，本案批准作废后从总办件中扣除。
+          </div>
+        )}
       </div>
     </Card>
   )
@@ -185,12 +194,10 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
     <Card style={{ padding: 12 }}>
       <SectionLabel>现场证据</SectionLabel>
       {occurUrls.length > 0 ? (
-        <EvidenceCompare
-          occurringUrls={occurUrls}
-          occurringBadge={`${occur!.source} · ${fmtTime(occur!.at)}`}
-          gridUrls={[]} fieldUrls={[]} gridBadge="" fieldBadge=""
-          tab={evTab} onTab={() => {}} idx={evIdx} onIdx={() => {}}
-        />
+        <>
+          <div style={{ fontSize: 10.5, color: T.textMuted, marginBottom: 6 }}>{occur!.source} · {fmtTime(occur!.at)}</div>
+          <ImageGallery urls={occurUrls} />
+        </>
       ) : (
         <ImageGallery urls={[]} />
       )}
@@ -208,7 +215,7 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
         { label: "事件等级", value: c.level },
         { label: "空间单元", value: c.spatialUnit },
         { label: "位置描述", value: c.locationDesc },
-        { label: "办理路径", value: c.path === "小循环" ? "小循环（直派）" : "大循环" },
+        { label: "办理方式", value: isLocalLoopPath(c.path) ? "属地直派" : "人工派发" },
         { label: "发生时间", value: fmtTime(earliestAt) },
         { label: "来源时间", value: fmtTime(latestAt) },
       ]} />
@@ -228,11 +235,15 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
   const decisionBody = () => {
     if (isSelf) {
       return (
-        <div style={{ padding: 12, border: `1px solid ${withAlpha(T.amber, 0.25)}`, borderRadius: 8, backgroundColor: withAlpha(T.amber, 0.05) }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: T.amber, marginBottom: 5 }}>本申请由你发起，需其他审核人审批</div>
-          <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.7 }}>
-            作废申请实行审核人与申请人分离，申请人不能审批本人发起的作废。
+        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ padding: 12, border: `1px solid ${withAlpha(T.amber, 0.25)}`, borderRadius: 8, backgroundColor: withAlpha(T.amber, 0.05) }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: T.amber, marginBottom: 5 }}>申请人不可自行审批</div>
+            <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.7 }}>
+              本作废申请由你的账号发起。作废申请实行审核人与申请人分离，请由其他具审批权限的审核人处理。
+            </div>
           </div>
+          <button style={{ ...solidBtn(T.primary, false), opacity: 0.45, cursor: "not-allowed" }} disabled>同意作废（进档案·终态）</button>
+          <button style={{ ...ghostBtn(T.red, withAlpha(T.red, 0.35)), opacity: 0.45, cursor: "not-allowed" }} disabled>驳回作废申请</button>
         </div>
       )
     }
@@ -242,7 +253,7 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
         <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
           {rejecting ? (
             <>
-              <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6 }}>驳回后案件回到{rejectTargetLabel(c.voidOrigin)}，驳回意见必填留痕。</div>
+              <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6 }}>驳回后案件回到{rejectTargetLabel(c)}，驳回意见必填留痕。</div>
               <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="驳回意见（必填），请说明驳回理由…" rows={3} style={areaStyle} autoFocus />
               <button style={solidBtn(T.red, !!note.trim())} disabled={!note.trim()}
                 onClick={() => { if (note.trim()) { setRejecting(false); setNote(""); act.voidReject(c.id) } }}>确认驳回并退回</button>
@@ -287,13 +298,13 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
             fontSize: 11, padding: "6px 10px", borderRadius: 6, marginBottom: 12,
             border: `1px solid ${withAlpha(T.amber, 0.2)}`, backgroundColor: withAlpha(T.amber, 0.05), color: T.amber,
           }}>
-            作废审核中 · 处置时限已暂停
+            {pauseNote}
           </div>
           <div style={{ padding: 12, border: `1px solid ${T.border}`, borderRadius: 8, backgroundColor: T.card2, marginBottom: 14 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: T.text, marginBottom: 5 }}>Agent 建议</div>
             <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.7 }}>
               建议核对申请依据与现场材料：{voidOriginLabel(c.voidOrigin)}。
-              <br />若批准，案件进入已作废终态并归档；若驳回，案件回到{rejectTargetLabel(c.voidOrigin)}继续办理。
+              <br />若批准，案件进入已作废终态并归档；若驳回，案件回到{rejectTargetLabel(c)}继续办理。
             </div>
           </div>
           {decisionBody()}
