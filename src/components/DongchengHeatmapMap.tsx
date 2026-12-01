@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, Component, type ReactNode } from "react"
 import { Map } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import {
@@ -129,6 +129,8 @@ export default function DongchengHeatmapMap({
   const layersAddedRef = useRef(false)
   const [hovered, setHovered] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // WebGL2 不可用/上下文创建失败 → 渲染静态降级视图（绝不让异常逃出渲染树导致白屏）
+  const [noWebGL, setNoWebGL] = useState<boolean>(() => !webgl2Available())
   // 皮肤跟随 data-skin 属性（宿主运行时可能直接改写，用 MutationObserver 监听）
   const [skin, setSkin] = useState<SkinKind>(() =>
     document.documentElement.getAttribute("data-skin") === "tech"
@@ -168,24 +170,35 @@ export default function DongchengHeatmapMap({
   }, [])
 
   useEffect(() => {
+    // 无 WebGL2 环境：跳过 maplibre 初始化，直接渲染静态降级视图
+    if (noWebGL) return
     if (!mapContainer.current || initRef.current) return
     initRef.current = true
 
-    const map = new Map({
-      container: mapContainer.current,
-      style: {
-        version: 8,
-        sources: {},
-        layers: [],
-      },
-      center: [116.415, 39.915],
-      zoom: 12.4,
-      minZoom: 11,
-      maxZoom: 16,
-      pitch: 0,
-      bearing: 0,
-      attributionControl: false,
-    })
+    // WebGL 上下文创建可能同步抛错（无 GPU/驱动禁用/浏览器策略），
+    // 必须就地捕获降级，否则异常会冲垮 React 渲染树导致整页白屏
+    let map: Map | null = null
+    try {
+      map = new Map({
+        container: mapContainer.current,
+        style: {
+          version: 8,
+          sources: {},
+          layers: [],
+        },
+        center: [116.415, 39.915],
+        zoom: 12.4,
+        minZoom: 11,
+        maxZoom: 16,
+        pitch: 0,
+        bearing: 0,
+        attributionControl: false,
+      })
+    } catch {
+      initRef.current = false
+      setNoWebGL(true)
+      return
+    }
 
     mapRef.current = map
     // 调试句柄：暴露给控制台/E2E 验证使用（只读）
@@ -194,6 +207,17 @@ export default function DongchengHeatmapMap({
     map.on("error", (e) => {
       const msg = String(e.error?.message || "")
       if (msg.includes("abort") || msg.includes("Abort")) return
+      // WebGL 上下文丢失/创建失败等致命错误：销毁实例整体降级，而非只弹红条
+      if (/webgl|context\s*lost|gpu/i.test(msg)) {
+        try {
+          map.remove()
+        } catch {
+          // ignore
+        }
+        mapRef.current = null
+        setNoWebGL(true)
+        return
+      }
       setError(msg || "地图渲染错误")
     })
     // 开放地图旋转/俯仰：右键拖拽或 Ctrl+拖拽旋转，Shift+↑↓ 俯仰
@@ -783,6 +807,18 @@ export default function DongchengHeatmapMap({
     onHeatModeChange?.(heatMode)
   }, [heatMode, onHeatModeChange])
 
+  // 无 WebGL2 / 初始化失败：静态街道平面热力示意 + 提示卡（保留街道点选联动）
+  if (noWebGL) {
+    return (
+      <StaticHeatFallback
+        metric={metric}
+        dayIndex={dayIndex}
+        activeDistrict={activeDistrict}
+        onDistrictClick={onDistrictClick}
+      />
+    )
+  }
+
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div
@@ -978,4 +1014,237 @@ export default function DongchengHeatmapMap({
       )}
     </div>
   )
+}
+
+/* ─────────────── WebGL2 容错降级 ─────────────── */
+
+/** WebGL2 可用性检测（maplibre-gl v6 硬依赖 WebGL2 上下文） */
+export function webgl2Available(): boolean {
+  try {
+    const canvas = document.createElement("canvas")
+    return Boolean(canvas.getContext("webgl2"))
+  } catch {
+    return false
+  }
+}
+
+// 静态热力示意配色（与经典热力色带同构的离散档位）
+const HEAT_RAMP = ["#326DFF", "#24D6D2", "#35B985", "#FFBA3C", "#F05046"]
+
+/** 静态街道平面热力示意：纯 SVG 等距投影，按热力点位权重聚合街道热度着色，保留街道点选联动 */
+export function StaticHeatFallback({
+  metric = "repeat",
+  dayIndex = 0,
+  activeDistrict = null,
+  onDistrictClick,
+  message,
+}: {
+  metric?: HeatMetric
+  dayIndex?: number
+  activeDistrict?: string | null
+  onDistrictClick?: (name: string | null) => void
+  /** 提示卡文案（ErrorBoundary 降级时描述异常场景；缺省为 WebGL2 不可用提示） */
+  message?: string
+}) {
+  const W = 660
+  const H = 520
+
+  const streets = useMemo(() => {
+    // 1. 等距投影：经度按中心纬度余弦收缩保持真实纵横比，整体缩放居中
+    let minX = 180
+    let maxX = -180
+    let minY = 90
+    let maxY = -90
+    for (const s of STREETS)
+      for (const [x, y] of s.ring) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    const cosLat = Math.cos(((minY + maxY) / 2) * (Math.PI / 180))
+    let gx0 = Infinity
+    let gx1 = -Infinity
+    let gy0 = Infinity
+    let gy1 = -Infinity
+    for (const s of STREETS)
+      for (const [x, y] of s.ring) {
+        const gx = (x - minX) * cosLat
+        const gy = y - minY
+        if (gx < gx0) gx0 = gx
+        if (gx > gx1) gx1 = gx
+        if (gy < gy0) gy0 = gy
+        if (gy > gy1) gy1 = gy
+      }
+    const scale = Math.min((W - 48) / (gx1 - gx0), (H - 48) / (gy1 - gy0))
+    const offX = (W - (gx1 - gx0) * scale) / 2 - gx0 * scale
+    const offY = (H - (gy1 - gy0) * scale) / 2 + gy1 * scale
+    const project = (x: number, y: number): [number, number] => [
+      offX + (x - minX) * cosLat * scale,
+      offY - (y - minY) * scale, // 纬度向上翻转（北在上）
+    ]
+
+    // 2. 街道热度：热力点位（预测日切预测点位）按 ring 命中聚合后归一
+    const feats = (
+      dayIndex >= PREDICT_INDEX ? generateForecastPoints() : generateHeatPoints()
+    ).features
+    const sums = STREETS.map((s) => {
+      let sum = 0
+      for (const f of feats) {
+        const [x, y] = f.geometry.coordinates
+        if (pointInRing(x, y, s.ring))
+          sum += Number(
+            (metric === "severe"
+              ? f.properties?.weightSevere
+              : f.properties?.weightRepeat) ??
+              f.properties?.weight ??
+              0.4,
+          )
+      }
+      return sum
+    })
+    const max = Math.max(...sums, 1e-6)
+    const colorOf = (t: number) =>
+      HEAT_RAMP[Math.min(HEAT_RAMP.length - 1, Math.floor(t * HEAT_RAMP.length))]
+
+    return STREETS.map((s, i) => ({
+      id: s.id,
+      name: s.name,
+      d:
+        s.ring
+          .map(([x, y], j) => {
+            const [px, py] = project(x, y)
+            return `${j === 0 ? "M" : "L"}${px.toFixed(1)} ${py.toFixed(1)}`
+          })
+          .join(" ") + " Z",
+      color: colorOf(sums[i] / max),
+      active: s.name === activeDistrict,
+    }))
+  }, [metric, dayIndex, activeDistrict])
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: "100%",
+        height: "100%",
+        overflow: "hidden",
+        background:
+          "linear-gradient(165deg, #F3FAFF 0%, #EAF3FC 60%, #E2EDF9 100%)",
+      }}
+    >
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="xMidYMid meet"
+        style={{ width: "100%", height: "100%", display: "block" }}
+      >
+        {streets.map((s) => (
+          <path
+            key={s.id}
+            d={s.d}
+            fill={s.color}
+            fillOpacity={s.active ? 0.9 : 0.72}
+            stroke={s.active ? "#16305C" : "#FFFFFF"}
+            strokeWidth={s.active ? 2.5 : 1.2}
+            style={{
+              cursor: onDistrictClick ? "pointer" : "default",
+              transition: "fill-opacity 0.2s ease",
+            }}
+            onClick={() => onDistrictClick?.(s.active ? null : s.name)}
+          >
+            <title>{s.name}</title>
+          </path>
+        ))}
+      </svg>
+      {/* 降级提示卡 */}
+      <div
+        style={{
+          position: "absolute",
+          top: 12,
+          left: 12,
+          maxWidth: 320,
+          display: "flex",
+          gap: 8,
+          alignItems: "flex-start",
+          padding: "8px 12px",
+          borderRadius: 10,
+          background: "rgba(255, 250, 240, 0.92)",
+          border: "1px solid rgba(255, 122, 66, 0.45)",
+          boxShadow: "0 4px 14px rgba(22, 45, 77, 0.10)",
+          backdropFilter: "blur(8px)",
+          WebkitBackdropFilter: "blur(8px)",
+        }}
+      >
+        <span style={{ fontSize: 13, lineHeight: "18px" }}>⚠️</span>
+        <span
+          style={{
+            fontSize: 11,
+            lineHeight: "18px",
+            color: "#7A4A1E",
+            fontWeight: 600,
+          }}
+        >
+          {message ??
+            "当前浏览器不支持 WebGL2，地图已降级为静态街道热力示意图；如需完整地图请在开启硬件加速后刷新页面。"}
+        </span>
+      </div>
+      {/* 热力图例 */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 12,
+          right: 12,
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "5px 10px",
+          borderRadius: 999,
+          background: "rgba(255,255,255,0.85)",
+          border: "1px solid var(--border, #DDEDF8)",
+          fontSize: 10,
+          color: "var(--muted-foreground, #6E8197)",
+          boxShadow: "0 2px 8px rgba(22,45,77,0.08)",
+        }}
+      >
+        低
+        <div
+          style={{
+            width: 52,
+            height: 5,
+            borderRadius: 3,
+            background: `linear-gradient(to right, ${HEAT_RAMP.join(", ")})`,
+          }}
+        />
+        高
+      </div>
+    </div>
+  )
+}
+
+/** 地图 ErrorBoundary：捕获渲染期任何异常（含 maplibre 内部抛错），降级为静态示意，绝不冲垮 #root */
+export class MapErrorBoundary extends Component<
+  { children: ReactNode; fallback?: ReactNode },
+  { err: Error | null }
+> {
+  state: { err: Error | null } = { err: null }
+
+  static getDerivedStateFromError(err: Error): { err: Error } {
+    return { err }
+  }
+
+  componentDidCatch(err: Error): void {
+    // eslint-disable-next-line no-console
+    console.error("[MapErrorBoundary] 地图渲染异常，已降级：", err)
+  }
+
+  render(): ReactNode {
+    if (this.state.err) {
+      return (
+        this.props.fallback ?? (
+          <StaticHeatFallback message="地图渲染出现异常，已自动降级为静态街道热力示意图。" />
+        )
+      )
+    }
+    return this.props.children
+  }
 }

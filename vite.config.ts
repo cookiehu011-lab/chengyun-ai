@@ -11,9 +11,11 @@ export default defineConfig(({ mode }) => {
   const emitSourcemaps = mode === "development"
 
   return {
+    // base 固化默认为 GitHub Pages 子路径：防止本地/CI 漏设 FIGMA_PUBLIC_URL
+    // 导致打包产物引用根绝对路径 /assets/... 而在线上 404 白屏。
     base: process.env.FIGMA_PUBLIC_URL
       ? `${process.env.FIGMA_PUBLIC_URL}/`
-      : "/",
+      : "/chengyun-ai/v2.0/",
     build: {
       sourcemap: emitSourcemaps ? "inline" : false,
       minify: !emitSourcemaps,

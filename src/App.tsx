@@ -1,6 +1,6 @@
 import { useState, useContext, createContext, useEffect, useReducer, useRef, useMemo, type CSSProperties } from "react"
 import { assetUrl } from "./assetUrl"
-import DongchengHeatmapMap from "./components/DongchengHeatmapMap?v=cr37"
+import DongchengHeatmapMap, { MapErrorBoundary } from "./components/DongchengHeatmapMap?v=cr37"
 import AIConclusion from "./components/AIConclusion?v=cr8"
 import EventCarousel from "./components/EventCarousel?v=cr51"
 import AIStatisticsV2 from "./modules/AIStatisticsV2"
@@ -2920,21 +2920,23 @@ function GovernanceDashboard({
             )}
           </button>
 
-          {/* Real map with heatmap layer */}
-          <DongchengHeatmapMap
-            activeDistrict={activeDistrict}
-            hoveredDistrict={hoveredDistrict}
-            activeGridId={activeGridId}
-            metric={metric}
-            dayIndex={dayIndex}
-            lifecycle={activeLifecycle}
-            onDistrictClick={(name) => {
-              setActiveDistrict(name)
-              setActiveGridId(null)
-            }}
-            onDistrictHover={setHoveredDistrict}
-            onGridClick={setActiveGridId}
-          />
+          {/* Real map with heatmap layer（ErrorBoundary 兜底：无 WebGL2/渲染异常时降级静态示意，绝不白屏） */}
+          <MapErrorBoundary>
+            <DongchengHeatmapMap
+              activeDistrict={activeDistrict}
+              hoveredDistrict={hoveredDistrict}
+              activeGridId={activeGridId}
+              metric={metric}
+              dayIndex={dayIndex}
+              lifecycle={activeLifecycle}
+              onDistrictClick={(name) => {
+                setActiveDistrict(name)
+                setActiveGridId(null)
+              }}
+              onDistrictHover={setHoveredDistrict}
+              onGridClick={setActiveGridId}
+            />
+          </MapErrorBoundary>
 
           {/* Playback + hover tooltip：宽度撑满地图，左右各留 12px 等距 */}
           <div
