@@ -148,19 +148,24 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
   const isSelf = !!me && !!c.voidApplicantId && me.id === c.voidApplicantId
   const canVoid = can(t, me?.id, "verify:approve_void")
 
-  /* 暂停计时说明：以当前开放且因作废审核暂停的计时段为准（处置期申请→处置计时暂停中） */
+  /* 暂停计时说明：根据发起环节精准展示（修复处置期发起作废却显示保持待受理的文案错位） */
   const pausedVoidSeg = c.sla.find(x => x.end == null && x.pausedBy === "作废审核")
-  const pauseNote = pausedVoidSeg
-    ? `作废审核中 · ${pausedVoidSeg.kind}计时暂停中`
-    : "作废审核中 · 案件保持待受理，原计时不受影响"
+  const pauseNote = c.voidOrigin === "FROM_DISPOSE"
+    ? "作废审核中 · 现场处置计时已暂停，驳回后恢复原处置人计时"
+    : c.voidOrigin === "FROM_CLOSE_REVIEW"
+      ? "作废审核中 · 结案核查计时已暂停，驳回后回结案审核"
+      : pausedVoidSeg
+        ? `作废审核中 · ${pausedVoidSeg.kind}计时已暂停`
+        : "作废审核中 · 案件保持待受理，待审核人审批"
 
   const header = (
     <div style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card, display: "flex", alignItems: "center", gap: 12, flexShrink: 0, boxShadow: T.shadow }}>
-      <button onClick={onBack} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, padding: 0 }}>← 返回列表</button>
-      <span style={{ fontFamily: T.mono, fontSize: 12, color: T.orange }}>#{c.id}</span>
-      <span style={{ fontSize: 12, color: T.text, fontWeight: 500 }}>{c.type.minor}</span>
-      <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, backgroundColor: "rgba(255,122,66,0.08)", color: T.orange, fontWeight: 700 }}>待作废申请</span>
-      <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{SUBSTAGE_LABEL[c.subStage]}</span>
+      <button type="button" onClick={onBack} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, padding: 0 }}>← 返回列表</button>
+      <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary }}>#{c.id}</span>
+      <span style={{ fontSize: 12, color: T.text, fontWeight: 600 }}>{c.type.minor}</span>
+      <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, backgroundColor: LEVEL_STYLE[c.level].bg, color: LEVEL_STYLE[c.level].fg, fontWeight: 700 }}>{c.level}</span>
+      <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, backgroundColor: "rgba(255,122,66,0.1)", color: T.orange, fontWeight: 700 }}>{SUBSTAGE_LABEL[c.subStage]}</span>
+      <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{c.source} · {c.spatialUnit}</span>
     </div>
   )
 
@@ -231,38 +236,41 @@ export default function VoidDetail({ c, onBack }: { c: CaseRec; onBack: () => vo
     </Card>
   )
 
-  /* ── 右栏决策区主体 ── */
+  /* ── 右栏决策区主体（紧凑流式排布，消除中部 380px 巨大空白空洞） ── */
   const decisionBody = () => {
     if (isSelf) {
       return (
-        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ padding: 12, border: `1px solid ${withAlpha(T.amber, 0.25)}`, borderRadius: 8, backgroundColor: withAlpha(T.amber, 0.05) }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: T.amber, marginBottom: 5 }}>申请人不可自行审批</div>
             <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.7 }}>
               本作废申请由你的账号发起。作废申请实行审核人与申请人分离，请由其他具审批权限的审核人处理。
             </div>
           </div>
-          <button style={{ ...solidBtn(T.primary, false), opacity: 0.45, cursor: "not-allowed" }} disabled>同意作废（进档案·终态）</button>
-          <button style={{ ...ghostBtn(T.red, withAlpha(T.red, 0.35)), opacity: 0.45, cursor: "not-allowed" }} disabled>驳回作废申请</button>
+          <button type="button" style={{ ...solidBtn(T.primary, false), opacity: 0.45, cursor: "not-allowed" }} disabled>同意作废（进档案·终态）</button>
+          <button type="button" style={{ ...ghostBtn(T.red, withAlpha(T.red, 0.35)), opacity: 0.45, cursor: "not-allowed" }} disabled>驳回作废申请</button>
         </div>
       )
     }
 
     if (canVoid) {
       return (
-        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ padding: "10px 12px", borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, fontSize: 11, color: T.textMuted, lineHeight: 1.65 }}>
+            <div><b style={{ color: T.text }}>发起人：</b>{applicantName}（{voidOriginLabel(c.voidOrigin)}）</div>
+            <div style={{ marginTop: 3 }}><b style={{ color: T.text }}>驳回落点：</b>{rejectTargetLabel(c)}</div>
+          </div>
           {rejecting ? (
             <>
-              <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6 }}>驳回后案件回到{rejectTargetLabel(c)}，驳回意见必填留痕。</div>
               <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="驳回意见（必填），请说明驳回理由…" rows={3} style={areaStyle} autoFocus />
-              <button style={solidBtn(T.red, !!note.trim())} disabled={!note.trim()}
+              <button type="button" style={solidBtn(T.red, !!note.trim())} disabled={!note.trim()}
                 onClick={() => { if (note.trim()) { setRejecting(false); setNote(""); act.voidReject(c.id) } }}>确认驳回并退回</button>
-              <button style={ghostBtn(T.textMuted, T.border)} onClick={() => { setRejecting(false); setNote("") }}>取消</button>
+              <button type="button" style={ghostBtn(T.textMuted, T.border)} onClick={() => { setRejecting(false); setNote("") }}>取消</button>
             </>
           ) : (
             <>
-              <button style={solidBtn(T.primary, true)} onClick={() => act.voidApprove(c.id)}>同意作废（进档案·终态）</button>
-              <button style={ghostBtn(T.red, withAlpha(T.red, 0.35))} onClick={() => setRejecting(true)}>驳回作废申请</button>
+              <button type="button" style={solidBtn(T.primary, true)} onClick={() => act.voidApprove(c.id)}>同意作废（归档）</button>
+              <button type="button" style={ghostBtn(T.text, T.borderStrong)} onClick={() => setRejecting(true)}>驳回作废申请</button>
             </>
           )}
         </div>

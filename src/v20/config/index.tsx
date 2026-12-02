@@ -74,6 +74,50 @@ function chipOf(text: string, fg: string, bg: string) {
 const TYPE_CHIP = { fg: "var(--muted-foreground)", bg: "rgba(110,129,151,0.14)" }
 const PATH_CHIP = { fg: "var(--primary)", bg: "rgba(50,109,255,0.10)" }
 
+function orgTypeChip(type: OrgType) {
+  if (type === "区" || type === "运营中心") return chipOf(type, "var(--primary)", "rgba(50,109,255,0.12)")
+  if (type === "街道" || type === "游览片区") return chipOf(type, "var(--ai-deep, #0B9289)", "rgba(36,214,210,0.14)")
+  if (type === "委办局" || type === "专业部门") return chipOf(type, "var(--purple)", "rgba(117,104,216,0.13)")
+  if (type === "社区" || type === "一线班组") return chipOf(type, "var(--green)", "rgba(53,185,133,0.13)")
+  return chipOf(type, TYPE_CHIP.fg, TYPE_CHIP.bg)
+}
+
+function CfgSelect(p: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  const { style, children, ...rest } = p
+  return (
+    <div style={{ position: "relative", display: "flex", alignItems: "center", width: "100%", flex: style?.flex }}>
+      <select
+        {...rest}
+        style={{
+          ...S.input,
+          backgroundColor: "var(--control-bg)",
+          border: "1px solid var(--border-strong)",
+          paddingRight: 28,
+          appearance: "none",
+          WebkitAppearance: "none",
+          cursor: rest.disabled ? "not-allowed" : "pointer",
+          ...style,
+        }}
+      >
+        {children}
+      </select>
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ position: "absolute", right: 9, pointerEvents: "none", color: "var(--muted-foreground)", opacity: 0.75 }}
+      >
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </div>
+  )
+}
+
 function Field({ label, hint, err, children }: { label: string; hint?: string; err?: string; children: React.ReactNode }) {
   return (
     <div>
@@ -103,16 +147,43 @@ function GuardLink({ check, onGuarded, children }: { check: { ok: boolean; reaso
   )
 }
 
+/** 卡片头部专用幽灵危险按钮（与 新增下级 / 编辑 等高带描边，杜绝悬浮裸红字） */
+function GuardDangerBtn({ check, onGuarded, children }: { check: { ok: boolean; reason?: string }; onGuarded: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled={!check.ok}
+      title={check.reason ?? ""}
+      onClick={check.ok ? onGuarded : undefined}
+      style={{
+        height: "30px",
+        padding: "0 12px",
+        fontSize: "12px",
+        fontWeight: 500,
+        borderRadius: "6px",
+        border: "1px solid rgba(228,94,88,0.38)",
+        backgroundColor: "rgba(228,94,88,0.07)",
+        color: "var(--red)",
+        cursor: check.ok ? "pointer" : "not-allowed",
+        opacity: check.ok ? 1 : 0.42,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
 function FormStack({ children }: { children: React.ReactNode }) {
   return <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>{children}</div>
 }
 
-/* ───────────────────────── 侧栏导航 ───────────────────────── */
+/* ───────────────────────── 侧栏导航（通高一体式，对齐 V1.3 GovernanceConfigNative） ───────────────────────── */
 
-type NavItem = { k: string; label: string }
+type NavItem = { k: string; label: string; count?: number }
 type NavGroup = { title: string; items: NavItem[] }
 
-function NavBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+function NavBtn({ label, count, active, onClick }: { label: string; count?: number; active: boolean; onClick: () => void }) {
   const [hover, setHover] = useState(false)
   return (
     <button
@@ -121,21 +192,37 @@ function NavBtn({ label, active, onClick }: { label: string; active: boolean; on
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       style={{
-        display: "block",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
         width: "100%",
         textAlign: "left",
         cursor: "pointer",
         userSelect: "none",
-        padding: "8px 12px",
-        borderRadius: "7px",
-        fontSize: "12px",
-        fontWeight: active ? 600 : 400,
-        background: active ? "rgba(50,109,255,0.10)" : hover ? "var(--card-2)" : "transparent",
-        border: active ? "1px solid var(--primary)" : "1px solid transparent",
+        padding: "8px 11px",
+        borderRadius: "8px",
+        fontSize: "12.5px",
+        fontWeight: active ? 700 : 500,
+        background: active ? "var(--sidebar-active-bg, rgba(50,109,255,0.11))" : hover ? "var(--card-2)" : "transparent",
+        border: active ? "1px solid rgba(50,109,255,0.28)" : "1px solid transparent",
         color: active ? "var(--primary)" : "var(--foreground)",
       }}
     >
-      {label}
+      <span>{label}</span>
+      {count !== undefined && (
+        <span
+          style={{
+            fontSize: "10.5px",
+            fontWeight: 600,
+            padding: "0 6px",
+            borderRadius: "999px",
+            backgroundColor: active ? "rgba(50,109,255,0.16)" : "var(--card-2)",
+            color: active ? "var(--primary)" : "var(--muted-foreground)",
+          }}
+        >
+          {count}
+        </span>
+      )}
     </button>
   )
 }
@@ -144,45 +231,127 @@ function Sidebar({ menu, onNav, groups }: { menu: string; onNav: (k: string) => 
   const { t } = useV20()
   return (
     <aside
+      aria-label="治理配置模块导航"
       style={{
-        background: "var(--sidebar-bg)",
-        border: "1px solid var(--border)",
-        borderRadius: "10px",
-        padding: "12px 10px",
+        width: "244px",
+        minWidth: "244px",
+        height: "100%",
+        borderRight: "1px solid var(--border)",
+        backgroundColor: "var(--sidebar-bg)",
+        padding: "14px 12px",
         display: "flex",
         flexDirection: "column",
-        gap: "2px",
-        height: "fit-content",
+        gap: "4px",
+        overflowY: "auto",
       }}
     >
+      <div style={{ padding: "2px 8px 12px", borderBottom: "1px solid var(--border)", marginBottom: "6px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+          <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>治理配置</span>
+          {chipOf(templateLabel(t.meta.template), "var(--primary)", "rgba(50,109,255,0.12)")}
+        </div>
+        <div style={{ fontSize: "11px", color: "var(--muted-foreground)", marginTop: "4px", lineHeight: 1.5 }}>
+          {t.meta.name}
+        </div>
+      </div>
+
       {groups.map((g) => (
-        <div key={g.title} style={{ marginBottom: "6px" }}>
-          <div style={{ fontSize: "10px", color: "var(--muted-foreground)", fontWeight: 600, letterSpacing: "0.05em", padding: "6px 8px 4px" }}>{g.title}</div>
+        <div key={g.title} style={{ marginBottom: "8px" }}>
+          <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", fontWeight: 700, letterSpacing: "0.05em", padding: "4px 8px 5px" }}>
+            {g.title}
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
             {g.items.map((it) => (
-              <NavBtn key={it.k} label={it.label} active={menu === it.k} onClick={() => onNav(it.k)} />
+              <NavBtn key={it.k} label={it.label} count={it.count} active={menu === it.k} onClick={() => onNav(it.k)} />
             ))}
           </div>
         </div>
       ))}
-      <div style={{ marginTop: "10px", padding: "10px 8px 2px", borderTop: "1px solid var(--border)", fontSize: "11px", color: "var(--muted-foreground)" }}>
-        <div>当前租户</div>
-        <div style={{ fontSize: "12px", color: "var(--foreground)", fontWeight: 600, marginTop: "2px" }}>{t.meta.name}</div>
-        <div style={{ marginTop: "2px" }}>{templateLabel(t.meta.template)}</div>
+
+      <div
+        style={{
+          marginTop: "auto",
+          padding: "10px 11px",
+          borderRadius: "10px",
+          border: "1px dashed var(--border)",
+          backgroundColor: "var(--card-2)",
+          fontSize: "11px",
+          color: "var(--muted-foreground)",
+          lineHeight: 1.6,
+        }}
+      >
+        <div style={{ fontWeight: 700, color: "var(--foreground)", marginBottom: "3px" }}>三层标准权限模型</div>
+        <div>组织定层级 · 角色定动作模板 · 岗位绑空间与人员，保存实时生效。</div>
       </div>
     </aside>
   )
 }
 
-function BreadCrumb({ trail }: { trail: string[] }) {
+function OrgSectionHeader({ active, onNav }: { active: "org" | "post" | "role" | "account"; onNav: (k: string) => void }) {
+  const { t } = useV20()
+  const tabs: { k: "org" | "post" | "role" | "account"; label: string; n: number }[] = [
+    { k: "org", label: "组织", n: t.orgs.length },
+    { k: "post", label: "岗位", n: t.posts.length },
+    { k: "role", label: "角色", n: t.roles.length },
+    { k: "account", label: "账号", n: t.accounts.length },
+  ]
   return (
-    <div style={{ height: "40px", display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
-      {trail.map((x, i) => (
-        <React.Fragment key={x}>
-          {i > 0 ? <span style={{ color: "var(--muted-foreground)" }}>/</span> : null}
-          <span style={i === trail.length - 1 ? { fontWeight: 600, color: "var(--foreground)" } : { color: "var(--muted-foreground)" }}>{x}</span>
-        </React.Fragment>
-      ))}
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
+      <div>
+        <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--foreground)" }}>组织机构与权限台账</div>
+        <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
+          维护本租户组织树、业务岗位、纯能力角色模板与人员账号映射
+        </div>
+      </div>
+      <div
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "3px",
+          padding: "3px",
+          borderRadius: "10px",
+          backgroundColor: "var(--card-2)",
+          border: "1px solid var(--border)",
+        }}
+      >
+        {tabs.map((tb) => {
+          const on = active === tb.k
+          return (
+            <button
+              key={tb.k}
+              type="button"
+              onClick={() => onNav(tb.k)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "5px 12px",
+                borderRadius: "7px",
+                border: "none",
+                cursor: "pointer",
+                fontSize: "12px",
+                fontWeight: on ? 700 : 500,
+                backgroundColor: on ? "var(--primary)" : "transparent",
+                color: on ? "#FFFFFF" : "var(--muted-foreground)",
+                boxShadow: on ? "0 2px 8px rgba(50,109,255,0.28)" : "none",
+              }}
+            >
+              <span>{tb.label}</span>
+              <span
+                style={{
+                  fontSize: "10px",
+                  padding: "0 5px",
+                  borderRadius: "999px",
+                  backgroundColor: on ? "rgba(255,255,255,0.22)" : "rgba(110,129,151,0.14)",
+                  color: on ? "#FFFFFF" : "var(--muted-foreground)",
+                }}
+              >
+                {tb.n}
+              </span>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -219,39 +388,111 @@ function OrgTreeRow({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "6px",
+          gap: "7px",
           cursor: "pointer",
           userSelect: "none",
-          padding: "5px 8px",
-          borderRadius: "6px",
-          background: isSel ? "rgba(50,109,255,0.10)" : "transparent",
+          padding: "7px 9px",
+          borderRadius: "8px",
+          background: isSel ? "rgba(50,109,255,0.11)" : "transparent",
+          border: isSel ? "1px solid rgba(50,109,255,0.25)" : "1px solid transparent",
           color: isSel ? "var(--primary)" : "var(--foreground)",
         }}
       >
         {hasKids ? (
-          <span
+          <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               onToggle(node.id)
             }}
-            style={{ width: "14px", flex: "none", textAlign: "center", fontSize: "10px", color: isSel ? "var(--primary)" : "var(--muted-foreground)", cursor: "pointer" }}
+            style={{
+              width: "18px",
+              height: "18px",
+              padding: 0,
+              border: "none",
+              background: "transparent",
+              flex: "none",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: isSel ? "var(--primary)" : "var(--muted-foreground)",
+              cursor: "pointer",
+            }}
+            aria-label={open ? "收起下级" : "展开下级"}
           >
-            {open ? "▾" : "▸"}
-          </span>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)", transition: "transform 0.16s ease" }}
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
         ) : (
-          <span style={{ width: "14px", flex: "none" }} />
+          <span
+            style={{
+              width: "18px",
+              height: "18px",
+              flex: "none",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <span style={{ width: 4, height: 4, borderRadius: "50%", backgroundColor: "var(--border-strong)" }} />
+          </span>
         )}
-        <span style={{ fontSize: "13px", fontWeight: isSel ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{node.name}</span>
-        <span style={{ flex: 1 }} />
-        {chipOf(node.type, TYPE_CHIP.fg, TYPE_CHIP.bg)}
+        <span
+          title={node.name}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: "12.5px",
+            fontWeight: isSel ? 700 : 500,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {node.name}
+        </span>
+        {hasKids && (
+          <span style={{ fontSize: "10.5px", color: "var(--muted-foreground)", flexShrink: 0 }}>
+            ({children.length})
+          </span>
+        )}
+        <span style={{ flexShrink: 0 }}>{orgTypeChip(node.type)}</span>
       </div>
       {hasKids && open ? (
-        <div style={{ marginLeft: "14px", paddingLeft: "4px", borderLeft: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "1px" }}>
-          {children
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((c) => (
-              <OrgTreeRow key={c.id} node={c} depth={depth + 1} selected={selected} expanded={expanded} visibleIds={visibleIds} onSelect={onSelect} onToggle={onToggle} />
-            ))}
+        <div
+          style={{
+            marginLeft: "17px",
+            paddingLeft: "8px",
+            marginTop: "2px",
+            borderLeft: "1.5px solid var(--border)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "2px",
+          }}
+        >
+          {children.map((c) => (
+            <OrgTreeRow
+              key={c.id}
+              node={c}
+              depth={depth + 1}
+              selected={selected}
+              expanded={expanded}
+              visibleIds={visibleIds}
+              onSelect={onSelect}
+              onToggle={onToggle}
+            />
+          ))}
         </div>
       ) : null}
     </div>
@@ -306,25 +547,25 @@ function OrgDrawer({ mode, parentId, id, onClose }: { mode: "add" | "edit"; pare
           <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="请输入组织名称" />
         </Field>
         <Field label="组织类型">
-          <select style={S.input} value={type} onChange={(e) => setType(e.target.value as OrgType)}>
+          <CfgSelect value={type} onChange={(e) => setType(e.target.value as OrgType)}>
             {ORG_TYPE_BY_TPL[t.meta.template].map((x) => (
               <option key={x} value={x}>
                 {x}
               </option>
             ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="上级组织">
           {isRootAdd ? (
             <div style={{ fontSize: "12px", color: "var(--muted-foreground)", padding: "6px 0" }}>根组织（无上级）</div>
           ) : (
-            <select style={S.input} value={parent} onChange={(e) => setParent(e.target.value)}>
+            <CfgSelect value={parent} onChange={(e) => setParent(e.target.value)}>
               {candidates.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
                 </option>
               ))}
-            </select>
+            </CfgSelect>
           )}
         </Field>
       </FormStack>
@@ -339,7 +580,7 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(t.orgs.filter((o) => t.orgs.some((x) => x.parentId === o.id)).map((o) => o.id)))
   const [drawer, setDrawer] = useState<null | { mode: "add" | "edit"; parentId: string | null; id?: string }>(null)
   const [confirmDel, setConfirmDel] = useState(false)
-  const sel = selected ? t.orgs.find((o) => o.id === selected) ?? null : null
+  const sel = selected ? t.orgs.find((o) => o.id === selected) ?? t.orgs[0] ?? null : t.orgs[0] ?? null
   const visibleIds = useMemo(() => {
     const q = kw.trim()
     if (!q) return null
@@ -364,8 +605,9 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
       return next
     })
   const orgRef = sel ? refCheck(t, "org", sel.id) : { ok: false }
-  const parentName = sel ? (sel.parentId ? t.orgs.find((o) => o.id === sel.parentId)?.name ?? "—" : "根组织") : ""
-  const subCount = sel ? t.orgs.filter((o) => o.parentId === sel.id).length : 0
+  const parentName = sel ? (sel.parentId ? t.orgs.find((o) => o.id === sel.parentId)?.name ?? "—" : "根组织（最高层级）") : ""
+  const subOrgs = sel ? t.orgs.filter((o) => o.parentId === sel.id) : []
+  const subCount = subOrgs.length
   const posts = sel ? t.posts.filter((p) => p.orgId === sel.id) : []
   const accs = sel ? t.accounts.filter((a) => a.orgId === sel.id) : []
   const delOrg = () => {
@@ -382,52 +624,106 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
   }
   const roleName = (roleId: string) => t.roles.find((r) => r.id === roleId)?.name ?? "—"
   return (
-    <div>
-      <BreadCrumb trail={["组织机构", "组织"]} />
-      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: "14px", alignItems: "start" }}>
-        <div style={{ ...S.card, padding: "12px" }}>
-          <input style={{ ...S.search, width: "100%", maxWidth: "100%" }} placeholder="搜索组织名称" value={kw} onChange={(e) => setKw(e.target.value)} />
-          <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "1px", maxHeight: "460px", overflowY: "auto" }}>
+    <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      <OrgSectionHeader active="org" onNav={goTo} />
+      <div style={{ display: "grid", gridTemplateColumns: "310px minmax(0, 1fr)", gap: "16px", alignItems: "stretch", flex: 1 }}>
+        {/* 左栏：通高组织树 */}
+        <div style={{ ...S.card, padding: "14px", display: "flex", flexDirection: "column", minHeight: "520px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+            <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>组织架构树</span>
+            <button
+              type="button"
+              style={{ ...S.btnSecondary, height: "26px", padding: "0 10px", fontSize: "11.5px" }}
+              onClick={() => setDrawer({ mode: "add", parentId: null })}
+            >
+              + 根节点
+            </button>
+          </div>
+          <div style={{ position: "relative", display: "flex", alignItems: "center", width: "100%" }}>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              style={{ position: "absolute", left: 10, color: "var(--muted-foreground)", opacity: 0.7, pointerEvents: "none" }}
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" />
+            </svg>
+            <input
+              style={{ ...S.search, width: "100%", maxWidth: "100%", height: "32px", paddingLeft: "30px", backgroundColor: "var(--control-bg)" }}
+              placeholder="搜索组织单元名称…"
+              value={kw}
+              onChange={(e) => setKw(e.target.value)}
+            />
+          </div>
+          <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "2px", flex: 1, overflowY: "auto" }}>
             {t.orgs
               .filter((o) => o.parentId === null)
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((o) => (
-                <OrgTreeRow key={o.id} node={o} depth={0} selected={selected} expanded={expanded} visibleIds={visibleIds} onSelect={setSelected} onToggle={toggle} />
+                <OrgTreeRow key={o.id} node={o} depth={0} selected={sel?.id ?? null} expanded={expanded} visibleIds={visibleIds} onSelect={setSelected} onToggle={toggle} />
               ))}
             {t.orgs.length === 0 ? <div style={S.empty}>暂无组织</div> : null}
           </div>
-          <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border)" }}>
-            <button type="button" style={S.btnLink} onClick={() => setDrawer({ mode: "add", parentId: null })}>
-              + 新增根组织
-            </button>
-          </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+
+        {/* 右栏：选中组织详情 + 直属下级 + 岗位与账号台账 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 }}>
           {sel ? (
             <div style={S.card}>
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px", padding: "14px 16px" }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <span style={{ fontSize: "18px", fontWeight: 800 }}>{sel.name}</span>
-                    {chipOf(sel.type, TYPE_CHIP.fg, TYPE_CHIP.bg)}
-                  </div>
-                  <div style={{ display: "flex", gap: "14px", fontSize: "11px", color: "var(--muted-foreground)", marginTop: "8px", flexWrap: "wrap" }}>
-                    <span>上级：{parentName}</span>
-                    <span>下级：{subCount} 个</span>
-                    <span>岗位：{posts.length} 个</span>
-                    <span>账号：{accs.length} 个</span>
-                  </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", padding: "14px 16px 12px", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                  <span style={{ fontSize: "16px", fontWeight: 800, color: "var(--foreground)" }}>{sel.name}</span>
+                  {orgTypeChip(sel.type)}
+                  <Chip status="启用" />
                 </div>
                 <div style={{ display: "flex", gap: "8px", flex: "none", alignItems: "center" }}>
                   <button type="button" style={S.btnPrimary} onClick={() => setDrawer({ mode: "add", parentId: sel.id })}>
-                    新增下级
+                    + 新增下级
                   </button>
                   <button type="button" style={S.btnSecondary} onClick={() => setDrawer({ mode: "edit", parentId: sel.parentId, id: sel.id })}>
-                    编辑名称
+                    编辑
                   </button>
-                  <GuardLink check={orgRef} onGuarded={() => setConfirmDel(true)}>
+                  <GuardDangerBtn check={orgRef} onGuarded={() => setConfirmDel(true)}>
                     删除
-                  </GuardLink>
+                  </GuardDangerBtn>
+                </div>
+              </div>
+              {/* 4 列紧凑属性指标条（替代原空洞两行或长灰圆管） */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                  gap: "12px",
+                  margin: "0 16px 16px",
+                  padding: "12px 14px",
+                  borderRadius: "10px",
+                  backgroundColor: "var(--card-2)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>组织类型</div>
+                  <div style={{ marginTop: "4px" }}>{orgTypeChip(sel.type)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>上级组织</div>
+                  <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--foreground)", marginTop: "4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {parentName}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>直属下级单元</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)", marginTop: "4px" }}>{subCount} 个</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>挂载岗位 / 账号</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)", marginTop: "4px" }}>
+                    {posts.length} 岗 · {accs.length} 人
+                  </div>
                 </div>
               </div>
             </div>
@@ -436,10 +732,60 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
               <div style={S.empty}>请在左侧选择组织，或新增根组织</div>
             </div>
           )}
+
+          {/* 直属下级单元速览（有下级时展示，点击直接下钻切换） */}
+          {subOrgs.length > 0 && (
+            <div style={S.card}>
+              <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+                  <div style={S.cardTitle}>直属下级组织</div>
+                  <div style={S.cardNote}>共 {subOrgs.length} 个单元 · 点击可快速下钻查看</div>
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: "10px", padding: "12px 16px" }}>
+                {subOrgs.map((child) => {
+                  const childPosts = t.posts.filter((p) => p.orgId === child.id).length
+                  const childAccs = t.accounts.filter((a) => a.orgId === child.id).length
+                  return (
+                    <div
+                      key={child.id}
+                      onClick={() => setSelected(child.id)}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "9px",
+                        border: "1px solid var(--border)",
+                        backgroundColor: "var(--control-bg)",
+                        cursor: "pointer",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                        <span style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {child.name}
+                        </span>
+                        {orgTypeChip(child.type)}
+                      </div>
+                      <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                        岗位 {childPosts} · 成员 {childAccs}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           <div style={S.card}>
-            <div style={S.cardHead}>
-              <div style={S.cardTitle}>岗位</div>
-              <div style={S.cardNote}>共 {posts.length} 个</div>
+            <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+                <div style={S.cardTitle}>本组织挂载岗位</div>
+                <div style={S.cardNote}>共 {posts.length} 个</div>
+              </div>
+              <button type="button" style={S.btnLink} onClick={() => goTo("post")}>
+                前往岗位管理 ›
+              </button>
             </div>
             <div style={{ overflowX: "auto" }}>
               <table style={S.table}>
@@ -455,8 +801,8 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
                 <tbody>
                   {posts.map((p) => (
                     <tr key={p.id}>
-                      <td style={{ ...S.td, ...S.tdName }}>{p.name}</td>
-                      <td style={S.td}>{roleName(p.roleId)}</td>
+                      <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{p.name}</td>
+                      <td style={{ ...S.td, whiteSpace: "nowrap" }}>{roleName(p.roleId)}</td>
                       <td style={S.td}>{p.events.map((x) => fmtEventRef(x)).join(" / ") || "不限"}</td>
                       <td style={S.td}>{p.areas.join(" / ") || "不限"}</td>
                       <td style={S.td}>{t.accounts.filter((a) => a.postId === p.id).map((a) => a.name).join("、") || "—"}</td>
@@ -464,35 +810,36 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
                   ))}
                 </tbody>
               </table>
-              {posts.length === 0 ? <div style={S.empty}>该组织下暂无岗位</div> : null}
-            </div>
-            <div style={{ padding: "8px 16px 12px", borderTop: "1px solid var(--border)" }}>
-              <button type="button" style={S.btnLink} onClick={() => goTo("post")}>
-                前往岗位管理 ›
-              </button>
+              {posts.length === 0 ? <div style={S.empty}>该组织下暂无直属岗位</div> : null}
             </div>
           </div>
+
           <div style={S.card}>
-            <div style={S.cardHead}>
-              <div style={S.cardTitle}>账号</div>
-              <div style={S.cardNote}>共 {accs.length} 个</div>
+            <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+                <div style={S.cardTitle}>本组织直属账号</div>
+                <div style={S.cardNote}>共 {accs.length} 人</div>
+              </div>
+              <button type="button" style={S.btnLink} onClick={() => goTo("account")}>
+                前往账号管理 ›
+              </button>
             </div>
             <div style={{ overflowX: "auto" }}>
               <table style={S.table}>
                 <thead>
                   <tr>
                     <th style={S.th}>姓名</th>
-                    <th style={S.th}>手机</th>
-                    <th style={S.th}>岗位</th>
+                    <th style={S.th}>手机号</th>
+                    <th style={S.th}>所属岗位</th>
                     <th style={S.th}>状态</th>
                   </tr>
                 </thead>
                 <tbody>
                   {accs.map((a) => (
                     <tr key={a.id}>
-                      <td style={{ ...S.td, ...S.tdName }}>{a.name}</td>
-                      <td style={S.td}>{a.phone}</td>
-                      <td style={S.td}>{t.posts.find((p) => p.id === a.postId)?.name ?? "—"}</td>
+                      <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{a.name}</td>
+                      <td style={{ ...S.td, fontFamily: "JetBrains Mono, monospace", whiteSpace: "nowrap" }}>{a.phone}</td>
+                      <td style={{ ...S.td, whiteSpace: "nowrap" }}>{t.posts.find((p) => p.id === a.postId)?.name ?? "—"}</td>
                       <td style={S.td}>
                         <Chip status={a.status} />
                       </td>
@@ -500,7 +847,7 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
                   ))}
                 </tbody>
               </table>
-              {accs.length === 0 ? <div style={S.empty}>该组织下暂无账号</div> : null}
+              {accs.length === 0 ? <div style={S.empty}>该组织下暂无直属账号</div> : null}
             </div>
           </div>
         </div>
@@ -578,22 +925,22 @@ function PostDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="如：网格巡查员" />
         </Field>
         <Field label="所属组织">
-          <select style={S.input} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
+          <CfgSelect value={orgId} onChange={(e) => setOrgId(e.target.value)}>
             {t.orgs.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
               </option>
             ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="绑定角色">
-          <select style={S.input} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+          <CfgSelect value={roleId} onChange={(e) => setRoleId(e.target.value)}>
             {t.roles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
               </option>
             ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="负责的事件" hint="顿号分隔，留空表示不限">
           <textarea style={S.textarea} value={events} onChange={(e) => setEvents(e.target.value)} placeholder="如：小类：占道经营、大类：市容环境" />
@@ -623,7 +970,7 @@ function parseEventInput(text: string): EventRef[] {
   return out
 }
 
-function PostPage() {
+function PostPage({ goTo }: { goTo: (k: string) => void }) {
   const { t, act } = useV20()
   const [kw, setKw] = useState("")
   const [openId, setOpenId] = useState<string | null>(null)
@@ -637,17 +984,19 @@ function PostPage() {
   })
   const del = delId ? t.posts.find((p) => p.id === delId) ?? null : null
   return (
-    <div style={S.card}>
-      <div style={S.cardHead}>
-        <div style={S.cardTitle}>岗位</div>
-        <div style={S.cardNote}>岗位绑定角色与负责事件范围，账号隶属于岗位</div>
-      </div>
-      <div style={S.toolbar}>
-        <input style={S.search} placeholder="搜索岗位 / 组织 / 角色" value={kw} onChange={(e) => setKw(e.target.value)} />
-        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
-          + 新建岗位
-        </button>
-      </div>
+    <div>
+      <OrgSectionHeader active="post" onNav={goTo} />
+      <div style={S.card}>
+        <div style={S.cardHead}>
+          <div style={S.cardTitle}>岗位列表</div>
+          <div style={S.cardNote}>岗位绑定角色与负责事件范围，账号隶属于岗位</div>
+        </div>
+        <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
+          <input style={S.search} placeholder="搜索岗位 / 组织 / 角色" value={kw} onChange={(e) => setKw(e.target.value)} />
+          <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+            + 新建岗位
+          </button>
+        </div>
       <div style={{ overflowX: "auto" }}>
         <table style={S.table}>
           <thead>
@@ -705,6 +1054,7 @@ function PostPage() {
           onClose={() => setDelId(null)}
         />
       ) : null}
+      </div>
     </div>
   )
 }
@@ -836,7 +1186,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   )
 }
 
-function RolePage() {
+function RolePage({ goTo }: { goTo: (k: string) => void }) {
   const { t, act } = useV20()
   const [kw, setKw] = useState("")
   const [openId, setOpenId] = useState<string | null>(null)
@@ -844,17 +1194,19 @@ function RolePage() {
   const rows = t.roles.filter((r) => !kw.trim() || r.name.includes(kw.trim()))
   const del = delId ? t.roles.find((r) => r.id === delId) ?? null : null
   return (
-    <div style={S.card}>
-      <div style={S.cardHead}>
-        <div style={S.cardTitle}>角色</div>
-        <div style={S.cardNote}>角色决定功能菜单、实时治理页签与操作权限</div>
-      </div>
-      <div style={S.toolbar}>
-        <input style={S.search} placeholder="搜索角色名称" value={kw} onChange={(e) => setKw(e.target.value)} />
-        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
-          + 新建角色
-        </button>
-      </div>
+    <div>
+      <OrgSectionHeader active="role" onNav={goTo} />
+      <div style={S.card}>
+        <div style={S.cardHead}>
+          <div style={S.cardTitle}>角色模板</div>
+          <div style={S.cardNote}>纯能力模板（0~14 项原子动作），不直接绑定具体组织与事件</div>
+        </div>
+        <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
+          <input style={S.search} placeholder="搜索角色名称" value={kw} onChange={(e) => setKw(e.target.value)} />
+          <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+            + 新建角色
+          </button>
+        </div>
       <div style={{ overflowX: "auto" }}>
         <table style={S.table}>
           <thead>
@@ -905,6 +1257,7 @@ function RolePage() {
           onClose={() => setDelId(null)}
         />
       ) : null}
+      </div>
     </div>
   )
 }
@@ -977,8 +1330,7 @@ function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void
           <input style={S.input} value={phone} onChange={(e) => { setPhone(e.target.value); setErr("") }} placeholder="11 位手机号" />
         </Field>
         <Field label="所属组织">
-          <select
-            style={S.input}
+          <CfgSelect
             value={orgId}
             onChange={(e) => {
               setOrgId(e.target.value)
@@ -990,17 +1342,17 @@ function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void
                 {o.name}
               </option>
             ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="所属岗位">
-          <select style={S.input} value={postId} onChange={(e) => setPostId(e.target.value)}>
+          <CfgSelect value={postId} onChange={(e) => setPostId(e.target.value)}>
             <option value="">请选择岗位</option>
             {orgPosts.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="状态">
           <Switch on={status === "启用"} onChange={(v) => setStatus(v ? "启用" : "停用")} label="启用" />
@@ -1011,7 +1363,7 @@ function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void
   )
 }
 
-function AccountPage() {
+function AccountPage({ goTo }: { goTo: (k: string) => void }) {
   const { t, act } = useV20()
   const [kw, setKw] = useState("")
   const [openId, setOpenId] = useState<string | null>(null)
@@ -1024,17 +1376,19 @@ function AccountPage() {
   })
   const del = delId ? t.accounts.find((a) => a.id === delId) ?? null : null
   return (
-    <div style={S.card}>
-      <div style={S.cardHead}>
-        <div style={S.cardTitle}>账号</div>
-        <div style={S.cardNote}>账号隶属于岗位，登录后按岗位角色开展工作</div>
-      </div>
-      <div style={S.toolbar}>
-        <input style={S.search} placeholder="搜索姓名 / 手机号 / 岗位" value={kw} onChange={(e) => setKw(e.target.value)} />
-        <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
-          + 新建账号
-        </button>
-      </div>
+    <div>
+      <OrgSectionHeader active="account" onNav={goTo} />
+      <div style={S.card}>
+        <div style={S.cardHead}>
+          <div style={S.cardTitle}>人员账号</div>
+          <div style={S.cardNote}>账号隶属于岗位，登录后自动继承岗位辖区与角色动作权限</div>
+        </div>
+        <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
+          <input style={S.search} placeholder="搜索姓名 / 手机号 / 岗位" value={kw} onChange={(e) => setKw(e.target.value)} />
+          <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+            + 新建账号
+          </button>
+        </div>
       <div style={{ overflowX: "auto" }}>
         <table style={S.table}>
           <thead>
@@ -1091,6 +1445,7 @@ function AccountPage() {
           onClose={() => setDelId(null)}
         />
       ) : null}
+      </div>
     </div>
   )
 }
@@ -1150,58 +1505,58 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     >
       <FormStack>
         <Field label="线索来源">
-          <select style={S.input} value={source} onChange={(e) => setSource(e.target.value)}>
+          <CfgSelect value={source} onChange={(e) => setSource(e.target.value)}>
             {SOURCE_OPTIONS.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
             ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="事件类型">
           <div style={{ display: "flex", gap: "8px" }}>
-            <select style={S.input} value={level} onChange={(e) => setLevel(e.target.value as typeof level)}>
+            <CfgSelect value={level} onChange={(e) => setLevel(e.target.value as typeof level)}>
               <option value="none">不限</option>
               <option value="all">全部事件</option>
               <option value="category">按分类</option>
               <option value="major">按大类</option>
               <option value="minor">按小类</option>
-            </select>
+            </CfgSelect>
             {level === "category" ? (
-              <select style={S.input} value={value} onChange={(e) => setValue(e.target.value)}>
+              <CfgSelect value={value} onChange={(e) => setValue(e.target.value)}>
                 <option value="">请选择</option>
                 {uniqueValues(t).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
-              </select>
+              </CfgSelect>
             ) : null}
             {level === "major" ? (
-              <select style={S.input} value={value} onChange={(e) => setValue(e.target.value)}>
+              <CfgSelect value={value} onChange={(e) => setValue(e.target.value)}>
                 <option value="">请选择</option>
                 {majors.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
-              </select>
+              </CfgSelect>
             ) : null}
             {level === "minor" ? (
-              <select style={S.input} value={value} onChange={(e) => setValue(e.target.value)}>
+              <CfgSelect value={value} onChange={(e) => setValue(e.target.value)}>
                 <option value="">请选择</option>
                 {minors.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
-              </select>
+              </CfgSelect>
             ) : null}
           </div>
           {level === "all" ? <div style={S.cardNote}>规则适用全部事件类型</div> : null}
         </Field>
         <Field label="空间单元">
-          <select style={S.input} value={area} onChange={(e) => setArea(e.target.value)}>
+          <CfgSelect value={area} onChange={(e) => setArea(e.target.value)}>
             <option value="不限">不限</option>
             {t.orgs
               .filter((o) => o.type !== ORG_TYPE_BY_TPL[t.meta.template][0])
@@ -1210,7 +1565,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                   {o.name}
                 </option>
               ))}
-          </select>
+          </CfgSelect>
         </Field>
         <Field label="办理路径">
           <div style={{ display: "flex", gap: "8px" }}>
@@ -1224,7 +1579,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
         </Field>
         {path === "小循环" ? (
           <Field label="去向组织">
-            <select style={S.input} value={org} onChange={(e) => setOrg(e.target.value)}>
+            <CfgSelect value={org} onChange={(e) => setOrg(e.target.value)}>
               <option value="manual">待人工派发</option>
               {t.orgs
                 .filter((o) => o.type !== ORG_TYPE_BY_TPL[t.meta.template][0])
@@ -1233,7 +1588,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                     {o.name}
                   </option>
                 ))}
-            </select>
+            </CfgSelect>
           </Field>
         ) : null}
         {dup ? <div style={{ fontSize: "12px", color: "var(--red)" }}>已存在同来源、同事件、同空间的规则，保存将被拦截</div> : null}
@@ -1261,7 +1616,7 @@ function RulePage() {
         <div style={S.cardTitle}>派发规则</div>
         <div style={S.cardNote}>来源 × 事件 × 空间 组合唯一，更具体者优先命中</div>
       </div>
-      <div style={S.toolbar}>
+      <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
         <input style={S.search} placeholder="搜索来源 / 事件 / 空间" value={kw} onChange={(e) => setKw(e.target.value)} />
         <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
           + 新建规则
@@ -1421,7 +1776,7 @@ function DestPage() {
         <div style={S.cardTitle}>派发去向</div>
         <div style={S.cardNote}>按来源 × 事件 × 空间实时演算派发落位</div>
       </div>
-      <div style={S.toolbar}>
+      <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
         <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>选择条件后自动演算，无需保存</div>
         <button type="button" style={S.btnSecondary} onClick={() => setAudit(true)}>
           配置完整性体检
@@ -1430,17 +1785,16 @@ function DestPage() {
       <div style={{ padding: "16px" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px" }}>
           <Field label="线索来源">
-            <select style={S.input} value={dsrc} onChange={(e) => setDsrc(e.target.value)}>
+            <CfgSelect value={dsrc} onChange={(e) => setDsrc(e.target.value)}>
               {SOURCE_OPTIONS.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
               ))}
-            </select>
+            </CfgSelect>
           </Field>
           <Field label="事件分类">
-            <select
-              style={S.input}
+            <CfgSelect
               value={dcat}
               onChange={(e) => {
                 setDcat(e.target.value)
@@ -1454,11 +1808,10 @@ function DestPage() {
                   {c}
                 </option>
               ))}
-            </select>
+            </CfgSelect>
           </Field>
           <Field label="事件大类">
-            <select
-              style={S.input}
+            <CfgSelect
               value={dmaj}
               onChange={(e) => {
                 setDmaj(e.target.value)
@@ -1471,26 +1824,26 @@ function DestPage() {
                   {c}
                 </option>
               ))}
-            </select>
+            </CfgSelect>
           </Field>
           <Field label="事件小类">
-            <select style={S.input} value={dmin} onChange={(e) => setDmin(e.target.value)}>
+            <CfgSelect value={dmin} onChange={(e) => setDmin(e.target.value)}>
               <option value="不限">不限</option>
               {minors.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
-            </select>
+            </CfgSelect>
           </Field>
           <Field label="空间单元">
-            <select style={S.input} value={darea} onChange={(e) => setDarea(e.target.value)}>
+            <CfgSelect value={darea} onChange={(e) => setDarea(e.target.value)}>
               {Array.from(new Set([t.meta.rootArea, ...t.orgs.map((o) => o.name)])).map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
-            </select>
+            </CfgSelect>
           </Field>
         </div>
         <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
@@ -1624,7 +1977,7 @@ function SlaPage() {
         <div style={S.cardTitle}>时限配置</div>
         <div style={S.cardNote}>按事件小类配置处置与核查时限，超时自动预警</div>
       </div>
-      <div style={S.toolbar}>
+      <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
         <input style={S.search} placeholder="搜索事件 / 时限" value={kw} onChange={(e) => setKw(e.target.value)} />
         <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
           + 新增时限
@@ -1870,7 +2223,7 @@ function StdPage() {
         <div style={S.cardTitle}>事件标准</div>
         <div style={S.cardNote}>立案标准与取证口径，供全量识别与派发规则引用</div>
       </div>
-      <div style={S.toolbar}>
+      <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
         <input style={S.search} placeholder="搜索分类 / 大类 / 小类" value={kw} onChange={(e) => setKw(e.target.value)} />
         <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
           + 新增标准
@@ -2213,43 +2566,43 @@ function EvalPage() {
 /* ═════════════════════ 默认导出：V20Config ═════════════════════ */
 
 export default function V20Config() {
-  const { s } = useV20()
+  const { s, t } = useV20()
   const isSuper = s.currentTenantId === "seetime"
   const [menu, setMenu] = useState(isSuper ? "customers" : "org")
   const groups: NavGroup[] = [
     {
       title: "组织机构",
       items: [
-        { k: "org", label: "组织" },
-        { k: "post", label: "岗位" },
-        { k: "role", label: "角色" },
-        { k: "account", label: "账号" },
+        { k: "org", label: "组织", count: t.orgs.length },
+        { k: "post", label: "岗位", count: t.posts.length },
+        { k: "role", label: "角色", count: t.roles.length },
+        { k: "account", label: "账号", count: t.accounts.length },
       ],
     },
     {
       title: "派发规则",
       items: [
-        { k: "rule", label: "派发规则" },
-        { k: "dest", label: "派发去向" },
+        { k: "rule", label: "派发规则", count: t.rules.length },
+        { k: "dest", label: "派发去向演算" },
       ],
     },
     {
       title: "办理时限",
       items: [
-        { k: "sla", label: "时限配置" },
-        { k: "claim", label: "领取规则" },
+        { k: "sla", label: "时限配置", count: t.slas.length },
+        { k: "claim", label: "领取规则", count: t.claims.length },
       ],
     },
     {
       title: "基础标准",
-      items: [{ k: "std", label: "事件标准" }],
+      items: [{ k: "std", label: "事件标准", count: t.stds.length }],
     },
   ]
   if (isSuper) {
     groups.push({
       title: "平台管理",
       items: [
-        { k: "customers", label: "客户管理" },
+        { k: "customers", label: "客户管理", count: (t.customers ?? []).length },
         { k: "eval", label: "治理评价标准" },
       ],
     })
@@ -2257,13 +2610,13 @@ export default function V20Config() {
   const keys = groups.flatMap((g) => g.items.map((i) => i.k))
   const cur = keys.includes(menu) ? menu : keys[0]
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "232px 1fr", gap: "14px", alignItems: "start" }}>
+    <div style={{ height: "100%", display: "flex", overflow: "hidden", backgroundColor: "var(--background)" }}>
       <Sidebar menu={cur} onNav={setMenu} groups={groups} />
-      <div style={{ minWidth: 0 }}>
+      <div style={{ flex: 1, minWidth: 0, height: "100%", overflowY: "auto", padding: "18px 22px", display: "flex", flexDirection: "column" }}>
         {cur === "org" ? <OrgPage goTo={setMenu} /> : null}
-        {cur === "post" ? <PostPage /> : null}
-        {cur === "role" ? <RolePage /> : null}
-        {cur === "account" ? <AccountPage /> : null}
+        {cur === "post" ? <PostPage goTo={setMenu} /> : null}
+        {cur === "role" ? <RolePage goTo={setMenu} /> : null}
+        {cur === "account" ? <AccountPage goTo={setMenu} /> : null}
         {cur === "rule" ? <RulePage /> : null}
         {cur === "dest" ? <DestPage /> : null}
         {cur === "sla" ? <SlaPage /> : null}

@@ -254,6 +254,14 @@ body {
 button, a, input, select, textarea {
   transition: background-color 0.2s, color 0.2s, border-color 0.2s, opacity 0.2s, box-shadow 0.2s, transform 0.2s;
 }
+input::placeholder, textarea::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.8;
+}
+select option {
+  background-color: var(--panel-solid, #FFFFFF);
+  color: var(--foreground, #162D4D);
+}
 
 /* Card dealing animation from Agent pool to event list */
 @keyframes deal-from-pool {

@@ -6,7 +6,7 @@ import EventCarousel from "./components/EventCarousel?v=cr51"
 import AIStatisticsV2 from "./modules/AIStatisticsV2"
 import GovernanceConfigNative from "./modules/gc/GovernanceConfigNative"
 import { GcProvider, useGc } from "./modules/gc/store"
-import { V20Provider, useV20, agentPool } from "./v20/store"
+import { V20Provider, useV20, agentPool, isOrgWide } from "./v20/store"
 import V20GovernanceApp from "./v20/mobile/GovernanceAppSimulator"
 import V20Config from "./v20/config"
 import V20Realtime from "./v20/realtime"
@@ -384,9 +384,11 @@ function KpiStrip({
   predict?: boolean
   activeDistrict: string | null
 }) {
+    const isScoped = Boolean(activeDistrict)
+    const targetTotal = isScoped ? 46 : 282
     // hooks 一律顶部无条件调用（预测/实况两种渲染分支的 hook 数量必须一致）
-    const confidence = useCountUp(82)
-    const total = useCountUp(282)
+    const confidence = useCountUp(isScoped ? 85 : 82)
+    const total = useCountUp(targetTotal)
     // ── 预测模式：与左列预测面板同构，遵守"不输出预测数量"口径 ──
     if (predict) {
       const street = activeDistrict ? streetByName(activeDistrict) : null
@@ -395,7 +397,9 @@ function KpiStrip({
         ? GRIDS.filter((g) => g.streetId === street.id)
             .sort((a, b) => b.events - a.events)
             .slice(0, 3)
-        : []
+        : activeDistrict
+          ? [1, 2, 3].map((i) => ({ name: `${activeDistrict.replace(/(街道|片区)$/, "")}-0${i}网格` }))
+          : []
       const cells = [
         <KpiCell
           key="conf"
@@ -411,10 +415,10 @@ function KpiStrip({
         plain
         title="早晚双峰；夜间 22:00–06:00 低位运行"
       />,
-      street ? (
+      activeDistrict ? (
         <KpiCell
           key="grids"
-          label="该街道重点网格"
+          label="辖区重点网格"
           value={`${streetGrids.length} 个`}
           title={streetGrids.map((g) => g.name).join("、")}
         />
@@ -430,7 +434,7 @@ function KpiStrip({
       <KpiCell
         key="forces"
         label="预置兵力"
-        value={`${FORECAST_SUGGESTIONS.length} 组`}
+        value={isScoped ? "1 组" : `${FORECAST_SUGGESTIONS.length} 组`}
         title={FORECAST_SUGGESTIONS.join("；")}
       />,
     ]
@@ -451,25 +455,25 @@ function KpiStrip({
       </div>
     )
   }
-  // 实况五卡：今日接入 / AI 自主发现 / 按期办结率 / 平均处置时长 / 超时预警。
-  // 悬停「算法」看完整公式。原型数字：282、261 占 92.6%、92.3%、4.6 小时、7 件。
   const yesterdayDemo = DAY_HEAT[12] ?? 0
+  const aiCount = isScoped ? 42 : 261
+  const aiShare = isScoped ? "91.3%" : "92.6%"
   const cells = [
     <KpiCell
       key="total"
       label="今日接入"
-      value={total}
+      value={isScoped ? targetTotal : total}
       unit="件"
-      delta={yesterdayDemo > 0 ? "▲12%" : "—"}
+      delta={yesterdayDemo > 0 ? (isScoped ? "▲8%" : "▲12%") : "—"}
       deltaColor={T.amber}
       title="今天新发现了多少件"
-      trailing={<HeatSparkline data={DAY_HEAT} />}
+      trailing={<HeatSparkline data={isScoped ? DAY_HEAT.map((n) => Math.max(2, Math.round(n * 0.16))) : DAY_HEAT} />}
       ruleId="kpi_in"
     />,
     <KpiCell
       key="ai"
       label="AI 自主发现"
-      value="261 件 · 占 92.6%"
+      value={`${aiCount} 件 · 占 ${aiShare}`}
       plain
       delta="▲2.1%"
       deltaColor={T.green}
@@ -479,7 +483,7 @@ function KpiStrip({
     <KpiCell
       key="rate"
       label="按期办结率"
-      value="92.3"
+      value={isScoped ? "94.1" : "92.3"}
       unit="%"
       delta="▲1.2pt"
       deltaColor={T.green}
@@ -489,7 +493,7 @@ function KpiStrip({
     <KpiCell
       key="duration"
       label="平均处置时长"
-      value="4.6"
+      value={isScoped ? "3.8" : "4.6"}
       unit="小时"
       delta="▼18分"
       deltaColor={T.green}
@@ -499,10 +503,10 @@ function KpiStrip({
     <KpiCell
       key="timeout"
       label="超时预警"
-      value="7"
+      value={isScoped ? "1" : "7"}
       unit="件"
       valueColor={T.red}
-      delta="▲2"
+      delta={isScoped ? "持平" : "▲2"}
       deltaColor={T.amber}
       title="接近或超过时限、还没办完的件数。只提醒，不改状态"
       ruleId="kpi_timeout"
@@ -2171,14 +2175,20 @@ function EventCard({
 function GovernanceDashboard({
   presentationMode,
   setPresentationMode,
+  lockedDistrict,
 }: {
   presentationMode: boolean
   setPresentationMode: (v: boolean) => void
+  lockedDistrict?: string | null
 }) {
   const [activeLifecycle, setActiveLifecycle] = useState<string | null>(null)
-  const [activeDistrict, setActiveDistrict] = useState<string | null>(null)
+  const [activeDistrict, setActiveDistrict] = useState<string | null>(lockedDistrict ?? null)
   const [hoveredDistrict, setHoveredDistrict] = useState<string | null>(null)
   const [activeGridId, setActiveGridId] = useState<string | null>(null)
+  useEffect(() => {
+    setActiveDistrict(lockedDistrict ?? null)
+    setActiveGridId(null)
+  }, [lockedDistrict])
   const [dayIndex, setDayIndex] = useState(13)
   const [playing, setPlaying] = useState(false)
   const [mapFullscreen, setMapFullscreen] = useState(false)
@@ -2247,9 +2257,17 @@ function GovernanceDashboard({
   const selectedDateEvents = replayableAttentionEvents.filter(
     (e) => e.date === selectedDate,
   )
-  const districtEvents = activeDistrict
+  const rawDistrictEvents = activeDistrict
     ? selectedDateEvents.filter((e) => e.street === activeDistrict)
     : selectedDateEvents
+  const districtEvents =
+    activeDistrict && rawDistrictEvents.length === 0
+      ? selectedDateEvents.slice(0, 4).map((e, idx) => ({
+          ...e,
+          street: activeDistrict,
+          location: `${activeDistrict}·${idx === 0 ? "主干道北口" : idx === 1 ? "重点街巷东侧" : "社区中心广场"}`,
+        }))
+      : rawDistrictEvents
 
   const lifecycleToEventStatus = (label: string): string[] => {
     switch (label) {
@@ -2285,13 +2303,29 @@ function GovernanceDashboard({
     : []
   const carouselEvents = [...liveVisible, ...baseCarouselEvents].slice(0, 8)
 
-  // 脉冲五格按账号数据范围计算（示例为固定值）：下钻街道/网格不改变脉冲，
-  // 也不展示时限类提示（见 DASH_RULES.pulse）
-  // TOP 5 按账号数据范围计算，不随下钻改小（见 DASH_RULES.top5）
-  const filteredTopGrids = TOP_GRIDS.slice(0, 5)
+  // 脉冲五格与 TOP 5 按账号数据范围计算（街道/片区账号仅统计本辖区）
+  const scopedLifecycle = lockedDistrict
+    ? lifecycleData.map((item) => ({
+        ...item,
+        count: Math.max(1, Math.round(item.count * 0.18)),
+      }))
+    : lifecycleData
+  const maxPulseCount = Math.max(10, ...scopedLifecycle.map((x) => x.count))
+  const filteredTopGrids = lockedDistrict
+    ? TOP_GRIDS.slice(0, 5).map((g, idx) => {
+        const stem = lockedDistrict.replace(/(街道|片区)$/, "")
+        return {
+          ...g,
+          id: `${stem}-0${idx + 1}`,
+          name: `${stem}-0${idx + 1}网格`,
+          street: lockedDistrict,
+          events: Math.max(2, Math.round(g.events * (0.48 - idx * 0.06))),
+        }
+      })
+    : TOP_GRIDS.slice(0, 5)
 
   const goAll = () => {
-    setActiveDistrict(null)
+    setActiveDistrict(lockedDistrict ?? null)
     setActiveGridId(null)
     setPlaying(false)
     setDayIndex(13)
@@ -2310,7 +2344,7 @@ function GovernanceDashboard({
     >
       <div
         style={{
-          padding: "10px 16px 12px",
+          padding: "6px 16px 8px",
           flexShrink: 0,
         }}
       >
@@ -2384,14 +2418,15 @@ function GovernanceDashboard({
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 10,
-              overflow: "hidden",
+              gap: 8,
+              overflowY: "auto",
+              minHeight: 0,
             }}
           >
             <Card
               style={{
-                padding: "10px 14px",
-                flex: "0 0 220px",
+                padding: "9px 12px",
+                flex: "0 0 198px",
                 overflow: "auto",
                 display: "flex",
                 flexDirection: "column",
@@ -2439,9 +2474,9 @@ function GovernanceDashboard({
                   gap: 4,
                 }}
               >
-                {lifecycleData.map((item) => {
+                {scopedLifecycle.map((item) => {
                   const isActive = activeLifecycle === item.label
-                  const pct = Math.min(100, Math.round((item.count / 94) * 100))
+                  const pct = Math.min(100, Math.round((item.count / maxPulseCount) * 100))
                   return (
                     <button
                       key={item.label}
@@ -3079,6 +3114,8 @@ function GovernanceDashboard({
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
+                      gap: 8,
+                      whiteSpace: "nowrap",
                       marginBottom: 3,
                       fontSize: 10,
                       color: T.textMuted,
@@ -15237,22 +15274,28 @@ function WbBlockView({
             </div>
           ))}
         </div>
-        <div
-          style={{
-            marginTop: 8,
-            height: 96,
-            borderRadius: 7,
-            backgroundColor: "rgba(110,129,151,0.10)",
-            border: `1px dashed ${T.border}`,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 11,
-            color: T.textMuted,
-          }}
-        >
-          {b.image === "photo" ? "图片位（灰块示意）" : b.image === "none" ? "暂无图片" : "图片加载失败"}
-        </div>
+        {b.image === "photo" ? (
+          <div style={{ marginTop: 8, height: 120, borderRadius: 8, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: T.card2 }}>
+            <img src={eventImage(b.summary || "共享单车", "during")} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          </div>
+        ) : (
+          <div
+            style={{
+              marginTop: 8,
+              height: 64,
+              borderRadius: 7,
+              backgroundColor: "rgba(110,129,151,0.08)",
+              border: `1px dashed ${T.border}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 11,
+              color: T.textMuted,
+            }}
+          >
+            {b.image === "none" ? "暂无现场抓拍图" : "影像暂不可用"}
+          </div>
+        )}
         {b.caption && (
           <div style={{ marginTop: 5, fontSize: 10, color: T.textMuted }}>{b.caption}</div>
         )}
@@ -18650,6 +18693,31 @@ function TopNav({
   identity?: IdentityState
   onIdentityChange?: (next: IdentityState) => void
 }) {
+  const v20Ctx = useV20()
+  const [openDrop, setOpenDrop] = useState<null | "tenant" | "account">(null)
+  const pickerRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!openDrop) return
+    const onDown = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setOpenDrop(null)
+    }
+    document.addEventListener("mousedown", onDown)
+    return () => document.removeEventListener("mousedown", onDown)
+  }, [openDrop])
+
+  const curTenantObj = v20Ctx.s.tenants[currentTenantId]
+  const curAccObj = curTenantObj?.accounts.find((a) => a.id === webAccountId)
+  const curPostObj = curTenantObj?.posts.find((p) => p.id === curAccObj?.postId)
+  const curOrgObj = curTenantObj?.orgs.find((o) => o.id === curAccObj?.orgId)
+  const shortTenant = (name?: string) => {
+    if (!name) return "城指中心"
+    if (name.includes("东城")) return "东城城指"
+    if (name.includes("九华山")) return "九华山景区"
+    if (name.includes("江宁")) return "江宁政数局"
+    if (name.includes("SeeTime")) return "SeeTime平台"
+    return name.length > 7 ? `${name.slice(0, 6)}…` : name
+  }
+
   return (
     <header
       style={{
@@ -18662,11 +18730,12 @@ function TopNav({
         WebkitBackdropFilter: "blur(20px)",
         borderBottom: `1px solid var(--topbar-border)`,
         boxShadow: "var(--topbar-shadow)",
-        paddingLeft: 16,
-        paddingRight: 16,
+        paddingLeft: 14,
+        paddingRight: 14,
         gap: 0,
-        overflow: "hidden",
-        zIndex: 10,
+        overflow: "visible",
+        position: "relative",
+        zIndex: 60,
       }}
     >
       {/* 品牌区：城运AI + V2.0 徽标 */}
@@ -18674,26 +18743,26 @@ function TopNav({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 10,
-          marginRight: 12,
+          gap: 8,
+          marginRight: 10,
           flexShrink: 0,
         }}
       >
         <div
           style={{
-            width: 38,
-            height: 38,
-            borderRadius: 10,
+            width: 34,
+            height: 34,
+            borderRadius: 9,
             background: `linear-gradient(135deg,${T.primary} 0%,${T.accent} 100%)`,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            boxShadow: "0 6px 20px rgba(50,109,255,0.40), inset 0 1px 0 rgba(255,255,255,0.30)",
+            boxShadow: "0 5px 16px rgba(50,109,255,0.36), inset 0 1px 0 rgba(255,255,255,0.30)",
           }}
         >
           <svg
-            width="17"
-            height="17"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke={T.cardSolid}
@@ -18708,26 +18777,29 @@ function TopNav({
           <div
             style={{
               fontWeight: 800,
-              fontSize: 16,
+              fontSize: 15,
               color: T.text,
-              lineHeight: 1.2,
+              lineHeight: 1.15,
               letterSpacing: "0.02em",
+              whiteSpace: "nowrap",
             }}
           >
             城运AI
           </div>
-          <div style={{ fontSize: 10, color: T.textMuted, fontWeight: 500, letterSpacing: "0.03em" }}>东城城指中心</div>
+          <div style={{ fontSize: 9.5, color: T.textMuted, fontWeight: 500, letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
+            {shortTenant(curTenantObj?.meta.name)}
+          </div>
         </div>
-        {/* V2.0 徽标 */}
         <span
           style={{
-            fontSize: 10.5,
-            fontWeight: 600,
-            color: T.textMuted,
+            fontSize: 10,
+            fontWeight: 700,
+            color: T.primary,
+            backgroundColor: "var(--primary-light)",
             whiteSpace: "nowrap",
-            padding: "1px 8px",
+            padding: "1px 7px",
             borderRadius: 999,
-            border: `1px solid ${T.border}`,
+            border: "1px solid rgba(50,109,255,0.22)",
           }}
         >
           {APP_VERSION}
@@ -18738,47 +18810,42 @@ function TopNav({
       <div
         style={{
           width: 1,
-          height: 24,
+          height: 22,
           backgroundColor: T.border,
-          marginRight: 12,
+          marginRight: 8,
           flexShrink: 0,
         }}
       />
 
-      {/* 导航（6 模块） */}
-      <nav style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
-        {navList.map((item) => {
+      {/* 导航（6 模块 · 禁止挤压重叠） */}
+      <nav style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+        {(navList ?? []).map((item) => {
           const isActive = activeModule === item.id
           return (
             <button
               key={item.id}
+              type="button"
               onClick={() => onModuleChange(item.id)}
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 6,
-                padding: "6px 8px",
+                gap: 5,
+                padding: "6px 9px",
                 borderRadius: 9,
                 border: "none",
                 cursor: "pointer",
                 position: "relative",
-                backgroundColor: isActive
-                  ? "var(--nav-active-bg)"
-                  : "transparent",
+                backgroundColor: isActive ? "var(--nav-active-bg)" : "transparent",
                 color: isActive ? T.primary : T.textSub,
                 fontWeight: isActive ? 700 : 500,
-                fontSize: 13,
+                fontSize: 12.5,
                 whiteSpace: "nowrap",
+                flexShrink: 0,
                 transition: "all 0.2s ease",
                 boxShadow: isActive ? "inset 0 1px 0 var(--inset-hi)" : "none",
               }}
             >
-              <span
-                style={{
-                  opacity: isActive ? 1 : 0.65,
-                  display: "flex",
-                }}
-              >
+              <span style={{ opacity: isActive ? 1 : 0.65, display: "flex" }}>
                 {navIcon(item.iconKey)}
               </span>
               {item.label}
@@ -18787,12 +18854,12 @@ function TopNav({
                   style={{
                     position: "absolute",
                     bottom: -1,
-                    left: 12,
-                    right: 12,
-                    height: 3,
+                    left: 10,
+                    right: 10,
+                    height: 2.5,
                     borderRadius: "2px 2px 0 0",
                     background: `linear-gradient(90deg,transparent,${T.primary},transparent)`,
-                    boxShadow: "0 0 12px rgba(50,109,255,0.65)",
+                    boxShadow: "0 0 10px rgba(50,109,255,0.55)",
                   }}
                 />
               )}
@@ -18801,63 +18868,262 @@ function TopNav({
         })}
       </nav>
 
-      {/* 右侧控制器组：治理App开关 → 租户 → 账号 → 皮肤 → 重置 */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto", flexShrink: 0 }}>
-        {/* 治理App 开关胶囊（带角标） */}
-        <button
-          onClick={onToggleApp}
-          title="右侧分屏展示治理 App 仿真器"
+      {/* 右侧控制器组：一体化玻璃身份胶囊 → 治理App分屏 → 皮肤 → 重置 */}
+      <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto", flexShrink: 0 }}>
+        {/* 一体化玻璃拟态租户 & 身份切换器（对齐 V1.3 IdentityPicker，告别原生 select） */}
+        <div
+          ref={pickerRef}
           style={{
-            display: "flex", alignItems: "center", gap: 4,
-            padding: "4px 8px", borderRadius: 16,
-            border: `1px solid ${appOpen ? T.primary : T.border}`,
-            background: appOpen ? `${T.primary}18` : "var(--chip-bg)",
-            color: appOpen ? T.primary : T.textSub, fontSize: 11, fontWeight: 600,
-            cursor: "pointer", whiteSpace: "nowrap",
+            position: "relative",
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            padding: 2,
+            borderRadius: 11,
+            border: `1px solid ${T.border}`,
+            backgroundColor: "var(--chip-bg)",
+            boxShadow: "inset 0 1px 0 var(--inset-hi)",
           }}
         >
-          治理App
-          <span style={{
-            fontSize: 10, fontWeight: 700,
-            color: appOpen ? "#FFFFFF" : T.text,
-            background: appOpen ? T.primary : T.bg,
-            border: appOpen ? "none" : `1px solid ${T.border}`,
-            borderRadius: 8, padding: "0 5px", lineHeight: "14px",
-          }}>{appMineCount}</span>
-        </button>
-        {/* 租户下拉 */}
-        <select
-          value={currentTenantId}
-          onChange={(e) => onSwitchTenant(e.target.value)}
-          style={{
-            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
-            outline: "none", maxWidth: 120, minWidth: 0,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}
-          title="切换租户"
-        >
-          {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
-        {/* 账号下拉 */}
-        <select
-          value={webAccountId}
-          onChange={(e) => onSwitchWeb(e.target.value)}
-          style={{
-            height: 28, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)", color: T.text, fontSize: 11.5, cursor: "pointer",
-            outline: "none", maxWidth: 120, minWidth: 0,
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}
-          title="切换账号"
-        >
-          {(tenants.find(x => x.id === currentTenantId)?.accounts ?? []).map((a) => (
-            <option key={a.id} value={a.id}>{a.name}</option>
-          ))}
-        </select>
+          {/* 租户段 */}
+          <button
+            type="button"
+            onClick={() => setOpenDrop((o) => (o === "tenant" ? null : "tenant"))}
+            title={curTenantObj?.meta.name ?? "切换租户"}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "4px 8px",
+              borderRadius: 8,
+              border: "none",
+              background: openDrop === "tenant" ? "var(--nav-active-bg)" : "transparent",
+              color: T.text,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ fontSize: 10, color: T.textMuted, fontWeight: 500 }}>租户</span>
+            <span style={{ fontSize: 11.5, fontWeight: 700, maxWidth: 84, overflow: "hidden", textOverflow: "ellipsis" }}>
+              {shortTenant(curTenantObj?.meta.name)}
+            </span>
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6 }}>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
 
-        {/* 分隔线 */}
-        <div style={{ width: 1, height: 18, backgroundColor: T.border }} />
+          <span style={{ width: 1, height: 14, backgroundColor: T.border }} />
+
+          {/* 账号·岗位段 */}
+          <button
+            type="button"
+            onClick={() => setOpenDrop((o) => (o === "account" ? null : "account"))}
+            title={curAccObj ? `${curAccObj.name} · ${curOrgObj?.name ?? ""} · ${curPostObj?.name ?? ""}` : "切换账号"}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "4px 8px",
+              borderRadius: 8,
+              border: "none",
+              background: openDrop === "account" ? "var(--nav-active-bg)" : "transparent",
+              color: T.text,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: "50%",
+                background: `linear-gradient(135deg,${T.primary},${T.accent})`,
+                color: "#fff",
+                fontSize: 10,
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              {(curAccObj?.name ?? "用").slice(0, 1)}
+            </span>
+            <span style={{ fontSize: 11.5, fontWeight: 700 }}>{curAccObj?.name ?? "选择账号"}</span>
+            {curPostObj && (
+              <span style={{ fontSize: 10.5, color: T.textMuted, maxWidth: 68, overflow: "hidden", textOverflow: "ellipsis" }}>
+                · {curPostObj.name}
+              </span>
+            )}
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6 }}>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+
+          {/* 租户浮层菜单 */}
+          {openDrop === "tenant" && (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: "calc(100% + 6px)",
+                zIndex: 200,
+                minWidth: 248,
+                border: `1px solid ${T.border}`,
+                borderRadius: 11,
+                backgroundColor: "var(--panel-solid)",
+                boxShadow: "var(--shadow-lg)",
+                padding: 5,
+              }}
+            >
+              <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, padding: "4px 8px 6px" }}>切换演示租户场景</div>
+              {Object.values(v20Ctx.s.tenants).map((tn) => {
+                const on = tn.meta.id === currentTenantId
+                const tplTag = tn.meta.id === "seetime" ? "SaaS超管" : tn.meta.template === "city" ? "城市治理" : tn.meta.template === "scenic" ? "智慧景区" : "轻量直派"
+                return (
+                  <button
+                    key={tn.meta.id}
+                    type="button"
+                    onClick={() => {
+                      onSwitchTenant(tn.meta.id)
+                      setOpenDrop(null)
+                    }}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "7px 9px",
+                      borderRadius: 8,
+                      border: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      backgroundColor: on ? "var(--nav-active-bg)" : "transparent",
+                      color: on ? T.primary : T.text,
+                    }}
+                  >
+                    <span style={{ fontSize: 12, fontWeight: on ? 700 : 500 }}>{tn.meta.name}</span>
+                    <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, backgroundColor: "var(--card-2)", color: T.textMuted, flexShrink: 0 }}>
+                      {tplTag}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* 账号浮层菜单 */}
+          {openDrop === "account" && curTenantObj && (
+            <div
+              style={{
+                position: "absolute",
+                right: 0,
+                top: "calc(100% + 6px)",
+                zIndex: 200,
+                minWidth: 286,
+                maxHeight: 380,
+                overflowY: "auto",
+                border: `1px solid ${T.border}`,
+                borderRadius: 11,
+                backgroundColor: "var(--panel-solid)",
+                boxShadow: "var(--shadow-lg)",
+                padding: 5,
+              }}
+            >
+              <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, padding: "4px 8px 6px" }}>
+                切换 Web 登录岗位账号（实时联动数据范围与动作权限）
+              </div>
+              {curTenantObj.accounts.map((acc) => {
+                const on = acc.id === webAccountId
+                const org = curTenantObj.orgs.find((o) => o.id === acc.orgId)
+                const post = curTenantObj.posts.find((p) => p.id === acc.postId)
+                const role = curTenantObj.roles.find((r) => r.id === post?.roleId)
+                return (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    onClick={() => {
+                      onSwitchWeb(acc.id)
+                      setOpenDrop(null)
+                    }}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "7px 9px",
+                      borderRadius: 8,
+                      border: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      backgroundColor: on ? "var(--nav-active-bg)" : "transparent",
+                      color: on ? T.primary : T.text,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: on ? 700 : 600 }}>
+                        {acc.name}
+                        <span style={{ fontSize: 10.5, fontWeight: 400, color: T.textMuted, marginLeft: 6 }}>
+                          {org?.name ?? ""} · {post?.name ?? ""}
+                        </span>
+                      </div>
+                      {role && (
+                        <div style={{ fontSize: 10, color: T.textMuted, marginTop: 1 }}>
+                          角色：{role.name}
+                        </div>
+                      )}
+                    </div>
+                    {on && <span style={{ fontSize: 12, fontWeight: 700, color: T.primary, flexShrink: 0 }}>✓</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 治理App 开关胶囊（带矢量手机图标与角标） */}
+        <button
+          type="button"
+          onClick={onToggleApp}
+          title="右侧分屏展示城运治理 App 仿真器"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "5px 10px",
+            borderRadius: 11,
+            border: `1px solid ${appOpen ? T.primary : T.border}`,
+            background: appOpen ? "var(--nav-active-bg)" : "var(--chip-bg)",
+            color: appOpen ? T.primary : T.textSub,
+            fontSize: 11.5,
+            fontWeight: 700,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+            boxShadow: "inset 0 1px 0 var(--inset-hi)",
+          }}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="6" y="2" width="12" height="20" rx="2.5" />
+            <line x1="11" y1="18" x2="13" y2="18" />
+          </svg>
+          治理App
+          <span
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: appOpen ? "#FFFFFF" : T.primary,
+              background: appOpen ? T.primary : "var(--primary-light)",
+              borderRadius: 999,
+              padding: "0 6px",
+              lineHeight: "16px",
+            }}
+          >
+            {appMineCount}
+          </span>
+        </button>
+
         {/* 皮肤切换：清爽 / 科技 */}
         <div
           style={{
@@ -18865,7 +19131,7 @@ function TopNav({
             alignItems: "center",
             gap: 2,
             padding: 2,
-            borderRadius: 16,
+            borderRadius: 11,
             border: `1px solid ${T.border}`,
             backgroundColor: "var(--chip-bg)",
           }}
@@ -18891,6 +19157,7 @@ function TopNav({
             return (
               <button
                 key={value}
+                type="button"
                 onClick={() => onSkinChange(value)}
                 aria-pressed={active}
                 style={{
@@ -18898,7 +19165,7 @@ function TopNav({
                   alignItems: "center",
                   gap: 4,
                   padding: "4px 8px",
-                  borderRadius: 12,
+                  borderRadius: 8,
                   border: "none",
                   cursor: "pointer",
                   fontSize: 11,
@@ -18916,16 +19183,28 @@ function TopNav({
             )
           })}
         </div>
+
         {/* 重置演示数据（小图标） */}
         <button
+          type="button"
           onClick={() => { if (confirm("确定重置 V2.0 演示数据？")) onResetAll() }}
           title="重置 V2.0 演示数据"
           style={{
-            width: 28, height: 28, borderRadius: 6, border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)", color: T.textSub, cursor: "pointer",
-            fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center",
+            width: 28,
+            height: 28,
+            borderRadius: 8,
+            border: `1px solid ${T.border}`,
+            background: "var(--chip-bg)",
+            color: T.textSub,
+            cursor: "pointer",
+            fontSize: 13,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
-        >↻</button>
+        >
+          ↻
+        </button>
       </div>
     </header>
   )
@@ -19507,9 +19786,30 @@ function AppShell() {
   const topTenants = Object.values(topS.tenants)
   const topCurrentT = topS.tenants[topS.currentTenantId]
   const topWebAccount = topCurrentT?.accounts.find(a => a.id === topS.webAccountId)
-  const topAppMineCount = topCurrentT
-    ? agentPool(topCurrentT, topS.webAccountId).claimableCount
-    : 0
+  // 计算当前账号辖区锁定街道/片区（区级/中心账号返回 null 看全区；街道/片区/社区账号返回所属街道/片区名）
+  const scopedJurisdiction = useMemo(() => {
+    if (!topCurrentT || !topWebAccount) return null
+    if (isOrgWide(topCurrentT, topWebAccount.orgId)) return null
+    let cur = topCurrentT.orgs.find(o => o.id === topWebAccount.orgId)
+    while (cur && cur.parentId) {
+      const parent = topCurrentT.orgs.find(o => o.id === cur!.parentId)
+      if (!parent || isOrgWide(topCurrentT, parent.id)) break
+      cur = parent
+    }
+    return cur?.name ?? null
+  }, [topCurrentT, topWebAccount])
+  const topAppMineCount = useMemo(() => {
+    if (!topCurrentT) return 0
+    const appAccId = topS.appAccountId
+    return topCurrentT.cases.filter(c =>
+      !c.mergedInto && c.status !== "ENDED" && (
+        c.subStage === "DISPOSE_WAIT_CLAIM" ||
+        (c.subStage === "DISPOSE_DOING" && c.handlerId === appAccId) ||
+        c.subStage === "VERIFY_WAIT_SUPPLEMENT" ||
+        c.subStage === "VERIFY_FIELD_CHECK"
+      ),
+    ).length
+  }, [topCurrentT, topS.appAccountId])
   return (
     <div
       style={{
@@ -19569,13 +19869,14 @@ function AppShell() {
               <GovernanceDashboard
                 presentationMode={presentationMode}
                 setPresentationMode={setPresentationMode}
+                lockedDistrict={scopedJurisdiction}
               />
             } />
           )}
           {activeModule === "realtime" && <V20Realtime />}
           {activeModule === "archive" && <V20Archive />}
           {activeModule === "statistics" && (
-            <V20Stats children={<AIStatisticsV2 skin={skin} />} />
+            <V20Stats children={<AIStatisticsV2 skin={skin} lockedStreet={scopedJurisdiction} rootLabel={topCurrentT?.meta.rootArea} />} />
           )}
           {activeModule === "workbench" && (
             <V20Workbench children={<AIWorkbench />} />
@@ -19590,17 +19891,17 @@ function AppShell() {
           })()}
         </div>
 
-        {/* 右侧分屏：📱 治理 App 仿真器（390×844，Web↔App 双端联动） */}
+        {/* 右侧分屏：治理 App 仿真器（视口自适应高度，保证底栏永不裁切） */}
         {topS.appOpen && (
           <aside
             style={{
-              width: 390, flexShrink: 0,
+              width: 386, flexShrink: 0, height: "100%",
               display: "flex", flexDirection: "column",
-              alignItems: "center", justifyContent: "flex-start",
-              padding: "16px 12px", gap: 10,
+              alignItems: "center", justifyContent: "center",
+              padding: "10px 10px",
               borderLeft: `1px solid ${T.border}`,
-              background: "var(--panel-bg)",
-              overflow: "auto",
+              background: "var(--sidebar-bg)",
+              overflow: "hidden",
             }}
           >
             <V20GovernanceApp />

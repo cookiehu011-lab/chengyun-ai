@@ -1,6 +1,6 @@
 // V1.3 原生叶子组件（自 src/App.tsx 原封提取，V2.0 复用，视觉一像素不降级）
 import React, { useState } from "react"
-import { assetUrl } from "./ui"
+import { assetUrl, FALLBACK_SCENE_SVG, handleImgError } from "./ui"
 
 // 类型层补丁：App.tsx 原生样式使用 WebkitUserDrag（-webkit-user-drag），csstype 未收录，
 // 此处做声明合并以通过类型检查；仅类型层，不影响任何运行时行为。
@@ -165,15 +165,17 @@ export function SectionLabel({
 
 export function ImageGallery({ urls, compact }: { urls: string[]; compact?: boolean }) {
   const [active, setActive] = useState(0)
-  const safeUrls = urls ?? []
+  const safeUrls = (urls ?? []).map((u) => (u ? assetUrl(u) : FALLBACK_SCENE_SVG))
   if (safeUrls.length === 0)
     return (
       <div
         style={{
           aspectRatio: "16/9",
-          maxWidth: 880,
+          maxWidth: compact ? undefined : 880,
+          width: "100%",
+          height: compact ? "100%" : undefined,
           backgroundColor: T.card2,
-          borderRadius: 8,
+          borderRadius: compact ? 6 : 8,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -184,32 +186,41 @@ export function ImageGallery({ urls, compact }: { urls: string[]; compact?: bool
         暂无图片
       </div>
     )
+  const curIdx = Math.min(active, safeUrls.length - 1)
   return (
-    <div style={{ maxWidth: 880 }}>
+    <div style={{ maxWidth: compact ? undefined : 880, width: "100%", height: compact ? "100%" : undefined }}>
       <div
         style={{
-          borderRadius: 8,
+          borderRadius: compact ? 6 : 8,
           overflow: "hidden",
-          backgroundColor: "#000",
+          backgroundColor: T.card2,
+          border: compact ? undefined : `1px solid ${T.border}`,
           position: "relative",
+          width: "100%",
+          height: compact ? "100%" : undefined,
         }}
       >
         <img
-          src={safeUrls[active]}
+          src={safeUrls[curIdx]}
           alt=""
+          onError={handleImgError}
           style={{
             width: "100%",
-            aspectRatio: "16/9",
+            height: compact ? "100%" : undefined,
+            aspectRatio: compact ? undefined : "16/9",
+            maxHeight: compact ? undefined : 360,
             objectFit: "cover",
             display: "block",
           }}
         />
-        {safeUrls.length > 1 && (
+        {!compact && safeUrls.length > 1 && (
           <>
             <button
-              onClick={() =>
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
                 setActive((i) => (i - 1 + safeUrls.length) % safeUrls.length)
-              }
+              }}
               style={{
                 position: "absolute",
                 left: 8,
@@ -218,7 +229,7 @@ export function ImageGallery({ urls, compact }: { urls: string[]; compact?: bool
                 width: 28,
                 height: 28,
                 borderRadius: "50%",
-                backgroundColor: "rgba(0,0,0,0.5)",
+                backgroundColor: "rgba(15,23,42,0.55)",
                 border: "none",
                 color: T.cardSolid,
                 cursor: "pointer",
@@ -231,7 +242,11 @@ export function ImageGallery({ urls, compact }: { urls: string[]; compact?: bool
               ‹
             </button>
             <button
-              onClick={() => setActive((i) => (i + 1) % safeUrls.length)}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setActive((i) => (i + 1) % safeUrls.length)
+              }}
               style={{
                 position: "absolute",
                 right: 8,
@@ -240,7 +255,7 @@ export function ImageGallery({ urls, compact }: { urls: string[]; compact?: bool
                 width: 28,
                 height: 28,
                 borderRadius: "50%",
-                backgroundColor: "rgba(0,0,0,0.5)",
+                backgroundColor: "rgba(15,23,42,0.55)",
                 border: "none",
                 color: T.cardSolid,
                 cursor: "pointer",
@@ -258,18 +273,18 @@ export function ImageGallery({ urls, compact }: { urls: string[]; compact?: bool
                 bottom: 8,
                 right: 10,
                 fontSize: 10,
-                backgroundColor: "rgba(0,0,0,0.5)",
+                backgroundColor: "rgba(15,23,42,0.6)",
                 color: T.cardSolid,
                 padding: "2px 7px",
                 borderRadius: 10,
               }}
             >
-              {active + 1} / {safeUrls.length}
+              {curIdx + 1} / {safeUrls.length}
             </div>
           </>
         )}
       </div>
-      {safeUrls.length > 1 && (
+      {!compact && safeUrls.length > 1 && (
         <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
           {safeUrls.map((u, i) => (
             <div
@@ -281,13 +296,15 @@ export function ImageGallery({ urls, compact }: { urls: string[]; compact?: bool
                 borderRadius: 5,
                 overflow: "hidden",
                 cursor: "pointer",
-                border: `2px solid ${i === active ? T.primary : "transparent"}`,
+                border: `2px solid ${i === curIdx ? T.primary : T.border}`,
+                backgroundColor: T.card2,
                 flexShrink: 0,
               }}
             >
               <img
                 src={u}
                 alt=""
+                onError={handleImgError}
                 style={{
                   width: "100%",
                   height: "100%",
@@ -703,14 +720,15 @@ export function EvidenceCompare({
             overflow: "hidden",
             cursor: "pointer",
             flexShrink: 0,
-            border: `2px solid ${i === active ? T.primary : "transparent"}`,
-            backgroundColor: "#000",
+            border: `2px solid ${i === active ? T.primary : T.border}`,
+            backgroundColor: T.card2,
             transition: "border-color 0.2s ease",
           }}
         >
           <img
-            src={u}
+            src={assetUrl(u)}
             alt=""
+            onError={handleImgError}
             draggable={false}
             style={{
               width: "100%",
@@ -814,7 +832,7 @@ export function EvidenceCompare({
             style={imgBox(!!onOpen)}
           >
             {leftUrl ? (
-              <img src={leftUrl} alt="发生时刻" style={{ width: "100%", height: 220, objectFit: "cover", display: "block" }} />
+              <img src={assetUrl(leftUrl)} alt="发生时刻" onError={handleImgError} style={{ width: "100%", height: 220, objectFit: "cover", display: "block", backgroundColor: T.card2 }} />
             ) : (
               <div style={{ height: 220, display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: T.card2, color: T.textMuted, fontSize: 11 }}>
                 无发生时刻图
@@ -850,7 +868,7 @@ export function EvidenceCompare({
             style={imgBox(!!onOpen)}
           >
             {curUrl ? (
-              <img src={curUrl} alt={g.label} style={{ width: "100%", height: 220, objectFit: "cover", display: "block" }} />
+              <img src={assetUrl(curUrl)} alt={g.label} onError={handleImgError} style={{ width: "100%", height: 220, objectFit: "cover", display: "block", backgroundColor: T.card2 }} />
             ) : (
               <div style={{ height: 220, display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: T.card2, color: T.textMuted, fontSize: 11 }}>
                 {g.empty}

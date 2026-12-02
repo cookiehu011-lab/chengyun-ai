@@ -69,10 +69,10 @@ export function effectiveMs(c: CaseRec): number {
 }
 export function fmtDur(ms: number): string {
   const m = Math.round(ms / 60000)
-  if (m < 60) return `${m} 分钟`
+  if (m < 60) return `${m}分钟`
   const h = Math.floor(m / 60), mm = m % 60
-  if (h < 48) return mm ? `${h} 小时 ${mm} 分` : `${h} 小时`
-  return `${Math.floor(h / 24)} 天 ${h % 24} 小时`
+  if (h < 48) return mm ? `${h}小时${mm}分` : `${h}小时`
+  return `${Math.floor(h / 24)}天${h % 24}小时`
 }
 
 /* ───────────────────────── 权限与可见域 ───────────────────────── */

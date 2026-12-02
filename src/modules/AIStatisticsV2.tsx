@@ -62,10 +62,10 @@ const TYPE_DEFS = [
 ]
 
 const STREETS = [
-  "北新桥街道", "朝阳门街道", "东华门街道", "东四街道",
-  "安定门街道", "东直门街道", "和平里街道", "建国门街道",
+  "北新桥街道", "朝阳门街道", "东华门街道", "永外街道", "东花市街道",
+  "东四街道", "安定门街道", "东直门街道", "和平里街道", "建国门街道",
 ]
-const STREET_WEIGHTS = [0.2, 0.18, 0.15, 0.13, 0.1, 0.09, 0.08, 0.07]
+const STREET_WEIGHTS = [0.16, 0.14, 0.13, 0.11, 0.09, 0.1, 0.08, 0.07, 0.06, 0.06]
 
 const ALL_GRIDS = [
   "北新桥-04网格", "朝阳门-01网格", "东华门-02网格", "东四-01网格",
@@ -116,12 +116,14 @@ function buildDays(n: number): { label: string; date: string }[] {
 }
 
 const CAMERA_DEFS = [
-  { id: "C-A11-03", point: "雍和宫大街·国子监街口", place: "北新桥街道 · 北新桥-04网格", weight: 0.16 },
-  { id: "C-C07-11", point: "王府井步行街北口", place: "东华门街道 · 东华门-02网格", weight: 0.14 },
-  { id: "C-B03-02", point: "东四北大街·钱粮胡同口", place: "东四街道 · 东四-01网格", weight: 0.12 },
-  { id: "C-E01-02", point: "朝阳门南小街·竹竿胡同口", place: "朝阳门街道 · 朝阳门-01网格", weight: 0.1 },
-  { id: "C-A02-08", point: "安定门内大街·车辇店胡同口", place: "安定门街道 · 安定门-02网格", weight: 0.08 },
-  { id: "C-A07-04", point: "交道口南大街·府学胡同口", place: "安定门街道 · 安定门-01网格", weight: 0.07 },
+  { id: "C-A11-03", point: "雍和宫大街·国子监街口", place: "北新桥街道 · 北新桥-04网格", weight: 0.14 },
+  { id: "C-C07-11", point: "王府井步行街北口", place: "东华门街道 · 东华门-02网格", weight: 0.12 },
+  { id: "C-YW-02", point: "永定门外大街·沙子口路口", place: "永外街道 · 永外-01网格", weight: 0.11 },
+  { id: "C-DHS-05", point: "白桥大街·东花市南里口", place: "东花市街道 · 东花市-01网格", weight: 0.09 },
+  { id: "C-B03-02", point: "东四北大街·钱粮胡同口", place: "东四街道 · 东四-01网格", weight: 0.10 },
+  { id: "C-E01-02", point: "朝阳门南小街·竹竿胡同口", place: "朝阳门街道 · 朝阳门-01网格", weight: 0.09 },
+  { id: "C-A02-08", point: "安定门内大街·车辇店胡同口", place: "安定门街道 · 安定门-02网格", weight: 0.07 },
+  { id: "C-A07-04", point: "交道口南大街·府学胡同口", place: "安定门街道 · 安定门-01网格", weight: 0.06 },
   { id: "C-D04-01", point: "和平里中街·街心公园东门", place: "和平里街道 · 和平里-01网格", weight: 0.05 },
 ]
 
@@ -197,8 +199,8 @@ const WIN_QUALITY: Record<TimeWin, {
 // 件数 = 链路「处置」阶；其中已核查结案的才有 check，件数 = 链路「核查」阶 = 区间闭环里的结案
 interface DoneEv { grid: string; type: string; wait: number; doIt: number; check?: number }
 const DONE_GRIDS = [
-  "北新桥-04网格", "朝阳门-01网格", "东华门-02网格", "东四-01网格",
-  "安定门-02网格", "东直门-01网格", "和平里-01网格",
+  "北新桥-04网格", "朝阳门-01网格", "永外-01网格", "东花市-01网格",
+  "东华门-02网格", "东四-01网格", "安定门-02网格", "东直门-01网格", "和平里-01网格",
 ]
 function genDone(n: number, checked: number): DoneEv[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -232,6 +234,10 @@ const EVENT_POOL: EvRow[] = [
   { type: "疑似堆物", place: "安定门街道 · 安定门-02网格", stage: "已作废", time: "2026-11-07 17:10", status: "现场已消散，作废归档" },
   { type: "施工占道", place: "建国门街道 · 建国门-01网格", stage: "无效", time: "2026-11-06 10:24", status: "判无效，不属于事件范围" },
   { type: "暴露垃圾", place: "和平里街道 · 和平里-01网格", stage: "已结案", time: "2026-11-06 09:12", status: "核查通过，已结案" },
+  { type: "暴露垃圾", place: "永外街道 · 永外-01网格", stage: "待处置", time: "2026-11-09 09:18", status: "已派发属地永外街道处置" },
+  { type: "占道经营", place: "永外街道 · 永外-02网格", stage: "已结案", time: "2026-11-08 16:30", status: "核查通过，已结案" },
+  { type: "共享单车占道", place: "东花市街道 · 东花市-01网格", stage: "待处置", time: "2026-11-09 08:52", status: "已派发属地东花市街道处置" },
+  { type: "暴露垃圾", place: "东花市街道 · 东花市-02网格", stage: "已结案", time: "2026-11-08 11:15", status: "核查通过，已结案" },
 ]
 
 // ─── 工具 ────────────────────────────────────────────────────────────────────
@@ -333,21 +339,52 @@ interface Filter {
   type: string | null
 }
 
+function tenantStreetsOf(rootLabel?: string): { name: string; weight: number }[] {
+  if (rootLabel && rootLabel.includes("九华山")) {
+    return [
+      { name: "九华街片区", weight: 0.44 },
+      { name: "天台景区片区", weight: 0.31 },
+      { name: "花台景区片区", weight: 0.25 },
+    ]
+  }
+  if (rootLabel && rootLabel.includes("江宁")) {
+    return [
+      { name: "东山片区", weight: 0.42 },
+      { name: "百家湖片区", weight: 0.33 },
+      { name: "九龙湖片区", weight: 0.25 },
+    ]
+  }
+  return STREETS.map((name, i) => ({ name, weight: STREET_WEIGHTS[i] }))
+}
+
 // 空间分组：只用于「严重问题空间」与「空间分布」两张图
-function spaceBuckets(street: string | null, gran: SpaceGran): { name: string; weight: number }[] {
+function spaceBuckets(street: string | null, gran: SpaceGran, rootLabel?: string): { name: string; weight: number }[] {
   if (street) {
-    const s = street.replace(/街道$/, "")
+    const s = street.replace(/(街道|片区)$/, "")
     if (gran === "lane") {
-      return ["大街东段", "大街西段", "胡同片区"].map((t, i) => ({
-        name: `${s}${t}`,
+      return ["核心路段", "重点节点", "周边街巷"].map((t, i) => ({
+        name: `${s}·${t}`,
         weight: STREET_LANE_WEIGHTS[i],
       }))
     }
     return [1, 2, 3].map((i) => ({ name: `${s}-0${i}网格`, weight: STREET_GRID_WEIGHTS[i - 1] }))
   }
+  const tStreets = tenantStreetsOf(rootLabel)
+  if (rootLabel && !rootLabel.includes("东城")) {
+    if (gran === "grid") {
+      return tStreets.flatMap((st) => [1, 2].map((i) => ({
+        name: `${st.name.replace(/片区$/, "")}-0${i}网格`,
+        weight: st.weight * (i === 1 ? 0.58 : 0.42),
+      })))
+    }
+    if (gran === "lane") {
+      return tStreets.map((st) => ({ name: `${st.name}主干道`, weight: st.weight }))
+    }
+    return tStreets
+  }
   if (gran === "grid") return ALL_GRIDS.map((name, i) => ({ name, weight: ALL_GRID_WEIGHTS[i] }))
   if (gran === "lane") return ALL_LANES.map((name, i) => ({ name, weight: ALL_LANE_WEIGHTS[i] }))
-  return STREETS.map((name, i) => ({ name, weight: STREET_WEIGHTS[i] }))
+  return tStreets
 }
 
 // ─── 切片抽屉 ────────────────────────────────────────────────────────────────
@@ -1263,18 +1300,36 @@ const ASK_ALLOWED_IDS = new Set<string>([
   "ql_composition",
 ])
 
-export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
+export default function AIStatisticsV2({
+  skin,
+  lockedStreet,
+  rootLabel,
+}: {
+  skin: "light" | "tech"
+  lockedStreet?: string | null
+  rootLabel?: string
+}) {
   const [cat, setCat] = useState<Cat>("overview")
   const [win, setWin] = useState<TimeWin>("today")
-  const [street, setStreet] = useState<string | null>(null)
+  const [street, setStreet] = useState<string | null>(lockedStreet ?? null)
   const [type, setType] = useState<string | null>(null)
-  const [spaceGran, setSpaceGran] = useState<SpaceGran>("street")
+  const [spaceGran, setSpaceGran] = useState<SpaceGran>(lockedStreet ? "grid" : "street")
   const [slice, setSlice] = useState<SliceState | null>(null)
   const [askId, setAskId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
-  const filterMeta = `${WIN_LABEL[win]} · ${street ?? "东城全区"} · ${type ?? "全部类型"}`
-  const backlogMeta = `截止此刻 · ${street ?? "东城全区"} · ${type ?? "全部类型"}`
+  useEffect(() => {
+    setStreet(lockedStreet ?? null)
+    setSpaceGran(lockedStreet ? "grid" : "street")
+    setSlice(null)
+    setAskId(null)
+  }, [lockedStreet, rootLabel])
+
+  const allScopeLabel = rootLabel ? `${rootLabel}全域` : "东城全区"
+  const streetOptions = useMemo(() => tenantStreetsOf(rootLabel), [rootLabel])
+
+  const filterMeta = `${WIN_LABEL[win]} · ${street ?? allScopeLabel} · ${type ?? "全部类型"}`
+  const backlogMeta = `截止此刻 · ${street ?? allScopeLabel} · ${type ?? "全部类型"}`
 
   // 切片与问 AI 都在右侧，后打开的换掉先打开的
   const openAsk = (id: string) => { setSlice(null); setAskId(id) }
@@ -1284,11 +1339,14 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
   const v = useMemo(() => {
     const typeIdx = type ? TYPE_DEFS.findIndex((t) => t.label === type) : -1
     const typeShare = type && typeIdx >= 0 ? TYPE_DEFS[typeIdx].weight : 1
+    const optHit = street ? streetOptions.find((s) => s.name === street) : undefined
     const streetIdx = street ? STREETS.indexOf(street) : -1
-    const streetShare = street && streetIdx >= 0 ? STREET_WEIGHTS[streetIdx] : 1
+    const streetShare = street
+      ? (optHit ? optHit.weight : streetIdx >= 0 ? STREET_WEIGHTS[streetIdx] : 0.22)
+      : 1
     const ff = streetShare * typeShare
 
-    const total = Math.round(WIN_TOTAL[win] * ff)
+    const total = Math.max(street ? 1 : 0, Math.round(WIN_TOTAL[win] * ff))
 
     // 类型结构 / 存续类型
     const typeAlloc = alloc(total, TYPE_DEFS.map((t) => t.weight))
@@ -1302,13 +1360,21 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
 
     // 空间分布：只随空间粒度分组，不改其他卡
     const effectiveGran: SpaceGran = street ? (spaceGran === "street" ? "grid" : spaceGran) : spaceGran
-    const buckets = spaceBuckets(street, effectiveGran)
+    const buckets = spaceBuckets(street, effectiveGran, rootLabel)
     const spaceValues = alloc(total, buckets.map((b) => b.weight))
     const spaceDist = buckets.map((b, i) => ({ name: b.name, value: spaceValues[i] })).filter((d) => d.value > 0)
     const spaceTop = topWithRest(spaceDist, 8)
 
     // 高发相机：没有相机编号的不进榜，剩余件数单独说明
-    const camDefs = street ? CAMERA_DEFS.filter((c) => c.place.startsWith(street)) : CAMERA_DEFS
+    const matchedCams = street ? CAMERA_DEFS.filter((c) => c.place.startsWith(street)) : CAMERA_DEFS
+    const camDefs = matchedCams.length > 0
+      ? matchedCams
+      : street
+        ? [
+            { id: "C-LOC-01", point: `${street}·主干道北口`, place: `${street} · 01网格`, weight: 0.45 },
+            { id: "C-LOC-02", point: `${street}·重点街巷东口`, place: `${street} · 02网格`, weight: 0.35 },
+          ]
+        : CAMERA_DEFS
     const missingWeight = Math.max(0, 1 - sum(camDefs.map((c) => c.weight)))
     const camAlloc = alloc(total, [...camDefs.map((c) => c.weight), missingWeight])
     const cameras = camDefs
@@ -1318,8 +1384,14 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
     const camerasWithoutId = camAlloc[camDefs.length] ?? 0
 
     // 处置时长样本（流程运行上半段，随时间、空间、类型变）：同一套办完样本算所有时长，也给出链路处置、核查两阶
-    const doneRows = WIN_DONE[win].filter((e) =>
-      (!street || e.grid.startsWith(`${street.replace(/街道$/, "")}-`)) && (!type || e.type === type))
+    const rawDone = WIN_DONE[win].filter((e) =>
+      (!street || e.grid.startsWith(`${street.replace(/(街道|片区)$/, "")}-`)) && (!type || e.type === type))
+    const doneRows: DoneEv[] = rawDone.length > 0 || !street
+      ? rawDone
+      : WIN_DONE[win]
+          .filter((e) => !type || e.type === type)
+          .slice(0, Math.max(1, Math.round(WIN_DONE[win].length * streetShare)))
+          .map((e, idx) => ({ ...e, grid: `${street.replace(/(街道|片区)$/, "")}-0${(idx % 2) + 1}网格` }))
     const doneN = doneRows.length
     const checkedN = doneRows.filter((e) => e.check !== undefined).length
 
@@ -1469,7 +1541,7 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
         if (g === "street" && street) out[g] = Array.from({ length: n }, () => street)
         else if (g === effectiveGran && chart) out[g] = fill(chart, n, rnd)
         else {
-          const b = spaceBuckets(street, g)
+          const b = spaceBuckets(street, g, rootLabel)
           out[g] = byWeight(n, b.map((x) => x.name), b.map((x) => x.weight), rnd)
         }
       }
@@ -1562,7 +1634,7 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
       note: compConc[i] === "立案有效" ? "现场核实属实" : compConc[i] === "自然消散" ? "复看时现场已不存在" : INVALID_NOTES[i % INVALID_NOTES.length],
     }))
 
-    const retGridsAll = street ? spaceBuckets(street, "grid") : ALL_GRIDS.map((name, i) => ({ name, weight: ALL_GRID_WEIGHTS[i] }))
+    const retGridsAll = street ? spaceBuckets(street, "grid", rootLabel) : spaceBuckets(null, "grid", rootLabel)
     const retGrids = byWeight(inspected, retGridsAll.map((g) => g.name), retGridsAll.map((g) => g.weight), rf)
     const retTypes = byWeight(inspected, typeNames, typeWeights, rf)
     const retIdx = new Set(shuffleIdx(inspected, rf).slice(0, returned))
@@ -1618,7 +1690,7 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
       doneRows, doneN, checkedN, doneAvg, dwellVals, dwellMaxIdx, gridDur, typeDur,
       quality, aiRates,
     }
-  }, [win, street, type, spaceGran])
+  }, [win, street, type, spaceGran, rootLabel, streetOptions])
 
   function openSlice(title: string, count: number, kind: "flow" | "backlog", rows: EvRow[]) {
     if (count < 1) return
@@ -2105,7 +2177,7 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
     // 切换签名跟「筛选器状态 + tab」走：积压类统计的范围行写「截止此刻」，
     // 但改时间仍是筛选变化，也要插「已切换为 …」。
     askDesc.sig = `${cat}|${win}|${street ?? ""}|${type ?? ""}|${spaceGran}`
-    askDesc.filterText = `${WIN_LABEL[win]} · ${street ?? "东城全区"} · ${type ?? "全部类型"}`
+    askDesc.filterText = `${WIN_LABEL[win]} · ${street ?? allScopeLabel} · ${type ?? "全部类型"}`
   }
 
   return (
@@ -2141,25 +2213,38 @@ export default function AIStatisticsV2({ skin }: { skin: "light" | "tech" }) {
               </button>
             ))}
           </div>
-          <select
-            value={street ?? ""}
-            onChange={(e) => {
-              const next = e.target.value || null
-              setStreet(next)
-              setSpaceGran(next ? "grid" : "street")
-            }}
-            className="tech-select"
-            style={{ padding: "6px 10px", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--card)", color: C.text, cursor: "pointer" }}
-            aria-label="空间筛选（到街道）"
-          >
-            <option value="">东城全区</option>
-            {STREETS.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
+          {lockedStreet ? (
+            <span
+              title="按当前登录账号岗位辖区自动锁定，仅统计本辖区数据"
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                padding: "5px 11px", fontSize: 12, fontWeight: 700, borderRadius: 8,
+                border: "1px solid rgba(50,109,255,0.28)", background: "rgba(50,109,255,0.09)", color: C.primary,
+              }}
+            >
+              <span>辖区锁定：{lockedStreet}</span>
+            </span>
+          ) : (
+            <select
+              value={street ?? ""}
+              onChange={(e) => {
+                const next = e.target.value || null
+                setStreet(next)
+                setSpaceGran(next ? "grid" : "street")
+              }}
+              className="tech-select"
+              style={{ padding: "6px 10px", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--control-bg)", color: C.text, cursor: "pointer" }}
+              aria-label="空间筛选（到街道）"
+            >
+              <option value="">{allScopeLabel}</option>
+              {streetOptions.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            </select>
+          )}
           <select
             value={type ?? ""}
             onChange={(e) => setType(e.target.value || null)}
             className="tech-select"
-            style={{ padding: "6px 10px", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--card)", color: C.text, cursor: "pointer" }}
+            style={{ padding: "6px 10px", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--control-bg)", color: C.text, cursor: "pointer" }}
             aria-label="类型筛选"
           >
             <option value="">全部类型</option>

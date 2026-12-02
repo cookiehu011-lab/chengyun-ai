@@ -30,8 +30,9 @@ const noteStyle: React.CSSProperties = { fontSize: 11, color: "var(--muted-foreg
 
 /** 当前账号数据范围文案：区级/超管=全区，其余=所属组织（街道/单位） */
 function scopeRangeLabel(t: TenantState, accountId: string | undefined): string {
-  if (accountId && !isOrgWide(t, accountId)) return accountOrgLabel(t, accountId) || "本单位"
-  return "全区"
+  const acc = t.accounts.find(a => a.id === accountId)
+  if (acc && !isOrgWide(t, acc.orgId)) return accountOrgLabel(t, accountId) || "本单位"
+  return t.meta.rootArea || "全域"
 }
 
 /** 范围内口径统计：基于 casesInScope 结果汇总；合案从属单不计，分母按 closeKind/result 剔除 */
@@ -71,23 +72,23 @@ export function V20Dashboard(props: { children: React.ReactNode }) {
 
   return (
     <div style={{ position: "relative", height: "100%", width: "100%", display: "flex", flexDirection: "column" }}>
-      {/* 页头行：锁定口径说明（内嵌，不遮挡顶栏）+ 属地闭环 chip（原悬浮角标内嵌化） */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 18px 6px", flexShrink: 0 }}>
-        <span style={noteStyle}>当前范围：{scopeRangeLabel(t, me?.id)}</span>
-        <span style={noteStyle}>{scopeNote(st)}</span>
+      {/* 紧凑页头行：数据范围胶囊 + 口径说明 + 属地自闭环单列统计（单行省高，保证 1440×900 下首屏左栏完整展示） */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 16px 2px", flexShrink: 0, overflow: "hidden" }}>
+        <Tag c="var(--primary)">数据范围：{scopeRangeLabel(t, me?.id)}</Tag>
+        <span style={{ ...noteStyle, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scopeNote(st)}</span>
         <div
           style={{
-            marginLeft: "auto",
+            marginLeft: "auto", flexShrink: 0,
             display: "inline-flex", alignItems: "center", gap: 6,
-            padding: "5px 12px", borderRadius: 999,
-            background: "rgba(53,185,133,0.14)",
-            color: "#35B985",
-            border: "1px solid rgba(53,185,133,0.35)",
-            fontSize: 12, fontWeight: 600,
+            padding: "3px 10px", borderRadius: 999,
+            background: "rgba(53,185,133,0.12)",
+            color: "var(--green)",
+            border: "1px solid rgba(53,185,133,0.32)",
+            fontSize: 11.5, fontWeight: 600,
           }}
         >
-          <span style={{ width: 7, height: 7, borderRadius: 4, background: "#35B985" }} />
-          {label}（小循环）· {st.localClosed} 件
+          <span style={{ width: 6, height: 6, borderRadius: 4, background: "var(--green)" }} />
+          {label}单列 · {st.localClosed} 件
         </div>
       </div>
 
@@ -149,7 +150,12 @@ export function V20Archive() {
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", padding: 18, gap: 10 }}>
       <PageHead
-        title="事件档案"
+        title={
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <span>事件档案</span>
+            <Tag c="var(--primary)">数据范围：{scopeRangeLabel(t, me?.id)}</Tag>
+          </span>
+        }
         tabs={tabs}
         tab={tab}
         onTab={setTab}
@@ -158,10 +164,10 @@ export function V20Archive() {
             <TextInput
               value={kw}
               onChange={e => setKw(e.target.value)}
-              placeholder="搜索案号 / 位置 / 类型 / 源单号"
-              style={{ width: 240, height: 32 }}
+              placeholder="搜索案号 / 位置 / 类型 / 外部源单号"
+              style={{ width: 256, height: 32 }}
             />
-            <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>共 {filtered.length} 件</span>
+            <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>已结束归档 · 共 {filtered.length} 件</span>
           </>
         }
       />
@@ -189,19 +195,20 @@ export function V20Archive() {
       <div style={{ flex: 1, overflow: "auto" }}>
         <Table
           cols={[
-            { k: "id", label: "案件号", w: 150 },
-            { k: "source", label: "来源", w: 120 },
-            { k: "type", label: "事件类型", w: 140 },
-            { k: "location", label: "位置", w: 220 },
-            { k: "path", label: "路径", w: 100 },
-            { k: "result", label: "结果", w: 120 },
-            { k: "time", label: "完成时间", w: 140 },
-            { k: "op", label: "操作", w: 80 },
+            { k: "id", label: "案件号", w: 140 },
+            { k: "thumb", label: "现场图", w: 78 },
+            { k: "source", label: "来源渠道", w: 126 },
+            { k: "type", label: "事件类型", w: 148 },
+            { k: "location", label: "发生位置" },
+            { k: "result", label: "归档结论", w: 148 },
+            { k: "dur", label: "有效耗时", w: 106 },
+            { k: "time", label: "归档时间", w: 118 },
+            { k: "op", label: "操作", w: 76 },
           ]}
-          empty={q ? "未找到匹配的事件" : "档案中暂无事件"}
+          empty={q ? "未找到匹配的已归档事件" : "当前范围内暂无已结束归档事件"}
         >
           {filtered.map(c => (
-            <ArchiveRow key={c.id} c={c} onOpen={() => setSelectedCase(c)} />
+            <ArchiveRow key={c.id} c={c} localLabel={localLabel} onOpen={() => setSelectedCase(c)} />
           ))}
         </Table>
       </div>
@@ -220,32 +227,44 @@ export function V20Archive() {
   )
 }
 
-function ArchiveRow({ c, onOpen }: { c: CaseRec; onOpen: () => void }) {
+function ArchiveRow({ c, localLabel, onOpen }: { c: CaseRec; localLabel: string; onOpen: () => void }) {
   const r = c.result
   return (
-    <>
+    <tr
+      onClick={onOpen}
+      style={{ cursor: "pointer" }}
+      onMouseEnter={e => { e.currentTarget.style.background = "var(--row-hover)" }}
+      onMouseLeave={e => { e.currentTarget.style.background = "transparent" }}
+    >
       <Td>
-        <span style={{ fontFamily: "JetBrains Mono, monospace", color: "var(--accent)" }}>
+        <span style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, fontWeight: 700, color: "var(--primary)" }}>
           {c.id}
         </span>
       </Td>
-      <Td>{c.sources[0]?.source ?? c.source}</Td>
-      <Td>{c.type.minor}</Td>
-      <Td>{c.locationDesc}</Td>
       <Td>
-        <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path}</Tag>
+        <ImgThumb src={c.sources[0]?.imgs[0] ?? ""} w={56} h={38} />
+      </Td>
+      <Td style={{ whiteSpace: "nowrap" }}>
+        <span>{c.sources[0]?.source ?? c.source}</span>
+        {c.sources.length > 1 && <Tag c="var(--primary)" style={{ marginLeft: 4 }}>+{c.sources.length - 1}</Tag>}
       </Td>
       <Td>
+        <div style={{ fontWeight: 600, color: "var(--foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.minor}</div>
+        <div style={{ fontSize: 11, color: "var(--muted-foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.spatialUnit}</div>
+      </Td>
+      <Td style={{ whiteSpace: "nowrap" }}><span title={c.locationDesc}>{c.locationDesc}</span></Td>
+      <Td style={{ whiteSpace: "nowrap" }}>
         {r
           ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <Tag c={resultColor[r]}>{RESULT_LABEL[r]}</Tag>
+              <Tag c={resultColor[r]}>{r === "LOCAL_CLOSED" ? localLabel : RESULT_LABEL[r]}</Tag>
               {r === "CLOSED" && c.closeKind === "自然消散" && <Tag c="#8B5CF6">自然消散</Tag>}
             </span>
-          : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>进行中</span>}
+          : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>已归档</span>}
       </Td>
-      <Td>{c.endedAt ? fmtTime(c.endedAt) : "—"}</Td>
-      <Td><Btn v="ghost" sm onClick={onOpen}>详情</Btn></Td>
-    </>
+      <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, whiteSpace: "nowrap" }}>{fmtDur(effectiveMs(c))}</Td>
+      <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 11.5, color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>{c.endedAt ? fmtTime(c.endedAt) : "—"}</Td>
+      <Td onClick={e => { e.stopPropagation(); onOpen() }}><Btn v="soft" sm onClick={onOpen}>详情</Btn></Td>
+    </tr>
   )
 }
 
@@ -270,7 +289,7 @@ function ArchiveSuperAdmin({ t }: { t: TenantState }) {
           ]}
         >
           {customers.map(cu => (
-            <React.Fragment key={cu.id}>
+            <tr key={cu.id}>
               <Td>{cu.name}</Td>
               <Td>
                 <Tag c={cu.template === "city" ? "#326DFF" : cu.template === "scenic" ? "#F59E0B" : "#10B981"}>
@@ -278,7 +297,7 @@ function ArchiveSuperAdmin({ t }: { t: TenantState }) {
                 </Tag>
               </Td>
               <Td>{fmtTime(cu.createdAt)}</Td>
-            </React.Fragment>
+            </tr>
           ))}
         </Table>
       )}
@@ -328,10 +347,9 @@ function ArchiveDetailDrawer({
   return (
     <Drawer w={960} onClose={onClose} title={
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span style={{ fontFamily: "JetBrains Mono, monospace", color: "var(--accent)" }}>{c.id}</span>
-        {c.result && <Tag c={resultColor[c.result]}>{RESULT_LABEL[c.result]}</Tag>}
+        <span style={{ fontFamily: "JetBrains Mono, monospace", color: "var(--primary)" }}>{c.id}</span>
+        {c.result && <Tag c={resultColor[c.result]}>{c.result === "LOCAL_CLOSED" ? localLabel : RESULT_LABEL[c.result]}</Tag>}
         {c.closeKind === "自然消散" && <Tag c="#8B5CF6">结案·自然消散</Tag>}
-        <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path}</Tag>
       </div>
     }>
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -372,7 +390,7 @@ function ArchiveDetailDrawer({
             {c.sources.map((src, i) => (
               <div key={i} style={{
                 border: "1px solid var(--border)", borderRadius: 8, padding: 12,
-                background: "var(--card-solid)",
+                background: "var(--card-2)",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
                   <Tag c="#326DFF">{src.source}</Tag>
@@ -423,7 +441,7 @@ function ArchiveDetailDrawer({
               return (
                 <div key={r.round} style={{
                   border: "1px solid var(--border)", borderRadius: 8, padding: 12,
-                  background: "var(--card-solid)",
+                  background: "var(--card-2)",
                 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
                     <Tag c="#F59E0B">第 {r.round} 轮处置</Tag>
@@ -461,7 +479,7 @@ function ArchiveDetailDrawer({
 
             {/* 其他 verifyLogs 按 subStage 分组 */}
             {Object.keys(otherLogsByStage).length > 0 && (
-              <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12, background: "var(--card-solid)" }}>
+              <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12, background: "var(--card-2)" }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: "var(--accent)", marginBottom: 8 }}>
                   核查 / 审核留痕
                 </div>
@@ -484,7 +502,7 @@ function ArchiveDetailDrawer({
 
             {/* 外场核查回传 */}
             {c.fieldReturns.length > 0 && (
-              <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12, background: "var(--card-solid)" }}>
+              <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12, background: "var(--card-2)" }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: "#FF7A42", marginBottom: 8 }}>
                   外场核查回传（{c.fieldReturns.length} 次）
                 </div>
@@ -550,7 +568,7 @@ function ArchiveDetailDrawer({
               {c.sla.map((seg, i) => {
                 const segDur = (seg.end ?? Date.now()) - seg.start
                 return (
-                  <React.Fragment key={seg.id}>
+                  <tr key={seg.id}>
                     <Td style={{ color: "var(--muted-foreground)" }}>{i + 1}</Td>
                     <Td>
                       <Tag c={seg.kind === "处置" ? "#326DFF" : "#8B5CF6"}>{seg.kind}</Tag>
@@ -566,7 +584,7 @@ function ArchiveDetailDrawer({
                         ? <Tag c="#FF7A42">⏸ {seg.pausedBy}</Tag>
                         : <span style={{ color: "var(--muted-foreground)" }}>—</span>}
                     </Td>
-                  </React.Fragment>
+                  </tr>
                 )
               })}
             </Table>
@@ -608,39 +626,13 @@ export function V20Stats(props: { children: React.ReactNode }) {
 
   return (
     <div style={{ position: "relative", height: "100%", width: "100%", display: "flex", flexDirection: "column" }}>
-      {/* 页头行：锁定口径说明（内嵌，不遮挡顶栏）+ 口径角标（原悬浮胶囊内嵌化） */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 18px 6px", flexShrink: 0 }}>
-        <span style={noteStyle}>当前范围：{scopeRangeLabel(t, me?.id)}</span>
-        <span style={noteStyle}>{scopeNote(stats)}</span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {/* 综合态势角标：多源同案只计 1 件 + 相机漏斗 */}
-          <div style={{
-            display: "inline-flex", alignItems: "center", gap: 8,
-            padding: "5px 12px", borderRadius: 10,
-            background: "rgba(50,109,255,0.08)",
-            border: "1px solid rgba(50,109,255,0.25)",
-            fontSize: 11.5, color: "#326DFF", fontWeight: 600,
-          }}>
-            📊 多源同案只计 1 件
-            <span style={{ color: "var(--muted-foreground)", fontWeight: 500 }}>
-              相机漏斗 {stats.cameraFunnel.identified} 识别 → {stats.cameraFunnel.filed} 立案
-              <span style={{ fontSize: 10 }}>（人工上报来源不计入漏斗）</span>
-            </span>
-          </div>
-
-          {/* 流程运行角标：属地闭环单列 */}
-          <div style={{
-            display: "inline-flex", alignItems: "center", gap: 8,
-            padding: "5px 12px", borderRadius: 10,
-            background: "rgba(53,185,133,0.10)",
-            border: "1px solid rgba(53,185,133,0.30)",
-            fontSize: 11.5, color: "#35B985", fontWeight: 600,
-          }}>
-            🔄 {t.meta.localClosedLabel}单列 · {stats.localClosed} 件
-            <span style={{ color: "var(--muted-foreground)", fontWeight: 500, fontSize: 10 }}>
-              不计入区级立案考核分母
-            </span>
-          </div>
+      {/* 紧凑口径行 */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 16px 2px", flexShrink: 0, overflow: "hidden" }}>
+        <Tag c="var(--primary)">数据范围：{scopeRangeLabel(t, me?.id)}</Tag>
+        <span style={{ ...noteStyle, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scopeNote(stats)}</span>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexShrink: 0 }}>
+          <Tag c="var(--primary)">同案去重后相机漏斗 {stats.cameraFunnel.identified}→{stats.cameraFunnel.filed}</Tag>
+          <Tag c="var(--green)">{t.meta.localClosedLabel}单列 · {stats.localClosed} 件</Tag>
         </div>
       </div>
 
@@ -688,20 +680,21 @@ export function V20Workbench(props: { children: React.ReactNode }) {
   return (
     <div style={{ position: "relative", height: "100%", width: "100%", display: "flex", flexDirection: "column" }}>
 
-      {/* 案件号查询（新增） */}
+      {/* 案件号查询（支持辖区隔离守卫） */}
       <div style={{
-        padding: "10px 18px", borderBottom: "1px solid var(--border)",
-        background: "var(--card)", display: "flex", alignItems: "center", gap: 12, flexShrink: 0,
+        padding: "8px 18px", borderBottom: "1px solid var(--border)",
+        background: "var(--card)", display: "flex", alignItems: "center", gap: 10, flexShrink: 0,
       }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--accent)" }}>🔍 案件号查询</span>
+        <Tag c="var(--primary)">数据范围：{scopeRangeLabel(t, me?.id)}</Tag>
+        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--foreground)" }}>案件号精准调阅</span>
         <TextInput
           value={queryId}
           onChange={e => setQueryId(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter") onQuery() }}
-          placeholder="输入案件号，如 DC-2026-8001"
-          style={{ width: 280, height: 34 }}
+          placeholder="输入案件号，如 DC-2026-8001（支持跨辖区拦截校验）"
+          style={{ width: 290, height: 32 }}
         />
-        <Btn v="primary" onClick={onQuery}>查询</Btn>
+        <Btn v="primary" sm onClick={onQuery}>调阅案卷</Btn>
       </div>
 
       {/* 主体区 */}

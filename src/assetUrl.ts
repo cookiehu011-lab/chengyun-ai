@@ -2,7 +2,8 @@
 // 开发环境 BASE_URL = "/"；生产 FIGMA_PUBLIC_URL=/chengyun-ai 时为 "/chengyun-ai/"
 // 不加前缀时 /event-images/... 会命中域名根路径而 404
 export function assetUrl(p: string): string {
-  if (!p || !p.startsWith("/")) return p
-  const base = import.meta.env.BASE_URL || "/"
-  return base.endsWith("/") ? base + p.slice(1) : base + p
+  if (!p || /^(https?:|data:|blob:)/.test(p)) return p
+  const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "")
+  if (base && (p === base || p.startsWith(`${base}/`))) return p
+  return p.startsWith("/") ? `${base}${p}` : `${base}/${p}`
 }

@@ -6,7 +6,7 @@ import type { CaseRec } from "../types"
 import { SUBSTAGE_LABEL, RESULT_LABEL } from "../types"
 import { useV20 } from "../store"
 import { SAMPLE_IMGS } from "../seed"
-import { fmtTime } from "../ui"
+import { fmtTime, assetUrl, handleImgError } from "../ui"
 import {
   T, withAlpha, Card, SectionLabel, AgentJudgment, SubmissionCards, eventImage,
   type SubmitRec, type FieldReturnRec,
@@ -96,8 +96,8 @@ function ImgPicker({ selected, onToggle }: { selected: string[]; onToggle: (u: s
           <div key={u} role="button" tabIndex={0}
             onClick={() => onToggle(u)}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(u) } }}
-            style={{ position: "relative", width: 64, height: 44, borderRadius: 6, overflow: "hidden", cursor: "pointer", flexShrink: 0, border: `2px solid ${on ? T.primary : "transparent"}`, backgroundColor: "#000" }}>
-            <img src={u} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", WebkitUserDrag: "none" }} />
+            style={{ position: "relative", width: 64, height: 44, borderRadius: 6, overflow: "hidden", cursor: "pointer", flexShrink: 0, border: `2px solid ${on ? T.primary : T.border}`, backgroundColor: T.card2 }}>
+            <img src={assetUrl(u)} alt="" onError={handleImgError} draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", WebkitUserDrag: "none" }} />
             {on && (
               <span style={{ position: "absolute", top: 3, right: 3, width: 16, height: 16, borderRadius: "50%", backgroundColor: T.primary, color: T.cardSolid, fontSize: 10, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>✓</span>
             )}
@@ -183,8 +183,8 @@ function VerifyCompare({ afterUrls, afterBadge, cameraName, cameraUrl, fieldUrls
         <span style={{ marginLeft: "auto", fontSize: 10.5, color: T.textMuted }}>{badge}</span>
       </div>
       {curUrl ? (
-        <div style={{ borderRadius: 10, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: "#000" }}>
-          <img src={curUrl} alt={badge} draggable={false} style={{ width: "100%", display: "block", maxHeight: 340, objectFit: "cover" }} />
+        <div style={{ borderRadius: 10, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: T.card2 }}>
+          <img src={assetUrl(curUrl)} alt="" onError={handleImgError} draggable={false} style={{ width: "100%", display: "block", maxHeight: 340, objectFit: "cover" }} />
         </div>
       ) : tab === "camera" ? (
         <div style={{ padding: "34px 0", textAlign: "center", backgroundColor: T.card2, borderRadius: 10, border: `1px dashed ${T.border}` }}>
@@ -205,9 +205,9 @@ function VerifyCompare({ afterUrls, afterBadge, cameraName, cameraUrl, fieldUrls
               tabIndex={0}
               onClick={() => onIdx(i)}
               onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onIdx(i) } }}
-              style={{ width: 72, height: 50, borderRadius: 6, overflow: "hidden", cursor: "pointer", flexShrink: 0, border: `2px solid ${i === safeIdx ? T.primary : "transparent"}`, backgroundColor: "#000" }}
+              style={{ width: 72, height: 50, borderRadius: 6, overflow: "hidden", cursor: "pointer", flexShrink: 0, border: `2px solid ${i === safeIdx ? T.primary : T.border}`, backgroundColor: T.card2 }}
             >
-              <img src={u} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", WebkitUserDrag: "none" }} />
+              <img src={assetUrl(u)} alt="" onError={handleImgError} draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", WebkitUserDrag: "none" }} />
             </div>
           ))}
         </div>
@@ -422,21 +422,16 @@ export default function VerifyDetail({ c, onBack }: { c: CaseRec; onBack: () => 
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: T.bg, minHeight: 0 }}>
-      {/* ① 大标题区 */}
-      <div style={{ padding: "10px 16px 12px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card, boxShadow: T.shadow, flexShrink: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button onClick={onBack} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, padding: 0 }}>
-            ← 返回
-          </button>
-          <span style={{ fontFamily: T.mono, fontSize: 12, color: T.primary }}>{cur.id}</span>
-          <span style={pill(T.primary)}>{SUBSTAGE_LABEL[cur.subStage]}</span>
-          <span style={pill(lvC)}>{cur.level}</span>
-          <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{cur.source} · {isLocalLoopPath(cur.path) ? "属地直派" : "人工派发"}</span>
-        </div>
-        <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", gap: 10 }}>
-          <span style={{ fontSize: 17, fontWeight: 700, color: T.text }}>{cur.type.minor}</span>
-          <span style={{ fontSize: 12, color: T.textMuted }}>{cur.locationDesc}</span>
-        </div>
+      {/* ① 统一详情顶栏 */}
+      <div style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card, boxShadow: T.shadow, flexShrink: 0, display: "flex", alignItems: "center", gap: 12 }}>
+        <button type="button" onClick={onBack} style={{ background: "none", border: "none", cursor: "pointer", color: T.textMuted, fontSize: 12, padding: 0 }}>
+          ← 返回列表
+        </button>
+        <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary }}>#{cur.id}</span>
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: T.text }}>{cur.type.minor}</span>
+        <span style={pill(lvC)}>{cur.level}</span>
+        <span style={pill(T.primary)}>{SUBSTAGE_LABEL[cur.subStage]}</span>
+        <span style={{ marginLeft: "auto", fontSize: 11, color: T.textMuted }}>{cur.source} · {cur.spatialUnit}</span>
       </div>
 
       {/* 主体：左主列 + 320px 决策栏 */}

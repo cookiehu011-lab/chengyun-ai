@@ -1129,8 +1129,7 @@ export function StaticHeatFallback({
         width: "100%",
         height: "100%",
         overflow: "hidden",
-        background:
-          "linear-gradient(165deg, #F3FAFF 0%, #EAF3FC 60%, #E2EDF9 100%)",
+        background: "var(--grad-page, linear-gradient(165deg, #F3FAFF 0%, #EAF3FC 60%, #E2EDF9 100%))",
       }}
     >
       <svg
@@ -1143,8 +1142,8 @@ export function StaticHeatFallback({
             key={s.id}
             d={s.d}
             fill={s.color}
-            fillOpacity={s.active ? 0.9 : 0.72}
-            stroke={s.active ? "#16305C" : "#FFFFFF"}
+            fillOpacity={s.active ? 0.88 : 0.68}
+            stroke={s.active ? "var(--primary)" : "var(--glass-border, rgba(255,255,255,0.65))"}
             strokeWidth={s.active ? 2.5 : 1.2}
             style={{
               cursor: onDistrictClick ? "pointer" : "default",
@@ -1156,36 +1155,35 @@ export function StaticHeatFallback({
           </path>
         ))}
       </svg>
-      {/* 降级提示卡 */}
+      {/* 降级提示胶囊：右上布局避开左上「识别中 · 扫描圈」卡片，双皮肤自适应 */}
       <div
         style={{
           position: "absolute",
           top: 12,
-          left: 12,
-          maxWidth: 320,
+          right: 54,
+          maxWidth: 290,
           display: "flex",
-          gap: 8,
-          alignItems: "flex-start",
-          padding: "8px 12px",
-          borderRadius: 10,
-          background: "rgba(255, 250, 240, 0.92)",
-          border: "1px solid rgba(255, 122, 66, 0.45)",
-          boxShadow: "0 4px 14px rgba(22, 45, 77, 0.10)",
-          backdropFilter: "blur(8px)",
-          WebkitBackdropFilter: "blur(8px)",
+          gap: 6,
+          alignItems: "center",
+          padding: "6px 11px",
+          borderRadius: 9,
+          background: "var(--glass-bg-strong)",
+          border: "1px solid rgba(255, 122, 66, 0.38)",
+          boxShadow: "var(--shadow)",
+          backdropFilter: "blur(10px)",
+          WebkitBackdropFilter: "blur(10px)",
         }}
       >
-        <span style={{ fontSize: 13, lineHeight: "18px" }}>⚠️</span>
+        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--amber)", flexShrink: 0 }} />
         <span
           style={{
-            fontSize: 11,
-            lineHeight: "18px",
-            color: "#7A4A1E",
+            fontSize: 10.5,
+            lineHeight: 1.45,
+            color: "var(--text-sub)",
             fontWeight: 600,
           }}
         >
-          {message ??
-            "当前浏览器不支持 WebGL2，地图已降级为静态街道热力示意图；如需完整地图请在开启硬件加速后刷新页面。"}
+          {message ?? "当前环境未开启 WebGL2，已启用矢量街道热力视图（支持点选街道联动）"}
         </span>
       </div>
       {/* 热力图例 */}
@@ -1199,11 +1197,11 @@ export function StaticHeatFallback({
           gap: 6,
           padding: "5px 10px",
           borderRadius: 999,
-          background: "rgba(255,255,255,0.85)",
+          background: "var(--glass-bg-strong)",
           border: "1px solid var(--border, #DDEDF8)",
           fontSize: 10,
           color: "var(--muted-foreground, #6E8197)",
-          boxShadow: "0 2px 8px rgba(22,45,77,0.08)",
+          boxShadow: "var(--shadow-sm)",
         }}
       >
         低

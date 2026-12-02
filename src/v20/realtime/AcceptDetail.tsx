@@ -6,7 +6,7 @@ import { matchDispatchRule } from "../matching"
 import {
   T, withAlpha, Card, SectionLabel, ImageGallery, AgentJudgment, eventImage,
 } from "../native"
-import { fmtTime } from "../ui"
+import { fmtTime, assetUrl, handleImgError, Select } from "../ui"
 import {
   SUBSTAGE_LABEL, currentOpenMs, slaStatus, handlerLabel, can, tenantHasAction,
   fmtDur, voidOriginLabel, isLocalLoopPath,
@@ -33,15 +33,23 @@ const ghostBtn = (color: string, borderColor: string): CSSProperties => ({
 })
 
 const areaStyle: CSSProperties = {
-  width: "100%", boxSizing: "border-box", padding: "8px 10px", backgroundColor: T.card,
+  width: "100%", boxSizing: "border-box", padding: "8px 10px", backgroundColor: "var(--control-bg)",
   border: `1px solid ${T.border}`, borderRadius: 6, color: T.text, fontSize: 12,
   resize: "none", fontFamily: "inherit", outline: "none",
 }
 
 const inputStyle: CSSProperties = {
-  width: "100%", boxSizing: "border-box", padding: "5px 8px", border: `1px solid ${T.border}`,
-  borderRadius: 5, fontSize: 12, color: T.text, backgroundColor: T.card, outline: "none",
+  width: "100%", boxSizing: "border-box", height: 32, padding: "0 10px", border: `1px solid var(--border-strong, ${T.border})`,
+  borderRadius: 7, fontSize: 12, color: T.text, backgroundColor: "var(--control-bg)", outline: "none",
 }
+
+const subActionBtn = (dotColor: string): CSSProperties => ({
+  display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+  width: "100%", padding: "8px 8px", backgroundColor: "var(--control-bg)",
+  color: T.text, border: `1px solid ${T.border}`, borderRadius: 7,
+  cursor: "pointer", fontSize: 12, fontWeight: 600, whiteSpace: "nowrap",
+  boxShadow: `inset 2px 0 0 ${withAlpha(dotColor, 0.55)}`,
+})
 
 /* ───── 关键信息表（V1.3 字段表样式） ───── */
 
@@ -154,13 +162,14 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
   const [mergeClueId, setMergeClueId] = useState<string | null>(null)
   const [mergeNote, setMergeNote] = useState("")
   const [mergeMsg, setMergeMsg] = useState<null | { ok: boolean; text: string }>(null)
+  const [sameExpanded, setSameExpanded] = useState(false)
 
   /* 换案时重置面板状态并同步最新字段 */
   useEffect(() => {
     setPanel(null); setInvalidReason(""); setNaturalReason(""); setDutyNote("")
     setOrgId(defaultOrg); setUpdLevel(c.level); setUpdLoc(c.locationDesc); setUpdMinor(c.type.minor)
     setCmpStreet(c.spatialUnit); setCmpQ(""); setCmpTarget(null)
-    setMergeClueId(null); setMergeNote(""); setMergeMsg(null)
+    setMergeClueId(null); setMergeNote(""); setMergeMsg(null); setSameExpanded(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id])
 
@@ -264,17 +273,26 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
 
   const factCard = (
     <Card style={{ padding: 14 }}>
-      <SectionLabel>发现事实与标准</SectionLabel>
-      <InfoRows rows={[
-        { label: "来源渠道", value: c.source },
-        { label: "源单号", value: occur?.sourceNo ?? "—" },
-        { label: "发生位置", value: c.locationDesc },
-        { label: "上报时间", value: occur ? fmtTime(occur.at) : fmtTime(c.createdAt) },
-      ]} />
-      <div style={{ marginTop: 12 }}>
-        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 6 }}>上报影像</div>
-        <ImageGallery urls={occurUrls} />
+      <SectionLabel>发现事实与上报影像</SectionLabel>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px 16px", padding: "8px 11px", borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>来源渠道</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.source}</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>源单号</span>
+          <span style={{ fontSize: 12, fontFamily: T.mono, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{occur?.sourceNo ?? "—"}</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>发生位置</span>
+          <span style={{ fontSize: 12, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.locationDesc}>{c.locationDesc}</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 11, color: T.textMuted, flexShrink: 0 }}>上报时间</span>
+          <span style={{ fontSize: 12, fontFamily: T.mono, color: T.text }}>{occur ? fmtTime(occur.at) : fmtTime(c.createdAt)}</span>
+        </div>
       </div>
+      <ImageGallery urls={occurUrls.length > 0 ? occurUrls : [eventImage(c.type.minor)]} />
     </Card>
   )
 
@@ -300,97 +318,145 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
 
   const confirmLabel: CSSProperties = { fontSize: 11.5, color: T.text, fontWeight: 600 }
 
+  type SameRow =
+    | { kind: "clue"; item: typeof sameClues[number] }
+    | { kind: "case"; item: CaseRec }
+  const combinedSameRows: SameRow[] = [
+    ...sameClues.map((item): SameRow => ({ kind: "clue", item })),
+    ...sameCases.map((item): SameRow => ({ kind: "case", item })),
+  ]
+  const SAME_LIMIT = 3
+  const visibleSameRows = sameExpanded ? combinedSameRows : combinedSameRows.slice(0, SAME_LIMIT)
+  const hiddenSameCount = Math.max(0, combinedSameRows.length - SAME_LIMIT)
+  const mergeCandidateIds = new Set(mergeCandidates.map(x => x.id))
+
   const sameCaseCard = (
     <Card style={{ padding: 14 }}>
-      <SectionLabel>人工同案核对 · 同片区近 24 小时在办及待受理</SectionLabel>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+        <SectionLabel>人工同案核对 · 同片区近 24 小时在办及待受理</SectionLabel>
+        <span style={{ fontSize: 11, color: T.textMuted }}>
+          共 {combinedSameRows.length} 条（线索 {sameClues.length} · 案件 {sameCases.length}）
+        </span>
+      </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-        <select value={cmpStreet} onChange={e => setCmpStreet(e.target.value)} style={{ ...inputStyle, width: 180, flexShrink: 0 }}>
-          {cmpStreets.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+        <div style={{ width: 170, flexShrink: 0 }}>
+          <Select value={cmpStreet} onChange={setCmpStreet} options={cmpStreets.map(s => ({ value: s, label: s }))} />
+        </div>
         <input value={cmpQ} onChange={e => setCmpQ(e.target.value)} placeholder="按路名 / 案号筛选…" style={{ ...inputStyle, flex: 1, minWidth: 140 }} />
       </div>
-      {sameCases.length === 0 && sameClues.length === 0 ? (
-        <div style={{ fontSize: 11, color: T.textMuted, padding: "10px 0" }}>
+      {combinedSameRows.length === 0 ? (
+        <div style={{ fontSize: 11, color: T.textMuted, padding: "8px 0" }}>
           该片区近 24 小时无在办及待受理同案，待受理线索池中亦无可并入线索。
         </div>
       ) : (
         <div>
-          {sameClues.map(cl => (
-            <div key={cl.id} style={{ borderTop: `1px dashed ${T.border}`, padding: "9px 0" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <img
-                  src={cl.imgs[0] ?? eventImage(cl.minor)}
-                  alt={cl.minor}
-                  style={{ width: 46, height: 34, borderRadius: 5, objectFit: "cover", border: `1px solid ${T.border}`, flexShrink: 0, backgroundColor: T.card2 }}
-                />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.primary, fontWeight: 600 }}>{cl.id}</span>
-                    <span style={{ fontSize: 10, padding: "1px 7px", borderRadius: 4, fontWeight: 700, backgroundColor: withAlpha(T.amber, 0.1), color: T.amber }}>线索 · 待受理</span>
-                    {cl.camera && <span style={{ fontSize: 10, color: T.textMuted }}>相机识别</span>}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {cl.minor} · {cl.locationDesc} · 待受理岗领取
-                  </div>
-                </div>
-                <span style={{ fontSize: 10, color: T.textMuted, fontFamily: T.mono, flexShrink: 0 }}>{fmtTime(cl.at)}</span>
-                <button
-                  onClick={() => setCmpTarget({ title: cl.id, sub: `${cl.minor} · ${cl.locationDesc}`, urls: cl.imgs, minor: cl.minor })}
-                  style={{ padding: "4px 10px", backgroundColor: "transparent", color: T.primary, border: `1px solid ${withAlpha(T.primary, 0.35)}`, borderRadius: 5, fontSize: 11, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
-                >同屏比图</button>
-                <button
-                  onClick={() => { setMergeClueId(mergeClueId === cl.id ? null : cl.id); setMergeNote(""); setMergeMsg(null) }}
-                  style={{ padding: "4px 10px", backgroundColor: T.primary, color: T.cardSolid, border: "none", borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
-                >并入该主案</button>
-              </div>
-              {mergeClueId === cl.id && (
-                <div style={{ marginTop: 8, padding: "9px 10px", border: `1px solid ${withAlpha(T.purple, 0.3)}`, borderRadius: 6, backgroundColor: withAlpha(T.purple, 0.04), display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6 }}>
-                    并入后该线索移出待受理池，来源凭证随本案留痕，总办件只计 1。
-                  </div>
-                  <textarea value={mergeNote} onChange={e => setMergeNote(e.target.value)} placeholder="并入备注（选填），如：同一点位重复上报…" rows={2} style={areaStyle} />
-                  <div style={{ display: "flex", gap: 8 }}>
+          {visibleSameRows.map(row => {
+            if (row.kind === "clue") {
+              const cl = row.item
+              return (
+                <div key={`clue-${cl.id}`} style={{ borderTop: `1px dashed ${T.border}`, padding: "8px 0" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <img
+                      src={assetUrl(cl.imgs[0] ?? eventImage(cl.minor))}
+                      alt={cl.minor}
+                      onError={handleImgError}
+                      style={{ width: 48, height: 36, borderRadius: 5, objectFit: "cover", border: `1px solid ${T.border}`, flexShrink: 0, backgroundColor: T.card2 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.primary, fontWeight: 600 }}>{cl.id}</span>
+                        <span style={{ fontSize: 10, padding: "1px 7px", borderRadius: 4, fontWeight: 700, backgroundColor: withAlpha(T.amber, 0.1), color: T.amber }}>线索 · 待受理</span>
+                        {cl.camera && <span style={{ fontSize: 10, color: T.textMuted }}>相机识别</span>}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {cl.minor} · {cl.locationDesc} · 待受理岗领取
+                      </div>
+                    </div>
+                    <span style={{ fontSize: 10, color: T.textMuted, fontFamily: T.mono, flexShrink: 0 }}>{fmtTime(cl.at)}</span>
                     <button
-                      onClick={() => doMergeClue(cl.id)}
-                      style={{ flex: 1, padding: "7px 0", backgroundColor: T.primary, color: T.cardSolid, border: "none", borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
-                    >确认并入</button>
+                      onClick={() => setCmpTarget({ title: cl.id, sub: `${cl.minor} · ${cl.locationDesc}`, urls: cl.imgs, minor: cl.minor })}
+                      style={{ padding: "4px 10px", backgroundColor: "transparent", color: T.primary, border: `1px solid ${withAlpha(T.primary, 0.35)}`, borderRadius: 5, fontSize: 11, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
+                    >同屏比图</button>
                     <button
-                      onClick={() => { setMergeClueId(null); setMergeNote("") }}
-                      style={{ flex: 1, padding: "7px 0", backgroundColor: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 5, fontSize: 12, cursor: "pointer" }}
-                    >取消</button>
+                      onClick={() => { setMergeClueId(mergeClueId === cl.id ? null : cl.id); setMergeNote(""); setMergeMsg(null) }}
+                      style={{ padding: "4px 10px", backgroundColor: T.primary, color: "#fff", border: "none", borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
+                    >并入主案</button>
                   </div>
+                  {mergeClueId === cl.id && (
+                    <div style={{ marginTop: 8, padding: "9px 10px", border: `1px solid ${withAlpha(T.purple, 0.3)}`, borderRadius: 6, backgroundColor: withAlpha(T.purple, 0.04), display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6 }}>
+                        并入后该线索移出待受理池，来源凭证随本案留痕，总办件只计 1。
+                      </div>
+                      <textarea value={mergeNote} onChange={e => setMergeNote(e.target.value)} placeholder="并入备注（选填），如：同一点位重复上报…" rows={2} style={areaStyle} />
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          onClick={() => doMergeClue(cl.id)}
+                          style={{ flex: 1, padding: "7px 0", backgroundColor: T.primary, color: "#fff", border: "none", borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                        >确认并入</button>
+                        <button
+                          onClick={() => { setMergeClueId(null); setMergeNote("") }}
+                          style={{ flex: 1, padding: "7px 0", backgroundColor: "transparent", color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: 5, fontSize: 12, cursor: "pointer" }}
+                        >取消</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
-          {sameCases.map(s => (
-            <div key={s.id} style={{ borderTop: `1px dashed ${T.border}`, padding: "9px 0" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <img
-                  src={s.sources[0]?.imgs[0] ?? eventImage(s.type.minor)}
-                  alt={s.type.minor}
-                  style={{ width: 46, height: 34, borderRadius: 5, objectFit: "cover", border: `1px solid ${T.border}`, flexShrink: 0, backgroundColor: T.card2 }}
-                />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.primary, fontWeight: 600 }}>{s.id}</span>
-                    <span style={{ fontSize: 10, padding: "1px 7px", borderRadius: 4, fontWeight: 700, backgroundColor: T.card2, color: T.textMuted }}>{SUBSTAGE_LABEL[s.subStage]}</span>
+              )
+            }
+            const s = row.item
+            const canMergeCase = s.status === "PENDING_ACCEPT" || mergeCandidateIds.has(s.id)
+            return (
+              <div key={`case-${s.id}`} style={{ borderTop: `1px dashed ${T.border}`, padding: "8px 0" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <img
+                    src={assetUrl(s.sources[0]?.imgs[0] ?? eventImage(s.type.minor))}
+                    alt={s.type.minor}
+                    onError={handleImgError}
+                    style={{ width: 48, height: 36, borderRadius: 5, objectFit: "cover", border: `1px solid ${T.border}`, flexShrink: 0, backgroundColor: T.card2 }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.primary, fontWeight: 600 }}>{s.id}</span>
+                      <span style={{ fontSize: 10, padding: "1px 7px", borderRadius: 4, fontWeight: 700, backgroundColor: T.card2, color: T.textMuted }}>{SUBSTAGE_LABEL[s.subStage]}</span>
+                      {!canMergeCase && (
+                        <span style={{ fontSize: 10, color: T.textMuted }}>已进入在办，重复件可在其详情申请作废关联本案</span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {s.type.minor} · {s.locationDesc} · {handlerLabel(t, s)}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {s.type.minor} · {s.locationDesc} · {handlerLabel(t, s)}
-                  </div>
+                  <span style={{ fontSize: 10, color: T.textMuted, fontFamily: T.mono, flexShrink: 0 }}>{fmtTime(Math.max(s.createdAt, ...s.sources.map(x => x.at)))}</span>
+                  <button
+                    onClick={() => setCmpTarget({ title: s.id, sub: `${s.type.minor} · ${s.locationDesc}`, urls: s.sources[0]?.imgs ?? [], minor: s.type.minor })}
+                    style={{ padding: "4px 10px", backgroundColor: "transparent", color: T.primary, border: `1px solid ${withAlpha(T.primary, 0.35)}`, borderRadius: 5, fontSize: 11, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
+                  >同屏比图</button>
+                  {canMergeCase && can(t, meId, "accept:dispatch") && (
+                    <button
+                      onClick={() => {
+                        act.mergeCase(c.id, s.id)
+                        setMergeMsg({ ok: true, text: `已将同案 ${s.id} 并入本主案，来源凭证已合并留痕，总办件只计 1。` })
+                      }}
+                      style={{ padding: "4px 10px", backgroundColor: T.primary, color: "#fff", border: "none", borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
+                    >并入主案</button>
+                  )}
                 </div>
-                <span style={{ fontSize: 10, color: T.textMuted, fontFamily: T.mono, flexShrink: 0 }}>{fmtTime(Math.max(s.createdAt, ...s.sources.map(x => x.at)))}</span>
-                <button
-                  onClick={() => setCmpTarget({ title: s.id, sub: `${s.type.minor} · ${s.locationDesc}`, urls: s.sources[0]?.imgs ?? [], minor: s.type.minor })}
-                  style={{ padding: "4px 10px", backgroundColor: "transparent", color: T.primary, border: `1px solid ${withAlpha(T.primary, 0.35)}`, borderRadius: 5, fontSize: 11, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap" }}
-                >同屏比图</button>
               </div>
-              <div style={{ fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>
-                如属重复立案，请在其详情申请作废并关联本主案。
-              </div>
-            </div>
-          ))}
+            )
+          })}
+          {hiddenSameCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setSameExpanded(x => !x)}
+              style={{
+                width: "100%", marginTop: 6, padding: "6px 0", borderRadius: 6,
+                border: `1px dashed ${T.border}`, backgroundColor: "var(--control-bg)",
+                color: T.primary, fontSize: 11.5, fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {sameExpanded ? "收起同片区核对列表 ▴" : `展开其余 ${hiddenSameCount} 条同片区记录 ▾`}
+            </button>
+          )}
           {mergeMsg && (
             <div style={{ marginTop: 8, fontSize: 11, lineHeight: 1.6, color: mergeMsg.ok ? T.green : T.amber }}>{mergeMsg.text}</div>
           )}
@@ -410,28 +476,35 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
           { text: `位置定位：${c.locationDesc}（空间单元 ${c.spatialUnit}）` },
           { text: `派发演算：${m.ruleSummary}`, warn: m.status !== "MATCHED" },
           ...(mergeCandidates.length > 0
-            ? [{ text: `多源比对：存在 ${mergeCandidates.length} 条同类型在办候选，可合案处理`, warn: false }]
+            ? [{ text: `多源比对：存在 ${mergeCandidates.length} 条同类型在办候选，可在上方人工同案核对区并入主案`, warn: false }]
             : []),
         ]}
       />
     </Card>
   )
 
+  const infoGridItems = [
+    { label: "来源统计", value: c.sources.length > 1 ? `${c.source} 等 ${c.sources.length} 个来源` : c.source },
+    { label: "三级分类", value: `${c.type.category} / ${c.type.major} / ${c.type.minor}` },
+    { label: "空间单元", value: c.spatialUnit },
+    { label: "办理路径", value: isLocalLoopPath(m.path) ? "属地直派" : "人工派发" },
+    { label: "首次上报", value: fmtTime(earliestAt) },
+    { label: "最近更新", value: fmtTime(latestAt) },
+  ]
+
   const infoCard = (
     <Card style={{ padding: 14 }}>
-      <SectionLabel>案件信息</SectionLabel>
-      <InfoRows rows={[
-        { label: "来源", value: c.sources.length > 1 ? `${c.source} 等 ${c.sources.length} 个来源` : c.source },
-        { label: "分类", value: c.type.category },
-        { label: "大类", value: c.type.major },
-        { label: "小类", value: c.type.minor },
-        { label: "事件等级", value: c.level },
-        { label: "空间单元", value: c.spatialUnit },
-        { label: "位置描述", value: c.locationDesc },
-        { label: "办理路径", value: isLocalLoopPath(m.path) ? "属地直派" : "人工派发" },
-        { label: "发生时间", value: fmtTime(earliestAt) },
-        { label: "来源时间", value: fmtTime(latestAt) },
-      ]} />
+      <SectionLabel>案件台账信息</SectionLabel>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
+        {infoGridItems.map(it => (
+          <div key={it.label} style={{ padding: "8px 10px", borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, minWidth: 0 }}>
+            <div style={{ fontSize: 10.5, color: T.textMuted }}>{it.label}</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: T.text, marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.value}>
+              {it.value}
+            </div>
+          </div>
+        ))}
+      </div>
     </Card>
   )
 
@@ -451,56 +524,80 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
 
   const confirmCard = (
     <Card style={{ padding: 14 }}>
-      <SectionLabel>由你确认立案信息与责任</SectionLabel>
-      <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6, marginBottom: 10 }}>
-        系统已给出建议值，请逐项核对；修改保存后即真实落库并留痕，承办单位与承接岗位随「确认立案并派发」生效。
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
+        <SectionLabel>由你确认立案信息与责任</SectionLabel>
+        <button
+          type="button"
+          disabled={!infoDirty}
+          onClick={() => act.acceptUpdate(c.id, { level: updLevel, locationDesc: updLoc, minor: updMinor })}
+          style={{
+            height: 28, padding: "0 12px", borderRadius: 6, fontSize: 11.5, fontWeight: 600,
+            border: `1px solid ${infoDirty ? T.primary : T.border}`,
+            backgroundColor: infoDirty ? T.primary : "var(--control-bg)",
+            color: infoDirty ? "#fff" : T.textMuted,
+            cursor: infoDirty ? "pointer" : "not-allowed",
+            opacity: infoDirty ? 1 : 0.65,
+          }}
+        >
+          {infoDirty ? "保存信息修改" : "信息未改动"}
+        </button>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.55, marginBottom: 10 }}>
+        系统已给出建议值，请核对责任单位、岗位、等级与位置；承办单位与承接岗位随右侧「确认立案并派发」落库生效。
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5 }}>
             <span style={confirmLabel}>承办单位</span>
             {defaultOrg
-              ? <span style={suggestChipStyle(orgChanged)}>{orgChanged ? "已修改" : "建议值 · 待确认"}</span>
+              ? <span style={suggestChipStyle(orgChanged)}>{orgChanged ? "已修改" : "AI建议值"}</span>
               : <span style={suggestChipStyle(true)}>需人工选择</span>}
           </div>
-          <select value={orgId} onChange={e => setOrgId(e.target.value)} style={inputStyle}>
-            <option value="">请选择承办单位…</option>
-            {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
+          <Select
+            value={orgId}
+            onChange={setOrgId}
+            options={[{ value: "", label: "请选择承办单位…" }, ...orgs.map(o => ({ value: o.id, label: o.name }))]}
+            style={{ width: "100%" }}
+          />
         </div>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5 }}>
             <span style={confirmLabel}>承接岗位（联动）</span>
-            {orgId && postName && <span style={{ fontSize: 10, color: T.textMuted }}>派发后由该岗位承接处置</span>}
+            {orgId && postName && <span style={{ fontSize: 10, color: T.textMuted }}>自动匹配可执行岗</span>}
           </div>
-          <select value={postName} onChange={e => setPostName(e.target.value)} style={inputStyle} disabled={!orgId}>
-            <option value="">{orgId ? "请选择承接岗位…" : "请先选择承办单位"}</option>
-            {postOptions.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
-          </select>
+          <Select
+            value={postName}
+            onChange={setPostName}
+            disabled={!orgId}
+            options={[
+              { value: "", label: orgId ? "请选择承接岗位…" : "请先选择承办单位" },
+              ...postOptions.map(p => ({ value: p.name, label: p.name })),
+            ]}
+            style={{ width: "100%" }}
+          />
         </div>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5 }}>
             <span style={confirmLabel}>事件等级</span>
             {levelChanged && <span style={suggestChipStyle(true)}>已修改</span>}
           </div>
-          <select value={updLevel} onChange={e => setUpdLevel(e.target.value as CaseRec["level"])} style={inputStyle}>
-            <option value="一般">一般</option><option value="较重">较重</option><option value="严重">严重</option>
-          </select>
+          <Select
+            value={updLevel}
+            onChange={v => setUpdLevel(v as CaseRec["level"])}
+            options={[
+              { value: "一般", label: "一般" },
+              { value: "较重", label: "较重" },
+              { value: "严重", label: "严重" },
+            ]}
+            style={{ width: "100%" }}
+          />
         </div>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5 }}>
             <span style={confirmLabel}>位置描述</span>
             {locChanged && <span style={suggestChipStyle(true)}>已修改</span>}
           </div>
           <input value={updLoc} onChange={e => setUpdLoc(e.target.value)} style={inputStyle} />
-        </div>
-        <button
-          style={{ ...solidBtn(T.primary, infoDirty), marginTop: 2 }}
-          disabled={!infoDirty}
-          onClick={() => act.acceptUpdate(c.id, { level: updLevel, locationDesc: updLoc, minor: updMinor })}
-        >保存信息修改（落库）</button>
-        <div style={{ fontSize: 10, color: T.textMuted, lineHeight: 1.6 }}>
-          确认无误后在右侧完成派发；无需立案或需作废的，按右侧流程办理。
         </div>
       </div>
     </Card>
@@ -545,7 +642,7 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
         <>
           {/* 派发区 */}
           <div style={{ padding: 12, border: `1px solid ${T.border}`, borderRadius: 8, backgroundColor: T.card2, marginBottom: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>派发</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 8 }}>立案派发决策</div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
               <span style={{
                 fontSize: 10, padding: "1px 8px", borderRadius: 999, fontWeight: 700,
@@ -561,38 +658,16 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
             <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6, padding: "6px 8px", border: `1px dashed ${T.border}`, borderRadius: 6, marginBottom: 8 }}>
               {m.ruleSummary}
             </div>
-            <select value={orgId} onChange={e => setOrgId(e.target.value)} style={inputStyle}>
-              <option value="">请选择责任单位…</option>
-              {orgs.map(o => <option key={o.id} value={o.id}>{o.name}（{o.post}）</option>)}
-            </select>
-            <button style={{ ...solidBtn(T.primary, !!orgId), marginTop: 8 }} disabled={!orgId} onClick={() => act.dispatchCase(c.id, orgId)}>确认立案并派发</button>
+            <Select
+              value={orgId}
+              onChange={setOrgId}
+              options={[{ value: "", label: "请选择责任单位…" }, ...orgs.map(o => ({ value: o.id, label: `${o.name}（${o.post}）` }))]}
+              style={{ width: "100%" }}
+            />
+            <button style={{ ...solidBtn(T.primary, !!orgId), marginTop: 10 }} disabled={!orgId} onClick={() => act.dispatchCase(c.id, orgId)}>确认立案并派发</button>
           </div>
 
-          {/* 多源同案比对 */}
-          {mergeCandidates.length > 0 && (
-            <div style={{ padding: 12, border: `1px solid ${withAlpha(T.purple, 0.3)}`, borderRadius: 8, backgroundColor: withAlpha(T.purple, 0.04), marginBottom: 12 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 5 }}>多源同案比对</div>
-              <div style={{ fontSize: 11, color: T.textMuted, lineHeight: 1.6, marginBottom: 6 }}>
-                同类型在办候选案件，合并后总办件只计 1，多份来源凭证保留在本案（本案为主案）。
-              </div>
-              {mergeCandidates.map(s => (
-                <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderTop: `1px dashed ${T.border}` }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, color: T.text }}>
-                      <span style={{ fontFamily: T.mono, color: T.purple }}>{s.id}</span> · {s.type.minor}
-                    </div>
-                    <div style={{ fontSize: 10, color: T.textMuted }}>{s.locationDesc} · {fmtTime(s.createdAt)}</div>
-                  </div>
-                  <button
-                    onClick={() => act.mergeCase(c.id, s.id)}
-                    style={{ padding: "5px 12px", backgroundColor: T.primary, color: T.cardSolid, border: "none", borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: "pointer", flexShrink: 0 }}
-                  >合并</button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* 次级动作组（展开式行内表单，V1.3 决策栏样式） */}
+          {/* 次级动作组（统一低饱和 2×2 网格，点击展开单色内联确认框） */}
           <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
             {panel === "invalid" ? (
               <>
@@ -624,12 +699,15 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
                 {c.specialTask && (
                   <button style={solidBtn(T.green, true)} onClick={() => act.acceptSpecialNoIssue(c.id)}>专项无问题（归档）</button>
                 )}
-                <button style={ghostBtn(T.green, withAlpha(T.green, 0.35))} onClick={() => setPanel("natural")}>确认自然消散并结案</button>
-                <button style={ghostBtn(T.red, withAlpha(T.red, 0.35))} onClick={() => setPanel("invalid")}>无需立案（不立案归档）</button>
-                <button style={ghostBtn(T.amber, withAlpha(T.amber, 0.35))} onClick={() => setPanel("void")}>申请作废</button>
-                {tenantHasAction(t, "accept:review") && (
-                  <button style={ghostBtn(T.primary, withAlpha(T.primary, 0.35))} onClick={() => act.acceptDutyReview(c.id)}>转值班长复核</button>
-                )}
+                <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>其他受理裁定</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <button style={subActionBtn(T.green)} onClick={() => setPanel("natural")}>自然消散结案</button>
+                  <button style={subActionBtn(T.red)} onClick={() => setPanel("invalid")}>无需立案</button>
+                  <button style={subActionBtn(T.amber)} onClick={() => setPanel("void")}>申请作废</button>
+                  {tenantHasAction(t, "accept:review") && (
+                    <button style={subActionBtn(T.primary)} onClick={() => act.acceptDutyReview(c.id)}>转值班长复核</button>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -707,7 +785,7 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ width: 780, maxWidth: "94vw", backgroundColor: T.card, borderRadius: 12, border: `1px solid ${T.border}`, boxShadow: T.shadow, overflow: "hidden" }}
+            style={{ width: 780, maxWidth: "94vw", backgroundColor: "var(--panel-solid, var(--card))", borderRadius: 12, border: `1px solid ${T.border}`, boxShadow: T.shadow, overflow: "hidden" }}
           >
             <div style={{ padding: "12px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>同屏比图</span>
@@ -718,17 +796,19 @@ export default function AcceptDetail({ c, onBack }: { c: CaseRec; onBack: () => 
               <div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 6 }}>本案件 · {c.id}</div>
                 <img
-                  src={occurUrls[0] ?? eventImage(c.type.minor)}
+                  src={assetUrl(occurUrls[0] ?? eventImage(c.type.minor))}
                   alt="本案件影像"
-                  style={{ width: "100%", borderRadius: 8, display: "block", border: `1px solid ${T.border}`, backgroundColor: T.card2 }}
+                  onError={handleImgError}
+                  style={{ width: "100%", height: 240, objectFit: "cover", borderRadius: 8, display: "block", border: `1px solid ${T.border}`, backgroundColor: T.card2 }}
                 />
               </div>
               <div>
                 <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 6 }}>候选 · {cmpTarget.title}</div>
                 <img
-                  src={cmpTarget.urls[0] ?? eventImage(cmpTarget.minor)}
+                  src={assetUrl(cmpTarget.urls[0] ?? eventImage(cmpTarget.minor))}
                   alt="候选影像"
-                  style={{ width: "100%", borderRadius: 8, display: "block", border: `1px solid ${T.border}`, backgroundColor: T.card2 }}
+                  onError={handleImgError}
+                  style={{ width: "100%", height: 240, objectFit: "cover", borderRadius: 8, display: "block", border: `1px solid ${T.border}`, backgroundColor: T.card2 }}
                 />
               </div>
             </div>

@@ -89,6 +89,7 @@ export default function EchartsBar({
             : data,
           type: "bar",
           barWidth: "36%",
+          barMaxWidth: 38,
           itemStyle: {
             borderRadius: [6, 6, 0, 0],
             color: itemColors ? undefined : barColor,

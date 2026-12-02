@@ -44,8 +44,9 @@ const SEARCH_PH: Record<TopTab, string> = {
   voidreview: "搜索案号 / 类型 / 位置",
 }
 
-const CASE_COLS = "108px 92px 1.2fr 52px 0.9fr 1fr 112px 80px 80px 96px 1.1fr 62px"
-const CLUE_COLS = "104px 116px 1.1fr 92px 1.5fr 0.9fr 1.1fr 92px"
+const CASE_COLS = "112px 72px minmax(110px,1.2fr) 48px 78px minmax(88px,0.95fr) 98px 92px 80px 112px minmax(112px,1.05fr) 64px"
+const CASE_COLS_COMPACT = "108px 66px minmax(116px,1.25fr) 46px minmax(86px,0.95fr) 100px 76px 108px minmax(108px,1.05fr) 62px"
+const CLUE_COLS = "96px 112px minmax(106px,1fr) 72px minmax(130px,1.3fr) 78px minmax(110px,1.1fr) 80px"
 
 const LEVEL_RGB: Record<CaseRec["level"], string> = {
   严重: T.redRGB,
@@ -164,14 +165,14 @@ function SituationCell({ c, showLocal }: { c: CaseRec; showLocal: boolean }) {
   )
 }
 
-// 表格内现场图：真实场景图（sources 首组，缺失时按事件类型取图），竖排缩略条裁切
-function CellGallery({ urls, type }: { urls: string[] | undefined; type: string }) {
+// 表格内现场图：真实场景图（sources 首组，缺失时按事件类型取图），圆角固定比例缩略图
+function CellGallery({ urls, type, w = 68, h = 44 }: { urls: string[] | undefined; type: string; w?: number; h?: number }) {
   const safe = urls && urls.length > 0 ? urls : [eventImage(type)]
   return (
     <div
       style={{
-        width: 92, height: 52, borderRadius: 6, overflow: "hidden", flexShrink: 0,
-        backgroundColor: T.card2, boxShadow: "0 2px 8px rgba(22,45,77,0.08)",
+        width: w, height: h, borderRadius: 6, overflow: "hidden", flexShrink: 0,
+        backgroundColor: T.card2, border: `1px solid ${T.border}`, boxShadow: "0 2px 6px rgba(22,45,77,0.06)",
       }}
     >
       <ImageGallery urls={safe} compact />
@@ -270,14 +271,17 @@ function ClueModal({ t, me, clue, onClose, onValid, onInvalid }: {
               {canPickOrg && (
                 <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ fontSize: 12, color: T.textMuted, fontWeight: 600, flexShrink: 0 }}>去向</span>
-                  <select
-                    value={orgSel}
-                    onChange={e => setOrgSel(e.target.value)}
-                    style={{ flex: 1, height: 30, padding: "0 8px", borderRadius: 6, border: `1px solid ${T.border}`, backgroundColor: T.card, color: T.text, fontSize: 12, outline: "none" }}
-                  >
-                    <option value="">不指定 · 进待受理，由受理岗派发</option>
-                    {orgOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  </select>
+                  <div style={{ position: "relative", flex: 1, display: "flex", alignItems: "center" }}>
+                    <select
+                      value={orgSel}
+                      onChange={e => setOrgSel(e.target.value)}
+                      style={{ width: "100%", height: 30, padding: "0 28px 0 8px", borderRadius: 6, border: `1px solid ${T.border}`, backgroundColor: "var(--control-bg)", color: T.text, fontSize: 12, outline: "none", appearance: "none", WebkitAppearance: "none", cursor: "pointer" }}
+                    >
+                      <option value="">不指定 · 进待受理，由受理岗派发</option>
+                      {orgOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ position: "absolute", right: 9, pointerEvents: "none", color: T.textMuted, opacity: 0.75 }}><path d="M6 9l6 6 6-6" /></svg>
+                  </div>
                 </div>
               )}
             </div>
@@ -350,7 +354,8 @@ function ClueModal({ t, me, clue, onClose, onValid, onInvalid }: {
 /* ═════════════════════ 列表壳主组件 ═════════════════════ */
 
 export default function V20Realtime() {
-  const { t, me, myRole, act } = useV20()
+  const { s, t, me, myRole, act } = useV20()
+  const compactMode = s.appOpen
   const [view, setView] = useState<View>({ k: "list" })
   const [tab, setTab] = useState<TopTab>("accept")
   const [search, setSearch] = useState("")
@@ -462,7 +467,7 @@ export default function V20Realtime() {
     // 案件不存在则落回列表
   }
 
-  /* ── 统一表格（四个存续页签同款列宽行高） ── */
+  /* ── 统一表格（四个存续页签同款列宽行高，分屏展开治理App时自动合并次要列防挤压） ── */
   const renderCaseTable = () => {
     if (caseRows.length === 0) {
       return (
@@ -471,8 +476,9 @@ export default function V20Realtime() {
         </div>
       )
     }
+    const cols = compactMode ? CASE_COLS_COMPACT : CASE_COLS
     return (
-      <div style={{ minWidth: 1240 }}>
+      <div style={{ width: "100%", minWidth: compactMode ? 940 : 1140 }}>
         <div
           style={{
             border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden",
@@ -482,19 +488,19 @@ export default function V20Realtime() {
         >
           <div
             style={{
-              display: "grid", gridTemplateColumns: CASE_COLS, padding: "12px 16px", backgroundColor: T.card2,
-              borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.textMuted, fontWeight: 700,
-              letterSpacing: "0.02em",
+              display: "grid", gridTemplateColumns: cols, columnGap: 10, padding: "11px 14px", backgroundColor: T.card2,
+              borderBottom: `1px solid ${T.border}`, fontSize: 11.5, color: T.textMuted, fontWeight: 700,
+              letterSpacing: "0.02em", whiteSpace: "nowrap",
             }}
           >
             <span>案号</span>
             <span>现场图</span>
             <span>事件类型</span>
             <span>等级</span>
-            <span>空间</span>
+            {!compactMode && <span>空间</span>}
             <span>责任单位</span>
             <span>办理方</span>
-            <span>处置轮次</span>
+            {!compactMode && <span>处置轮次</span>}
             <span>计时</span>
             <span>时限</span>
             <span>当前情况</span>
@@ -508,7 +514,7 @@ export default function V20Realtime() {
                 key={c.id}
                 onClick={() => openDetail(effTab as RtTab, c)}
                 style={{
-                  display: "grid", gridTemplateColumns: CASE_COLS, alignItems: "center", padding: "10px 16px",
+                  display: "grid", gridTemplateColumns: cols, columnGap: 10, alignItems: "center", padding: "10px 14px",
                   borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "all 0.2s ease",
                   backgroundColor: "transparent",
                 }}
@@ -521,34 +527,50 @@ export default function V20Realtime() {
                   e.currentTarget.style.boxShadow = "none"
                 }}
               >
-                <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary }}>{c.id}</span>
-                <CellGallery urls={c.sources[0]?.imgs} type={c.type.minor} />
+                <span style={{ fontFamily: T.mono, fontSize: 11.5, fontWeight: 700, color: T.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.id}</span>
+                <CellGallery urls={c.sources[0]?.imgs} type={c.type.minor} w={compactMode ? 62 : 68} h={compactMode ? 40 : 44} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.minor}</div>
-                  <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.category} / {c.type.major}</div>
+                  <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {compactMode ? `${c.spatialUnit} · ${c.type.major}` : `${c.type.category} / ${c.type.major}`}
+                  </div>
                 </div>
                 <div><LevelTag level={c.level} /></div>
-                <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.spatialUnit}</span>
+                {!compactMode && <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.spatialUnit}</span>}
                 <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{orgName(t, c.orgId)}</span>
-                <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{handlerLabel(t, c)}</span>
-                <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap" }}>{roundsLabel(c)}</span>
-                <span style={{ fontFamily: T.mono, fontSize: 12, color: T.textSub, whiteSpace: "nowrap" }}>{openMs > 0 ? fmtDur(openMs) : "—"}</span>
-                {(() => {
-                  const s = slaStatus(t, c)
-                  if (s.label === "未设 SLA") return <span style={{ fontSize: 11, color: T.textMuted }}>未设时限</span>
-                  return <div><Pill color={s.over ? T.red : s.warn ? T.amber : T.green} label={s.label} /></div>
-                })()}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{handlerLabel(t, c)}</div>
+                  {compactMode && c.rounds.length > 0 && (
+                    <div style={{ fontSize: 10, color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{roundsLabel(c)}</div>
+                  )}
+                </div>
+                {!compactMode && (
+                  <span title={roundsLabel(c)} style={{ fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {roundsLabel(c)}
+                  </span>
+                )}
+                <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {openMs > 0 ? fmtDur(openMs) : "—"}
+                </span>
+                <div style={{ minWidth: 0, overflow: "hidden" }}>
+                  {(() => {
+                    const s = slaStatus(t, c)
+                    if (s.label === "未设 SLA") return <span style={{ fontSize: 11, color: T.textMuted }}>未设时限</span>
+                    return <Pill color={s.over ? T.red : s.warn ? T.amber : T.green} label={s.label} />
+                  })()}
+                </div>
                 <SituationCell c={c} showLocal={!districtWide} />
                 <div style={{ display: "flex", justifyContent: "center" }}>
                   <button
+                    type="button"
                     onClick={e => { e.stopPropagation(); openDetail(effTab as RtTab, c) }}
                     style={{
-                      fontSize: 12, fontWeight: 700, borderRadius: 6, padding: "4px 14px", cursor: "pointer",
-                      transition: "all 0.2s ease",
+                      fontSize: 12, fontWeight: 700, borderRadius: 6, padding: "4px 12px", cursor: "pointer",
+                      whiteSpace: "nowrap", transition: "all 0.2s ease",
                       color: actionable ? "#fff" : T.textMuted,
                       border: `1px solid ${actionable ? T.primary : T.border}`,
                       backgroundColor: actionable ? T.primary : "transparent",
-                      boxShadow: actionable ? `0 4px 14px ${withAlpha(T.primary, 0.35)}` : "none",
+                      boxShadow: actionable ? `0 3px 10px ${withAlpha(T.primary, 0.28)}` : "none",
                     }}
                   >{actionable ? "办理" : "详情"}</button>
                 </div>
@@ -570,7 +592,7 @@ export default function V20Realtime() {
       )
     }
     return (
-      <div style={{ minWidth: 1080 }}>
+      <div style={{ width: "100%", minWidth: 920 }}>
         <div
           style={{
             border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden",
@@ -580,9 +602,9 @@ export default function V20Realtime() {
         >
           <div
             style={{
-              display: "grid", gridTemplateColumns: CLUE_COLS, padding: "12px 16px", backgroundColor: T.card2,
-              borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.textMuted, fontWeight: 700,
-              letterSpacing: "0.02em",
+              display: "grid", gridTemplateColumns: CLUE_COLS, columnGap: 10, padding: "11px 14px", backgroundColor: T.card2,
+              borderBottom: `1px solid ${T.border}`, fontSize: 11.5, color: T.textMuted, fontWeight: 700,
+              letterSpacing: "0.02em", whiteSpace: "nowrap",
             }}
           >
             <span>线索号</span>
@@ -599,7 +621,7 @@ export default function V20Realtime() {
               key={cl.id}
               onClick={() => setClueId(cl.id)}
               style={{
-                display: "grid", gridTemplateColumns: CLUE_COLS, alignItems: "center", padding: "10px 16px",
+                display: "grid", gridTemplateColumns: CLUE_COLS, columnGap: 10, alignItems: "center", padding: "10px 14px",
                 borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "all 0.2s ease",
                 backgroundColor: "transparent",
               }}
@@ -612,16 +634,16 @@ export default function V20Realtime() {
                 e.currentTarget.style.boxShadow = "none"
               }}
             >
-              <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary }}>{cl.id}</span>
-              <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.camera}</span>
+              <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary, whiteSpace: "nowrap" }}>{cl.id}</span>
+              <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.camera || cl.source || "人工上报"}</span>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.minor}</div>
-                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.category} / {cl.major}</div>
+                <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.category} / {cl.major}</div>
               </div>
-              <CellGallery urls={cl.imgs} type={cl.minor} />
+              <CellGallery urls={cl.imgs} type={cl.minor} w={66} h={42} />
               <span
                 title={cl.aiHint}
-                style={{ fontSize: 11, color: T.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                style={{ fontSize: 11.5, color: T.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
               >{cl.aiHint}</span>
               <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.spatialUnit}</span>
               <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.locationDesc}</span>

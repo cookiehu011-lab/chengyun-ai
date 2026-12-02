@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react"
 import type { CaseRec, SubStage, TenantState } from "../types"
 import { useV20 } from "../store"
 import { T, eventImage, Card, SectionLabel, ImageGallery } from "../native"
+import { assetUrl, handleImgError } from "../ui"
 import {
   useAgentPool, currentOpenMs, slaStatus, handlerLabel, orgName, postName,
   situationText, fmtDur, isOverdue, isOrgWide, isLocalLoopPath,
@@ -202,12 +203,12 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
 
       {/* 全屏双栏：左状态卡列 · 右过滤列表 / 只读运行详情 */}
       <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 12, padding: 12, flex: 1, minHeight: 0, overflow: "hidden" }}>
-        {/* 左栏：五态状态卡 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", paddingRight: 2 }}>
+        {/* 左栏：五态状态卡（紧凑高度确保 900px 首屏同时展示五态与职责对照卡） */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 7, overflowY: "auto", paddingRight: 2 }}>
           <style>{`@keyframes agentPoolBreath { 0%, 100% { box-shadow: 0 0 0 0 rgba(${T.primaryRGB},0.42); } 50% { box-shadow: 0 0 0 7px rgba(${T.primaryRGB},0.05); } }`}</style>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11, fontWeight: 700, color: T.textMuted, letterSpacing: "0.05em", padding: "2px 2px 0" }}>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: T.primary, flexShrink: 0, animation: "agentPoolBreath 2.2s ease-in-out infinite" }} />
-            Agent 工作分布 · 点击任一状态查看该态明细
+          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11, fontWeight: 700, color: T.textMuted, letterSpacing: "0.04em", padding: "1px 2px 0" }}>
+            <span style={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: T.primary, flexShrink: 0, animation: "agentPoolBreath 2.2s ease-in-out infinite" }} />
+            Agent 工作分布 · 点击状态查看明细
           </div>
           {POOL_META.map(m => {
             const g = pool.groups.find(x => x.key === m.key)
@@ -221,41 +222,30 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
                 role="button"
                 tabIndex={0}
                 aria-label={`${m.label}，存续 ${total} 件，查看该态案件明细`}
-                onFocus={e => { e.currentTarget.style.outline = `1px solid rgba(${m.rgb},0.55)` }}
-                onBlur={e => { e.currentTarget.style.outline = "none" }}
-                onMouseEnter={e => {
-                  e.currentTarget.style.transform = "translateY(-2px)"
-                  e.currentTarget.style.boxShadow = `0 10px 24px rgba(${m.rgb},0.18)`
-                }}
-                onMouseLeave={e => {
-                  e.currentTarget.style.transform = "none"
-                  e.currentTarget.style.boxShadow = T.shadow
-                }}
                 style={{
-                  position: "relative", paddingLeft: 10, paddingRight: 12, paddingTop: 10, paddingBottom: 9,
-                  borderRadius: 10, border: `1px solid ${active ? `rgba(${m.rgb},0.4)` : T.border}`,
-                  backgroundColor: T.card, boxShadow: T.shadow, cursor: "pointer",
+                  position: "relative", padding: "8px 11px 8px 12px",
+                  borderRadius: 10, border: `1px solid ${active ? `rgba(${m.rgb},0.45)` : T.border}`,
+                  backgroundColor: active ? `rgba(${m.rgb},0.06)` : T.card, boxShadow: T.shadow, cursor: "pointer",
                   transition: "transform .15s ease, box-shadow .15s ease",
-                  outline: active ? `1px solid rgba(${m.rgb},0.55)` : "none",
-                  outlineOffset: -1,
                 }}
               >
-                <span style={{ position: "absolute", left: 0, top: 8, bottom: 8, width: 3, borderRadius: 2, backgroundColor: m.color }} />
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ position: "absolute", left: 0, top: 7, bottom: 7, width: 3, borderRadius: 2, backgroundColor: m.color }} />
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text }}>{m.label}</span>
-                  <span style={{ marginLeft: "auto", fontFamily: T.mono, fontSize: 20, fontWeight: 800, color: total === 0 ? T.textMuted : m.color, lineHeight: 1 }}>
+                  {over > 0 && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 700, color: T.red, backgroundColor: `rgba(${T.redRGB},0.10)`, border: `1px solid rgba(${T.redRGB},0.28)`, borderRadius: 999, padding: "0 6px" }}>
+                      超时 {over}
+                    </span>
+                  )}
+                  <span style={{ marginLeft: "auto", fontFamily: T.mono, fontSize: 18, fontWeight: 800, color: total === 0 ? T.textMuted : m.color, lineHeight: 1 }}>
                     {total}
                   </span>
                 </div>
-                <div style={{ fontSize: 10.5, color: T.textSub, marginTop: 5, lineHeight: 1.55 }}>{m.hint}</div>
-                {over > 0 && (
-                  <div style={{ marginTop: 6, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 600, color: T.red, backgroundColor: `rgba(${T.redRGB},0.08)`, border: `1px solid rgba(${T.redRGB},0.3)`, borderRadius: 6, padding: "2px 7px" }}>
-                    <span style={{ width: 5, height: 5, borderRadius: "50%", backgroundColor: T.red }} />
-                    {over} 件已超时
-                  </div>
-                )}
-                <div style={{ marginTop: 7, display: "flex", justifyContent: "flex-end", fontSize: 10.5, fontWeight: 700, color: active ? m.color : T.textMuted }}>
-                  {active ? "正在查看该态明细" : "查看明细"} ›
+                <div style={{ fontSize: 10.5, color: T.textSub, marginTop: 4, lineHeight: 1.4, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.hint}</span>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: active ? m.color : T.textMuted, flexShrink: 0 }}>
+                    {active ? "当前 ›" : "明细 ›"}
+                  </span>
                 </div>
               </div>
             )
@@ -502,14 +492,17 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
                 placeholder="搜索案号 / 类型 / 位置 / 责任单位"
                 style={{ flex: 1, minWidth: 180, padding: "6px 10px", borderRadius: 8, border: `1px solid ${T.border}`, backgroundColor: "var(--control-bg)", color: T.text, fontSize: 12, outline: "none" }}
               />
-              <select
-                value={typeFilter}
-                onChange={e => { setTypeFilter(e.target.value); setVisible(POOL_LIST_LIMIT) }}
-                style={{ padding: "6px 10px", borderRadius: 8, border: `1px solid ${T.border}`, backgroundColor: "var(--control-bg)", color: T.text, fontSize: 12, outline: "none", cursor: "pointer" }}
-              >
-                <option value="all">全部事件类型</option>
-                {groupTypes.map(tp => <option key={tp} value={tp}>{tp}</option>)}
-              </select>
+              <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+                <select
+                  value={typeFilter}
+                  onChange={e => { setTypeFilter(e.target.value); setVisible(POOL_LIST_LIMIT) }}
+                  style={{ padding: "6px 28px 6px 10px", borderRadius: 8, border: `1px solid ${T.border}`, backgroundColor: "var(--control-bg)", color: T.text, fontSize: 12, outline: "none", cursor: "pointer", appearance: "none", WebkitAppearance: "none" }}
+                >
+                  <option value="all">全部事件类型</option>
+                  {groupTypes.map(tp => <option key={tp} value={tp}>{tp}</option>)}
+                </select>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ position: "absolute", right: 9, pointerEvents: "none", color: T.textMuted, opacity: 0.75 }}><path d="M6 9l6 6 6-6" /></svg>
+              </div>
               <button
                 onClick={() => { setOverOnly(!overOnly); setVisible(POOL_LIST_LIMIT) }}
                 style={{
@@ -572,7 +565,7 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
                         style={{ padding: 0, border: `1px solid ${T.border}`, borderRadius: 6, cursor: "zoom-in", overflow: "hidden", width: 56, height: 40, backgroundColor: T.card2, transition: "transform .12s ease" }}
                         title="点击放大预览现场照片"
                       >
-                        <img src={thumb} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                        <img src={assetUrl(thumb)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                       </button>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -621,10 +614,11 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
           style={{ position: "fixed", inset: 0, zIndex: 90, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "rgba(10, 16, 34, 0.78)", backdropFilter: "blur(4px)", cursor: "zoom-out" }}
         >
           <img
-            src={preview}
+            src={assetUrl(preview)}
             alt=""
+            onError={handleImgError}
             onClick={e => e.stopPropagation()}
-            style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 12, boxShadow: "0 24px 72px rgba(0,0,0,0.5)" }}
+            style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 12, boxShadow: "0 24px 72px rgba(0,0,0,0.5)", backgroundColor: T.card2 }}
           />
           <button
             onClick={() => setPreview(null)}
