@@ -1,4 +1,4 @@
-// V2.0 待作废审核一屏裁定详情页（含认领保护倒计时、队列进度、多租户兼容位置地图与防自审校验）
+// V2.0 待作废审核一屏裁定详情页（移除冗余流转留痕 · 含临期60s续期守护 · 队列进度与切单回执 · 多租户兼容地图）
 import { useEffect, useState, type CSSProperties } from "react"
 import type { CaseRec } from "../types"
 import { useV20 } from "../store"
@@ -7,7 +7,7 @@ import { fmtTime } from "../ui"
 import {
   SUBSTAGE_LABEL, handlerLabel, can, accountTag, voidOriginLabel, orgName,
 } from "./shared"
-import CaseLocationMap, { DetailQueueStrip } from "./CaseLocationMap"
+import CaseLocationMap, { DetailQueueStrip, NearExpiryGuardianBanner } from "./CaseLocationMap"
 
 const LEVEL_STYLE: Record<CaseRec["level"], { fg: string; bg: string }> = {
   严重: { fg: T.red, bg: "rgba(228,94,88,0.10)" },
@@ -45,11 +45,13 @@ export default function VoidDetail({
   onBack,
   queueIds,
   onSelectCase,
+  onActionDone,
 }: {
   c: CaseRec
   onBack: () => void
   queueIds?: string[]
   onSelectCase?: (id: string) => void
+  onActionDone?: (summary: string) => void
 }) {
   const { t, me, act } = useV20()
   const meId = me?.id
@@ -108,6 +110,7 @@ export default function VoidDetail({
           c={c}
           queueIds={queueIds}
           onSelectCase={onSelectCase}
+          onSimulateNearExpiry={isClaimedByMe ? () => act.simulateNearExpiry("void", c.id) : undefined}
           onRelease={
             isClaimedByMe
               ? () => { act.voidCancelClaim(c.id); onBack() }
@@ -115,6 +118,14 @@ export default function VoidDetail({
           }
         />
       </div>
+
+      {/* 临期 ≤60 秒正在审核中防抢夺顺延守护条 */}
+      <NearExpiryGuardianBanner
+        t={t}
+        c={c}
+        onExtend={() => act.extendClaimTime(c.id, 15)}
+        onRelease={isClaimedByMe ? () => { act.voidCancelClaim(c.id); onBack() } : undefined}
+      />
 
       {/* ② 一屏双栏主体 */}
       <div
@@ -124,7 +135,7 @@ export default function VoidDetail({
           overflow: "hidden", gap: 12, padding: 12, minHeight: 0,
         }}
       >
-        {/* 左栏：作废申请说明卡 + 现场证据/位置地图 + 留痕 */}
+        {/* 左栏：作废申请核实单 + 现场证据/位置边界地图（移除冗余流转留痕！） */}
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, minHeight: 0, paddingRight: 2 }}>
           <Card style={{ padding: 12 }}>
             <SectionLabel>作废申请核实单</SectionLabel>
@@ -147,7 +158,7 @@ export default function VoidDetail({
             </div>
           </Card>
 
-          <Card style={{ padding: 12 }}>
+          <Card style={{ padding: 12, flex: 1 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
               <div style={{ display: "inline-flex", padding: 3, borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, gap: 3 }}>
                 <button
@@ -179,25 +190,10 @@ export default function VoidDetail({
             </div>
 
             {mediaMode === "map" ? (
-              <CaseLocationMap tenant={t} c={c} selectedOrgName={orgName(t, c.orgId)} height={254} />
+              <CaseLocationMap tenant={t} c={c} selectedOrgName={orgName(t, c.orgId)} height={310} />
             ) : (
               <ImageGallery urls={occurUrls} compact />
             )}
-          </Card>
-
-          <Card style={{ padding: 12, flex: 1 }}>
-            <SectionLabel>办理留痕</SectionLabel>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {[...c.timeline].reverse().map(e => (
-                <div key={e.id} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 11.5, padding: "5px 8px", borderRadius: 7, backgroundColor: T.card2 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: T.amber, flexShrink: 0 }} />
-                  <span style={{ fontWeight: 700, color: T.text }}>{e.action}</span>
-                  <span style={{ color: T.textMuted }}>· {e.actorName}</span>
-                  {e.detail && <span style={{ color: T.textSub, flex: 1 }}>— {e.detail}</span>}
-                  <span style={{ fontFamily: T.mono, fontSize: 10.5, color: T.textMuted, marginLeft: "auto" }}>{fmtTime(e.at)}</span>
-                </div>
-              ))}
-            </div>
           </Card>
         </div>
 
@@ -212,7 +208,7 @@ export default function VoidDetail({
             suggestion="请结合现场影像与位置地图核实作废理由是否成立"
             basis={[
               { text: `申请来源：${voidOriginLabel(c.voidOrigin)}` },
-              { text: `若涉及权属/越界争议，可点击左侧「地图边界核实」查看落点归属` },
+              { text: "若涉及权属/越界争议，可点击左侧「地图边界核实」查看落点归属" },
               { text: `若驳回申请：案件将自动${rejectTargetLabel(c)}` },
             ]}
           />
@@ -231,9 +227,9 @@ export default function VoidDetail({
               </div>
             ) : !c.voidReviewerId ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ fontSize: 11.5, color: T.textSub }}>本案在 Agent 待作废审核池中，请先认领后再裁定。</div>
+                <div style={{ fontSize: 11.5, color: T.textSub }}>本案在待作废审核池中，请先领取待办后再裁定。</div>
                 <button type="button" style={solidBtn(T.primary, true)} onClick={() => act.claimVoidBatch()}>
-                  + 向 Agent 认领待作废审核
+                  🃏 领取待办
                 </button>
               </div>
             ) : (
@@ -251,7 +247,14 @@ export default function VoidDetail({
                       type="button"
                       style={{ ...solidBtn(T.red, !!opinion.trim()), flex: 1 }}
                       disabled={!opinion.trim()}
-                      onClick={() => { const op = opinion.trim(); if (op) { setRejecting(false); setOpinion(""); act.voidReject(c.id, op) } }}
+                      onClick={() => {
+                        const op = opinion.trim()
+                        if (op) {
+                          setRejecting(false); setOpinion("")
+                          act.voidReject(c.id, op)
+                          onActionDone?.(`案件 #${c.id} 作废申请已驳回，已退回原环节`)
+                        }
+                      }}
                     >
                       确认驳回并退回原经办人
                     </button>
@@ -261,7 +264,16 @@ export default function VoidDetail({
                   </div>
                 ) : (
                   <>
-                    <button type="button" style={solidBtn(T.primary, true)} onClick={() => { const op = opinion.trim(); setOpinion(""); act.voidApprove(c.id, op || undefined) }}>
+                    <button
+                      type="button"
+                      style={solidBtn(T.primary, true)}
+                      onClick={() => {
+                        const op = opinion.trim()
+                        setOpinion("")
+                        act.voidApprove(c.id, op || undefined)
+                        onActionDone?.(`案件 #${c.id} 已批准作废并归档`)
+                      }}
+                    >
                       ✓ 批准作废（归入档案·已作废）
                     </button>
                     <button type="button" style={ghostBtn(T.red, withAlpha(T.red, 0.38))} onClick={() => setRejecting(true)}>

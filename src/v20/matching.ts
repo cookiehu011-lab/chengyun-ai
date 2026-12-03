@@ -153,7 +153,129 @@ export function postCoversArea(t: TenantState, p: Post, spatialUnit?: string): b
   return p.areas.includes("不限") || p.areas.includes(t.meta.rootArea) || p.areas.includes(spatialUnit)
 }
 
-/** 组织 → 落到岗位：优先匹配事件+空间均覆盖且含 dispose:execute 权限的岗位 */
+export interface ResolvedPostCandidate {
+  postId: string
+  postName: string
+  roleId: string
+  roleName: string
+  tier: "exec" | "coord"
+  coversEvent: boolean
+  coversArea: boolean
+  activeUserCount: number
+  score: number
+  matchReason: string
+}
+
+export interface PostResolutionResult {
+  defaultPost?: ResolvedPostCandidate
+  candidates: ResolvedPostCandidate[]
+  mismatchWarning?: string
+}
+
+function postEventScore(p: Post, type?: { category: string; major: string; minor: string }): { ok: boolean; score: number; label: string } {
+  if (!type || p.events.length === 0) return { ok: true, score: 10, label: "负责全部事件" }
+  let best = -1
+  let label = ""
+  for (const e of p.events) {
+    if (!eventMatch(e, type.category, type.major, type.minor)) continue
+    const s = e.level === "minor" ? 40 : e.level === "major" ? 25 : 10
+    if (s > best) {
+      best = s
+      label = e.level === "minor" ? `专职小类「${e.value}」` : e.level === "major" ? `负责大类「${e.value}」` : "负责全部事件"
+    }
+  }
+  return { ok: best >= 0, score: Math.max(0, best), label }
+}
+
+function postAreaScore(t: TenantState, p: Post, spatialUnit?: string): { ok: boolean; score: number } {
+  if (!spatialUnit || p.areas.length === 0) return { ok: true, score: 10 }
+  if (p.areas.includes(spatialUnit)) return { ok: true, score: 20 }
+  if (p.areas.includes(t.meta.rootArea) || p.areas.includes("不限")) return { ok: true, score: 10 }
+  return { ok: false, score: 0 }
+}
+
+/**
+ * 三级漏斗解析「承办单位 → 默认承接岗位与角色」：
+ * 1) 筛选该单位下具备「现场处置执行」的一线作业岗，无一线岗时回退至「单位统筹/自核」岗；
+ * 2) 校验岗位是否有启用账号，并对「事件范围 × 空间范围」打分（小类专岗 > 大类岗 > 通用全量岗）；
+ * 3) 若该单位下所有岗位均不覆盖当前事件/空间，返回 mismatchWarning 供界面橙色防呆提示。
+ */
+export function resolveReceivingPosts(
+  t: TenantState,
+  orgId: string,
+  type?: { category: string; major: string; minor: string },
+  spatialUnit?: string,
+): PostResolutionResult {
+  if (!orgId || orgId === "manual") return { candidates: [] }
+  const org = t.orgs.find(o => o.id === orgId)
+  // 先取直属岗位；若该单位为片区/街道容器且作业岗位挂在唯一下属班组，则纳入直属下级岗位兜底
+  let rawPosts = t.posts.filter(p => p.orgId === orgId)
+  if (rawPosts.length === 0) {
+    const childOrgIds = new Set(t.orgs.filter(o => o.parentId === orgId).map(o => o.id))
+    rawPosts = t.posts.filter(p => childOrgIds.has(p.orgId))
+  }
+
+  const allScored: ResolvedPostCandidate[] = []
+  for (const p of rawPosts) {
+    const role = t.roles.find(r => r.id === p.roleId)
+    if (!role) continue
+    const isExec = role.actions.includes("dispose:execute")
+    const isCoord =
+      role.actions.includes("dispose:return_accept") ||
+      role.actions.includes("verify:self_check") ||
+      role.actions.includes("verify:apply_close")
+    if (!isExec && !isCoord) continue
+    const ev = postEventScore(p, type)
+    const ar = postAreaScore(t, p, spatialUnit)
+    const activeUsers = t.accounts.filter(a => a.postId === p.id && a.status === "启用").length
+    const tierBonus = isExec ? 100 : 30
+    const userBonus = activeUsers > 0 ? 15 : 0
+    allScored.push({
+      postId: p.id,
+      postName: p.name,
+      roleId: role.id,
+      roleName: role.name,
+      tier: isExec ? "exec" : "coord",
+      coversEvent: ev.ok,
+      coversArea: ar.ok,
+      activeUserCount: activeUsers,
+      score: tierBonus + userBonus + ev.score + ar.score,
+      matchReason: ev.ok && ar.ok ? `${ev.label} · 空间匹配` : "职责范围未覆盖",
+    })
+  }
+
+  allScored.sort((a, b) => b.score - a.score)
+  const validCandidates = allScored.filter(c => c.coversEvent && c.coversArea)
+
+  if (validCandidates.length > 0) {
+    // 若同时存在一线处置岗与主管审核岗，默认优先展示一线处置岗候选（主管岗作为同单位可选兜底）
+    const execValid = validCandidates.filter(c => c.tier === "exec")
+    const candidates = execValid.length > 0 ? validCandidates : validCandidates
+    return {
+      defaultPost: (execValid[0] ?? validCandidates[0]),
+      candidates,
+    }
+  }
+
+  if (allScored.length > 0 && type) {
+    const samplePost = rawPosts.find(p => p.id === allScored[0].postId)
+    const scopeDesc = samplePost && samplePost.events.length > 0
+      ? samplePost.events.map(eventLabel).join("、")
+      : "特定范围"
+    return {
+      defaultPost: allScored[0],
+      candidates: allScored,
+      mismatchWarning: `「${org?.name ?? "所选单位"}」下属岗位（${allScored[0].postName}）仅负责「${scopeDesc}」，未覆盖当前「${type.minor}」，请核实承办单位或调整岗位配置。`,
+    }
+  }
+
+  return {
+    candidates: [],
+    mismatchWarning: `「${org?.name ?? "所选单位"}」暂未配置可承接处置或调度的岗位，请核实承办单位。`,
+  }
+}
+
+/** 组织 → 落到默认承接岗位 */
 export function resolvePost(
   t: TenantState,
   orgId: string,
@@ -161,12 +283,10 @@ export function resolvePost(
   spatialUnit?: string,
 ): { post: string; postId?: string } {
   if (!orgId || orgId === "manual") return { post: "受理岗" }
-  const posts = t.posts.filter(p => p.orgId === orgId)
-  const execPosts = posts.filter(p => t.roles.find(r => r.id === p.roleId)?.actions.includes("dispose:execute"))
-  const exact = execPosts.find(p => postCoversEvent(p, type) && postCoversArea(t, p, spatialUnit))
-  if (exact) return { post: exact.name, postId: exact.id }
-  if (execPosts[0]) return { post: execPosts[0].name, postId: execPosts[0].id }
-  return { post: posts[0]?.name ?? "（该单位无可处置岗位）" }
+  const res = resolveReceivingPosts(t, orgId, type, spatialUnit)
+  if (res.defaultPost) return { post: res.defaultPost.postName, postId: res.defaultPost.postId }
+  const fallback = t.posts.find(p => p.orgId === orgId)
+  return { post: fallback?.name ?? "（该单位无可承接岗位）", postId: fallback?.id }
 }
 
 /** 组织树中单位子树（含自身）id 集合 */

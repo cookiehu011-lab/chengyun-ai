@@ -1,5 +1,5 @@
-// V2.0 待处置详情页（Web 端责任单位在途调度视图 —— 现场拍照处置提交 100% 仅在治理 App 端执行）
-import { useEffect, useState, type CSSProperties } from "react"
+// V2.0 待处置在途详情页（方案 A：列表按钮「查看详情」· 移除冗余流转留痕 · 仅在退回重办/协同备注存在时结构化呈现）
+import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import type { CaseRec } from "../types"
 import { SUBSTAGE_LABEL } from "../types"
 import { useV20 } from "../store"
@@ -39,11 +39,13 @@ export default function DisposeDetail({
   onBack,
   queueIds,
   onSelectCase,
+  onActionDone,
 }: {
   c: CaseRec
   onBack: () => void
   queueIds?: string[]
   onSelectCase?: (id: string) => void
+  onActionDone?: (summary: string) => void
 }) {
   const { t, me, act } = useV20()
   const meId = me?.id
@@ -66,6 +68,12 @@ export default function DisposeDetail({
   const pausedSeg = openSegs.find(x => x.pausedBy)
   const districtWide = !!me && isOrgWide(t, me.orgId)
   const lvC = cur.level === "严重" ? T.red : cur.level === "较重" ? T.amber : T.primary
+
+  // 若存在打回重办记录，提取最近一次打回说明展示在首屏
+  const latestReworkLog = useMemo(
+    () => [...cur.verifyLogs].reverse().find(l => l.action.includes("退回") || l.action.includes("不通过")),
+    [cur.verifyLogs],
+  )
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: T.bg, minHeight: 0 }}>
@@ -97,7 +105,7 @@ export default function DisposeDetail({
         </button>
       </div>
 
-      {/* ② 一屏双栏主体 */}
+      {/* ② 一屏双栏主体（无冗余系统流水账） */}
       <div
         style={{
           flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 380px",
@@ -105,8 +113,23 @@ export default function DisposeDetail({
           overflow: "hidden", gap: 12, padding: 12, minHeight: 0,
         }}
       >
-        {/* 左栏：影像/地图 + 在途进度与留痕 */}
+        {/* 左栏：现场影像/位置地图 + 责任要素 + 协同备注/历史轮次照片（按需呈现） */}
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, minHeight: 0, paddingRight: 2 }}>
+          {latestReworkLog && (
+            <div
+              style={{
+                padding: "10px 14px", borderRadius: 10,
+                backgroundColor: withAlpha(T.red, 0.07), border: `1px solid ${withAlpha(T.red, 0.30)}`,
+                fontSize: 12, lineHeight: 1.55,
+              }}
+            >
+              <div style={{ fontWeight: 800, color: T.red }}>
+                ⚠️ 核查退回重做要求（{latestReworkLog.actorName} · {fmtTime(latestReworkLog.at)}）
+              </div>
+              <div style={{ color: T.text, marginTop: 3 }}>{latestReworkLog.note || "请现场彻底整改后重新上传同角度照片"}</div>
+            </div>
+          )}
+
           <Card style={{ padding: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
               <div style={{ display: "inline-flex", padding: 3, borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, gap: 3 }}>
@@ -139,7 +162,7 @@ export default function DisposeDetail({
             </div>
 
             {mediaMode === "map" ? (
-              <CaseLocationMap tenant={t} c={cur} selectedOrgName={orgName(t, cur.orgId)} height={272} />
+              <CaseLocationMap tenant={t} c={cur} selectedOrgName={orgName(t, cur.orgId)} height={292} />
             ) : (
               <ImageGallery urls={occurringUrls} compact />
             )}
@@ -159,30 +182,28 @@ export default function DisposeDetail({
             </div>
           </Card>
 
-          <Card style={{ padding: 12, flex: 1 }}>
-            <SectionLabel>历轮处置回传与协同留痕</SectionLabel>
-            {cur.coordNotes.map(n => (
-              <div key={n.id} style={{ padding: "7px 10px", borderRadius: 7, backgroundColor: withAlpha(T.primary, 0.06), border: `1px solid ${withAlpha(T.primary, 0.22)}`, marginBottom: 8, fontSize: 11.5 }}>
-                <b>协同说明（{n.org} · {t.accounts.find(a => a.id === n.by)?.name ?? "—"}）：</b>{n.note}
-              </div>
-            ))}
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {[...cur.timeline].reverse().map(e => (
-                <div key={e.id} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 11.5, padding: "5px 8px", borderRadius: 7, backgroundColor: T.card2 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: T.orange, flexShrink: 0 }} />
-                  <span style={{ fontWeight: 700, color: T.text }}>{e.action}</span>
-                  <span style={{ color: T.textMuted }}>· {e.actorName}</span>
-                  {e.detail && <span style={{ color: T.textSub, flex: 1 }}>— {e.detail}</span>}
-                  <span style={{ fontFamily: T.mono, fontSize: 10.5, color: T.textMuted, marginLeft: "auto" }}>{fmtTime(e.at)}</span>
+          {(cur.coordNotes.length > 0 || cur.rounds.length > 0) && (
+            <Card style={{ padding: 12 }}>
+              <SectionLabel>现场反馈与协同记录</SectionLabel>
+              {cur.coordNotes.map(n => (
+                <div key={n.id} style={{ padding: "8px 10px", borderRadius: 8, backgroundColor: withAlpha(T.primary, 0.06), border: `1px solid ${withAlpha(T.primary, 0.22)}`, marginBottom: 8, fontSize: 12 }}>
+                  <b>协同备注（{n.org} · {t.accounts.find(a => a.id === n.by)?.name ?? "—"}）：</b>{n.note}
                 </div>
               ))}
-            </div>
-          </Card>
+              {cur.rounds.map(r => (
+                <div key={r.round} style={{ padding: "8px 10px", borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, marginBottom: 6, fontSize: 12 }}>
+                  <div style={{ fontWeight: 700, color: T.text }}>
+                    第 {r.round} 轮回传（{t.accounts.find(a => a.id === r.handlerId)?.name ?? "处置员"} · {fmtTime(r.at)}）
+                  </div>
+                  <div style={{ color: T.textSub, marginTop: 3 }}>{r.note}</div>
+                </div>
+              ))}
+            </Card>
+          )}
         </div>
 
-        {/* 右栏：引导打开治理 App 实操 + Web 端责任单位异常调度 */}
+        {/* 右栏：引导打开治理 App 实操 + 低频异常申请 */}
         <Card style={{ display: "flex", flexDirection: "column", overflowY: "auto", padding: 14, gap: 12, minHeight: 0 }}>
-          {/* App 端作业引导卡 */}
           <div
             style={{
               padding: "14px 14px", borderRadius: 12,
@@ -191,10 +212,10 @@ export default function DisposeDetail({
             }}
           >
             <div style={{ fontSize: 13, fontWeight: 800, color: T.primary, marginBottom: 5 }}>
-              📱 现场处置统一在「治理 App」执行
+              📱 现场处置在「治理 App」执行
             </div>
             <div style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.65, marginBottom: 12 }}>
-              一线处置人员需到达「{cur.locationDesc}」现场，通过治理 App 拍摄处置后同角度照片并提交反馈；Web 端不再提供代传图片入口。
+              一线处置人员需到达「{cur.locationDesc}」现场，通过治理 App 拍摄处置后同角度照片并提交反馈。
             </div>
             <button
               type="button"
@@ -205,7 +226,6 @@ export default function DisposeDetail({
             </button>
           </div>
 
-          {/* 处置时限看板 */}
           <div style={{ padding: "9px 11px", borderRadius: 9, border: `1px solid ${T.border}`, backgroundColor: T.card2, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 11.5 }}>
             <div>
               <div style={{ fontSize: 10.5, color: T.textMuted }}>本轮处置历时</div>
@@ -219,11 +239,10 @@ export default function DisposeDetail({
             </div>
           </div>
 
-          {/* 跨部门协同说明 */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <SectionLabel style={{ marginBottom: 0 }}>跨部门协同备注</SectionLabel>
             <div style={{ display: "flex", gap: 6 }}>
-              <input value={coordNote} onChange={e => setCoordNote(e.target.value)} placeholder="同步协同进展或困难…" style={{ ...inputBox, height: 32, flex: 1 }} />
+              <input value={coordNote} onChange={e => setCoordNote(e.target.value)} placeholder="同步协同进展或现场困难…" style={{ ...inputBox, height: 32, flex: 1 }} />
               <button
                 type="button"
                 disabled={!coordNote.trim() || !meId}
@@ -233,9 +252,8 @@ export default function DisposeDetail({
             </div>
           </div>
 
-          {/* 责任单位调度动作（退回 / 报作废 / 升级协调） */}
           <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
-            <SectionLabel style={{ marginBottom: 0 }}>单位调度与异常申报</SectionLabel>
+            <SectionLabel style={{ marginBottom: 0 }}>责任单位异常申报</SectionLabel>
 
             {can(t, meId, "dispose:return_accept") && (
               returnOpen ? (
@@ -245,14 +263,20 @@ export default function DisposeDetail({
                     <button
                       type="button"
                       style={{ ...solidBtn(T.amber), flex: 1, padding: "8px 0" }}
-                      onClick={() => { if (meId) { act.returnAccept(cur.id, meId, returnReason.trim() || undefined); setReturnOpen(false) } }}
-                    >确认退回中心受理池</button>
+                      onClick={() => {
+                        if (meId) {
+                          act.returnAccept(cur.id, meId, returnReason.trim() || undefined)
+                          setReturnOpen(false)
+                          onActionDone?.(`案件 #${cur.id} 已退回中心受理池重派`)
+                        }
+                      }}
+                    >确认退回中心</button>
                     <button type="button" style={{ ...ghostBtn(T.textMuted), width: 68 }} onClick={() => setReturnOpen(false)}>取消</button>
                   </div>
                 </div>
               ) : (
                 <button type="button" style={ghostBtn(T.amber)} onClick={() => setReturnOpen(true)}>
-                  不在本辖区 · 退回中心改派
+                  不在本辖区 · 申请退回改派
                 </button>
               )
             )}
@@ -260,10 +284,16 @@ export default function DisposeDetail({
             {can(t, meId, "dispose:void_apply") && (
               voidOpen ? (
                 <VoidApplyForm
-                  hint="提交后处置计时自动暂停，进入中心 Agent 待作废审核池。"
+                  hint="提交后处置计时自动暂停，进入中心待作废审核池。"
                   submitLabel="提交作废申请"
                   accent="red"
-                  onSubmit={(r, mainNo) => { if (meId) { act.disposeVoidApply(cur.id, meId, r, mainNo); setVoidOpen(false) } }}
+                  onSubmit={(r, mainNo) => {
+                    if (meId) {
+                      act.disposeVoidApply(cur.id, meId, r, mainNo)
+                      setVoidOpen(false)
+                      onActionDone?.(`案件 #${cur.id} 已提交作废申请`)
+                    }
+                  }}
                   onCancel={() => setVoidOpen(false)}
                 />
               ) : (
@@ -274,7 +304,14 @@ export default function DisposeDetail({
             )}
 
             {!districtWide && isLocalLoopPath(cur.path) && can(t, meId, "dispose:escalate") && meId && (
-              <button type="button" style={ghostBtn(T.purple)} onClick={() => act.escalate(cur.id, meId)}>
+              <button
+                type="button"
+                style={ghostBtn(T.purple)}
+                onClick={() => {
+                  act.escalate(cur.id, meId)
+                  onActionDone?.(`案件 #${cur.id} 已转交上级中心协调`)
+                }}
+              >
                 超出属地权限 · 转上级中心协调
               </button>
             )}
@@ -282,7 +319,6 @@ export default function DisposeDetail({
         </Card>
       </div>
 
-      {/* 打印派发单浮层 */}
       {printOpen && (
         <div onClick={() => setPrintOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 60, backgroundColor: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "center" }} onClick={e => e.stopPropagation()}>

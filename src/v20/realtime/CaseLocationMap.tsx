@@ -1,6 +1,4 @@
-// 多租户自适应位置地图组件 + 详情页顶栏队列进度/认领倒计时套件
-// - 东城租户（hasGridMap === true）：展示街道与责任网格多边形边界高亮（如「永外-01网格」）
-// - 九华山 / 江宁 / 新开租户（hasGridMap === false）：自动兼容通用道路/片区电子点位地图（绝不出现网格字样）
+// 多租户自适应位置地图组件 + 详情页顶栏队列进度/认领倒计时套件 + 临期 ≤60s 办理中顺延守护横幅
 import { useState } from "react"
 import type { CaseRec, TenantState } from "../types"
 import { T, withAlpha } from "../native"
@@ -12,32 +10,56 @@ export function DetailQueueStrip({
   queueIds,
   onSelectCase,
   onRelease,
+  onSimulateNearExpiry,
 }: {
   t: TenantState
   c: CaseRec
   queueIds?: string[]
   onSelectCase?: (id: string) => void
   onRelease?: () => void
+  onSimulateNearExpiry?: () => void
 }) {
   const idx = queueIds ? queueIds.indexOf(c.id) : -1
   const total = queueIds?.length ?? 0
   const remMs = claimRemainingMs(t, c)
+  const isCritical = remMs !== null && remMs <= 60_000
+  const isWarn = remMs !== null && remMs <= 5 * 60_000
 
   return (
     <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <style>{`
+        @keyframes urgentClaimPulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(228,94,88,0.45); transform: scale(1); }
+          50% { box-shadow: 0 0 0 6px rgba(228,94,88,0.06); transform: scale(1.02); }
+        }
+      `}</style>
       {remMs !== null && (
         <span
           style={{
-            display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700,
-            padding: "3px 9px", borderRadius: 6,
-            color: remMs < 5 * 60_000 ? T.red : T.primary,
-            backgroundColor: withAlpha(remMs < 5 * 60_000 ? T.red : T.primary, 0.09),
-            border: `1px solid ${withAlpha(remMs < 5 * 60_000 ? T.red : T.primary, 0.28)}`,
+            display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 800,
+            padding: "3px 10px", borderRadius: 6,
+            color: isCritical ? "#fff" : isWarn ? T.red : T.primary,
+            backgroundColor: isCritical ? T.red : withAlpha(isWarn ? T.red : T.primary, 0.09),
+            border: `1px solid ${isCritical ? T.red : withAlpha(isWarn ? T.red : T.primary, 0.28)}`,
             fontFamily: T.mono,
+            animation: isCritical ? "urgentClaimPulse 1.15s ease-in-out infinite" : "none",
           }}
         >
-          ⏱ 认领保护 {fmtCountdown(remMs)}
+          {isCritical ? `⚠️ 即将收回 ${fmtCountdown(remMs)}` : `⏱ 认领保护 ${fmtCountdown(remMs)}`}
         </span>
+      )}
+      {remMs !== null && remMs > 60_000 && onSimulateNearExpiry && (
+        <button
+          type="button"
+          onClick={onSimulateNearExpiry}
+          title="演示辅助：将本案拨至剩余 52 秒，体验临期提醒与顺延守护"
+          style={{
+            fontSize: 10.5, fontWeight: 700, padding: "3px 8px", borderRadius: 6, cursor: "pointer",
+            color: T.amber, backgroundColor: withAlpha(T.amber, 0.08), border: `1px solid ${withAlpha(T.amber, 0.32)}`,
+          }}
+        >
+          模拟剩50s
+        </button>
       )}
       {remMs !== null && onRelease && (
         <button
@@ -97,6 +119,67 @@ export function DetailQueueStrip({
   )
 }
 
+/** 详情页办理中临期（≤60秒）防抢夺顺延守护横幅 */
+export function NearExpiryGuardianBanner({
+  t,
+  c,
+  onExtend,
+  onRelease,
+}: {
+  t: TenantState
+  c: CaseRec
+  onExtend: () => void
+  onRelease?: () => void
+}) {
+  const remMs = claimRemainingMs(t, c)
+  if (remMs === null || remMs > 60_000) return null
+  const secs = Math.max(1, Math.ceil(remMs / 1000))
+
+  return (
+    <div
+      style={{
+        padding: "8px 16px",
+        background: `linear-gradient(90deg, ${withAlpha(T.red, 0.14)} 0%, ${withAlpha(T.amber, 0.12)} 100%)`,
+        borderBottom: `1px solid ${withAlpha(T.red, 0.35)}`,
+        display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexShrink: 0, flexWrap: "wrap",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, color: T.red }}>
+        <span>⏳</span>
+        <span>
+          距 Agent 超时自动回收仅剩 <b style={{ fontFamily: T.mono, fontSize: 13 }}>{secs}</b> 秒！检测到您正在详情页办理本案，是否顺延保护时间？
+        </span>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button
+          type="button"
+          onClick={onExtend}
+          style={{
+            padding: "5px 14px", borderRadius: 7, border: "none", cursor: "pointer",
+            backgroundColor: T.primary, color: "#fff", fontSize: 12, fontWeight: 800,
+            boxShadow: `0 3px 10px ${withAlpha(T.primary, 0.30)}`,
+          }}
+        >
+          + 顺延保护时间（+15分钟）
+        </button>
+        {onRelease && (
+          <button
+            type="button"
+            onClick={onRelease}
+            style={{
+              padding: "5px 11px", borderRadius: 7, cursor: "pointer",
+              border: `1px solid ${withAlpha(T.red, 0.38)}`, backgroundColor: "#fff",
+              color: T.red, fontSize: 11.5, fontWeight: 700,
+            }}
+          >
+            暂不处理，释放回池
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 interface GridCell {
   code: string
   street: string
@@ -134,7 +217,6 @@ export default function CaseLocationMap({
     : ""
   const [hoverGrid, setHoverGrid] = useState<string | null>(null)
 
-  // 根据案件 ID 稳定散列落点偏移，确保不同案件落点有区分
   const seedNum = c.id.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
   const matchedGrid = DC_GRIDS.find(g => g.code === activeGridCode) ?? DC_GRIDS[0]
   const pinX = hasGrid ? matchedGrid.cx + ((seedNum % 36) - 18) : 310 + ((seedNum % 90) - 45)
@@ -150,7 +232,6 @@ export default function CaseLocationMap({
         display: "flex", flexDirection: "column",
       }}
     >
-      {/* 地图顶栏信息浮层 */}
       <div
         style={{
           position: "absolute", top: 10, left: 10, right: 10, zIndex: 3,
@@ -185,7 +266,6 @@ export default function CaseLocationMap({
         )}
       </div>
 
-      {/* 矢量地图画布 */}
       <svg
         viewBox="0 0 648 296"
         preserveAspectRatio="xMidYMid slice"
@@ -201,11 +281,9 @@ export default function CaseLocationMap({
           </radialGradient>
         </defs>
 
-        {/* 底色与经纬细网 */}
         <rect width="648" height="296" fill={isScenic ? "#EAF4EE" : "#EDF2F9"} />
         <rect width="648" height="296" fill="url(#mapMinorGrid)" />
 
-        {/* 水系 / 绿地基底 */}
         {isScenic ? (
           <>
             <path d="M 0 36 Q 180 80 340 48 T 648 76 L 648 0 L 0 0 Z" fill="#D5EBDD" opacity="0.7" />
@@ -220,7 +298,6 @@ export default function CaseLocationMap({
           </>
         )}
 
-        {/* 主次干道网络 */}
         <g stroke="#FFFFFF" strokeLinecap="round">
           <path d="M 0 152 L 648 148" strokeWidth="11" />
           <path d="M 234 0 L 246 296" strokeWidth="10" />
@@ -232,7 +309,6 @@ export default function CaseLocationMap({
           )}
         </g>
 
-        {/* 道路名标注 */}
         <g fill="#64748B" fontSize="10" fontWeight="600" style={{ userSelect: "none" }}>
           {hasGrid ? (
             <>
@@ -255,7 +331,6 @@ export default function CaseLocationMap({
           )}
         </g>
 
-        {/* 东城专属：责任网格多边形涂层 vs 非网格租户：通用片区电子围栏 */}
         {hasGrid ? (
           <g>
             {DC_GRIDS.map(g => {
@@ -304,7 +379,6 @@ export default function CaseLocationMap({
             })}
           </g>
         ) : (
-          /* 通用片区柔和范围圈（不含任何网格概念） */
           <g>
             <ellipse
               cx={pinX}
@@ -319,7 +393,6 @@ export default function CaseLocationMap({
           </g>
         )}
 
-        {/* 相机视域扇区（若有绑定相机） */}
         {c.camera && (
           <g>
             <path
@@ -332,14 +405,12 @@ export default function CaseLocationMap({
           </g>
         )}
 
-        {/* 事件落点脉冲光圈 + 坐标针 */}
         <g>
           <circle cx={pinX} cy={pinY} r="20" fill="rgba(228,94,88,0.18)" />
           <circle cx={pinX} cy={pinY} r="11" fill="rgba(228,94,88,0.32)" />
           <circle cx={pinX} cy={pinY} r="6.5" fill="#E45E58" stroke="#FFFFFF" strokeWidth="2.2" />
         </g>
 
-        {/* 事件位置气泡卡 */}
         <g transform={`translate(${Math.min(Math.max(pinX - 105, 16), 420)}, ${Math.max(pinY + 14, 52)})`}>
           <rect width="212" height="38" rx="7" fill="rgba(15,23,42,0.86)" />
           <text x="10" y="15" fontSize="10.5" fontWeight="700" fill="#FFFFFF">
@@ -351,7 +422,6 @@ export default function CaseLocationMap({
         </g>
       </svg>
 
-      {/* 底部状态说明条 */}
       <div
         style={{
           position: "absolute", bottom: 8, left: 10, right: 10, zIndex: 3,

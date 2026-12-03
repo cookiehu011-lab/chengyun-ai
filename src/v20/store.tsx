@@ -570,6 +570,61 @@ function makeActions(mut: Mut) {
         addTrace(c, t, s.webAccountId, "释放回待作废审核池", "人工主动退回 Agent 待分配池")
       })
     },
+    /** 临期守护顺延：为正在办理中的已认领案件顺延保护时长（默认 +15 分钟） */
+    extendClaimTime(caseId: string, extraMinutes = 15) {
+      mut(s => {
+        const t = T(s), c = caseOf(t, caseId)
+        if (!c) return
+        const now = Date.now()
+        if (c.subStage === "ACCEPT_HANDLING" && c.acceptorId === s.webAccountId) {
+          const cfg = claimConfigOf(t, "accept")
+          const curRem = Math.max(0, cfg.reclaimMinutes * 60_000 - (now - (c.acceptClaimedAt ?? now)))
+          const targetRem = Math.min((cfg.reclaimMinutes + extraMinutes) * 60_000, curRem + extraMinutes * 60_000)
+          c.acceptClaimedAt = now - (cfg.reclaimMinutes * 60_000 - targetRem)
+          addTrace(c, t, s.webAccountId, "顺延认领保护时间", `正在办理中，顺延保护时长 +${extraMinutes} 分钟`)
+        } else if (c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === s.webAccountId) {
+          const cfg = claimConfigOf(t, "check")
+          const curRem = Math.max(0, cfg.reclaimMinutes * 60_000 - (now - (c.verifyClaimedAt ?? now)))
+          const targetRem = Math.min((cfg.reclaimMinutes + extraMinutes) * 60_000, curRem + extraMinutes * 60_000)
+          c.verifyClaimedAt = now - (cfg.reclaimMinutes * 60_000 - targetRem)
+          addTrace(c, t, s.webAccountId, "顺延认领保护时间", `正在核查中，顺延保护时长 +${extraMinutes} 分钟`)
+        } else if ((c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId === s.webAccountId) {
+          const cfg = claimConfigOf(t, "void")
+          const curRem = Math.max(0, cfg.reclaimMinutes * 60_000 - (now - (c.voidClaimedAt ?? now)))
+          const targetRem = Math.min((cfg.reclaimMinutes + extraMinutes) * 60_000, curRem + extraMinutes * 60_000)
+          c.voidClaimedAt = now - (cfg.reclaimMinutes * 60_000 - targetRem)
+          addTrace(c, t, s.webAccountId, "顺延认领保护时间", `正在审核中，顺延保护时长 +${extraMinutes} 分钟`)
+        }
+      })
+    },
+    /** 演示辅助：将当前认领案件拨至仅剩 52 秒临期状态，便于直观测试 ≤60s 呼吸告警与详情页顺延守护条 */
+    simulateNearExpiry(poolId?: "accept" | "check" | "void", caseId?: string): number {
+      let touched = 0
+      mut(s => {
+        const t = T(s)
+        const now = Date.now()
+        for (const c of t.cases) {
+          if (c.isReflow) continue
+          if (caseId && c.id !== caseId) continue
+          if ((!poolId || poolId === "accept") && c.subStage === "ACCEPT_HANDLING" && c.acceptorId === s.webAccountId && c.acceptClaimedAt) {
+            const cfg = claimConfigOf(t, "accept")
+            c.acceptClaimedAt = now - (cfg.reclaimMinutes * 60_000 - 52_000)
+            touched++
+          }
+          if ((!poolId || poolId === "check") && c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === s.webAccountId && c.verifyClaimedAt) {
+            const cfg = claimConfigOf(t, "check")
+            c.verifyClaimedAt = now - (cfg.reclaimMinutes * 60_000 - 52_000)
+            touched++
+          }
+          if ((!poolId || poolId === "void") && (c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId === s.webAccountId && c.voidClaimedAt) {
+            const cfg = claimConfigOf(t, "void")
+            c.voidClaimedAt = now - (cfg.reclaimMinutes * 60_000 - 52_000)
+            touched++
+          }
+        }
+      })
+      return touched
+    },
     /** 定时检查或演示一键模拟超时回收 */
     sweepExpiredClaims(forceSimulate = false): number {
       let n = 0
@@ -612,14 +667,14 @@ function makeActions(mut: Mut) {
         addTrace(c, t, s.webAccountId, "专项到点无问题（进档案）", "")
       })
     },
-    acceptDutyReview(caseId: string) {
+    acceptDutyReview(caseId: string, note?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "ACCEPT_HANDLING" || !tenantHasAction(t, "accept:review")) return
         c.prevAcceptorId = c.acceptorId ?? s.webAccountId
         c.acceptClaimedAt = undefined
         c.subStage = "ACCEPT_DUTY_REVIEW"
-        addTrace(c, t, s.webAccountId, "转值班长复核", "")
+        addTrace(c, t, s.webAccountId, "转值班长复核", note?.trim() || "请值班长核定立案口径或权属归口")
       })
     },
     dutyDecide(caseId: string, pass: boolean, note: string) {
@@ -816,7 +871,7 @@ function makeActions(mut: Mut) {
     dispatchCase(
       caseId: string,
       orgId: string,
-      patch?: { level?: CaseRec["level"]; locationDesc?: string; minor?: string; note?: string },
+      patch?: { level?: CaseRec["level"]; locationDesc?: string; minor?: string; note?: string; postId?: string },
     ) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -832,9 +887,12 @@ function makeActions(mut: Mut) {
           if (edits.length) addTrace(c, t, s.webAccountId, "核定立案信息", edits.join(" / "))
         }
         const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
-        const { post, postId } = resolvePost(t, orgId, c.type, c.spatialUnit)
+        const resolved = resolvePost(t, orgId, c.type, c.spatialUnit)
+        const chosenPostObj = patch?.postId ? t.posts.find(p => p.id === patch.postId) : undefined
+        const finalPostId = chosenPostObj ? chosenPostObj.id : resolved.postId
+        const finalPostName = chosenPostObj ? chosenPostObj.name : resolved.post
         const path: LoopPath = m.status === "MATCHED" && m.org === orgId ? m.path : "大循环"
-        c.orgId = orgId; c.postId = postId; c.path = path
+        c.orgId = orgId; c.postId = finalPostId; c.path = path
         c.acceptClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
         // 轻量直派租户若单位仅 1 名处置人，可直接派到人进入 DISPOSE_DOING
         const execAccs = t.accounts.filter(a => a.status === "启用" && a.orgId === orgId && can(t, a.id, "dispose:execute"))
@@ -846,7 +904,7 @@ function makeActions(mut: Mut) {
         }
         if (!c.sla.some(x => x.kind === "处置" && x.end === null)) openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
         const noteTail = patch?.note?.trim() ? `（派发备注：${patch.note.trim()}）` : ""
-        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派属地闭环" : "确认立案并派发", `${t.orgs.find(o => o.id === orgId)?.name ?? orgId} · ${post}${noteTail}`)
+        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派属地闭环" : "确认立案并派发", `${t.orgs.find(o => o.id === orgId)?.name ?? orgId} · ${finalPostName}${noteTail}`)
       })
     },
 
@@ -1203,7 +1261,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_store_rev3"
+export const STORE_KEY = "seetime_v20_store_rev4"
 
 function loadInitial(): V20State {
   try {

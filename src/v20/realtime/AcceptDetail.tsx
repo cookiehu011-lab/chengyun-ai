@@ -1,10 +1,8 @@
-// V2.0 待受理一屏办理详情页（1440×900 零冗余双栏）
-// - 左栏：现场影像（发生前 / 发生中 / 当前相机）与多租户兼容位置地图一键切换 + 立案标准提示 + 同案核对/流转留痕折叠页签
-// - 右栏：Agent 立案建议 + Agent 预填信息一屏核改（类型/严重程度/位置/承办单位联动岗位） + 底部裁定按钮一并落库
+// V2.0 待立案一屏详情页（无冗余流转留痕 · 承接岗位三级规则回显与防呆 · 转值班长复核内联确认 · 切单去向回执 · 临期60s续期守护）
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import type { CaseRec } from "../types"
 import { useV20 } from "../store"
-import { matchDispatchRule } from "../matching"
+import { matchDispatchRule, resolveReceivingPosts } from "../matching"
 import {
   T, withAlpha, Card, ImageGallery, AgentJudgment, eventImage,
 } from "../native"
@@ -13,7 +11,7 @@ import {
   SUBSTAGE_LABEL, slaStatus, handlerLabel, can, tenantHasAction, isLocalLoopPath,
 } from "./shared"
 import VoidApplyForm from "./VoidApplyForm"
-import CaseLocationMap, { DetailQueueStrip } from "./CaseLocationMap"
+import CaseLocationMap, { DetailQueueStrip, NearExpiryGuardianBanner } from "./CaseLocationMap"
 
 const LEVEL_STYLE: Record<CaseRec["level"], { fg: string; bg: string }> = {
   严重: { fg: T.red, bg: "rgba(228,94,88,0.10)" },
@@ -53,38 +51,21 @@ const subActionBtn = (dotColor: string): CSSProperties => ({
   boxShadow: `inset 2.5px 0 0 ${withAlpha(dotColor, 0.65)}`,
 })
 
-interface TraceRow { key: string; at: number; color: string; actor: string; action: string; detail?: string }
-
-function traceRowsOf(c: CaseRec): TraceRow[] {
-  const rows: TraceRow[] = []
-  c.sources.forEach((s, i) => {
-    rows.push({
-      key: `src-${i}`, at: s.at, color: T.primary,
-      actor: s.reporter || s.source,
-      action: i === 0 ? `${s.source}上报 · 接入待受理` : "同案并入来源凭证",
-      detail: `源单号 ${s.sourceNo}${s.desc ? ` · ${s.desc}` : ""}`,
-    })
-  })
-  for (const e of c.timeline) {
-    rows.push({ key: e.id, at: e.at, color: T.green, actor: e.actorName, action: e.action, detail: e.detail })
-  }
-  return rows.sort((a, b) => b.at - a.at)
-}
-
 type MediaMode = "photo" | "map"
 type SceneStage = "before" | "during" | "live"
-type BottomTab = "same" | "trace"
 
 export default function AcceptDetail({
   c,
   onBack,
   queueIds,
   onSelectCase,
+  onActionDone,
 }: {
   c: CaseRec
   onBack: () => void
   queueIds?: string[]
   onSelectCase?: (id: string) => void
+  onActionDone?: (summary: string) => void
 }) {
   const { t, me, act } = useV20()
   const meId = me?.id
@@ -95,7 +76,7 @@ export default function AcceptDetail({
     return () => window.clearInterval(id)
   }, [])
 
-  /* ── 预填核改状态（随立案派发一并落库） ── */
+  /* ── 预填核改状态 ── */
   const [updMinor, setUpdMinor] = useState(c.type.minor)
   const [updLevel, setUpdLevel] = useState<CaseRec["level"]>(c.level)
   const [updLoc, setUpdLoc] = useState(c.locationDesc)
@@ -114,41 +95,55 @@ export default function AcceptDetail({
     [activeStd, c.type.major, updMinor],
   )
 
-  /* 动态派发规则演算（当受理员调整事件小类时，实时重算推荐承办单位！） */
+  /* 动态派发规则演算 */
   const m = useMemo(
     () => matchDispatchRule(t, c.source, effectiveType, c.spatialUnit),
     [t, c.source, effectiveType, c.spatialUnit],
   )
 
-  const orgs = useMemo(() => {
-    const out: { id: string; name: string; post: string }[] = []
-    const seen = new Set<string>()
-    for (const o of t.orgs) {
-      const posts = t.posts.filter(p => p.orgId === o.id)
-      const firstExec = posts.find(p => t.roles.find(r => r.id === p.roleId)?.actions.includes("dispose:execute"))
-      if (firstExec && !seen.has(o.id)) { seen.add(o.id); out.push({ id: o.id, name: o.name, post: firstExec.name }) }
-    }
-    return out
+  /* 可选承办单位：包含所有具备一线处置或单位统筹角色岗位的业务组织（不限定死必须是一线处置岗！） */
+  const candidateOrgs = useMemo(() => {
+    return t.orgs.filter(o => {
+      const res = resolveReceivingPosts(t, o.id)
+      return res.candidates.length > 0 && o.type !== "科室" && o.parentId !== null
+    })
   }, [t])
+
+  // 兼容江宁单层直属单位场景（若过滤后为空则放开所有含承接岗的组织）
+  const orgs = useMemo(() => {
+    if (candidateOrgs.length > 0) return candidateOrgs
+    return t.orgs.filter(o => resolveReceivingPosts(t, o.id).candidates.length > 0)
+  }, [candidateOrgs, t])
 
   const defaultOrg = m.status === "MATCHED" && m.org !== "manual" ? m.org : ""
   const [orgId, setOrgId] = useState(defaultOrg)
 
-  // 当推荐单位随事件类型变化且用户尚未手动偏离时同步更新
   useEffect(() => {
     setOrgId(defaultOrg)
   }, [defaultOrg])
 
-  /* 左栏视图模式与子状态 */
+  /* ── 承接岗位三级漏斗实时解析 ── */
+  const postRes = useMemo(
+    () => resolveReceivingPosts(t, orgId, effectiveType, c.spatialUnit),
+    [t, orgId, effectiveType, c.spatialUnit],
+  )
+  const [selectedPostId, setSelectedPostId] = useState<string>("")
+  useEffect(() => {
+    setSelectedPostId(postRes.defaultPost?.postId ?? "")
+  }, [postRes.defaultPost?.postId, orgId])
+
+  const activePostCand = postRes.candidates.find(p => p.postId === selectedPostId) ?? postRes.defaultPost
+
+  /* 左栏视图模式与右栏子面板状态（新增 "duty" 转值班长复核确认面板！） */
   const [mediaMode, setMediaMode] = useState<MediaMode>("photo")
   const [sceneStage, setSceneStage] = useState<SceneStage>("during")
-  const [bottomTab, setBottomTab] = useState<BottomTab>("same")
-  const [panel, setPanel] = useState<null | "invalid" | "void" | "natural">(null)
+  const [panel, setPanel] = useState<null | "invalid" | "void" | "natural" | "duty">(null)
   const [invalidReason, setInvalidReason] = useState("")
   const [naturalReason, setNaturalReason] = useState("")
-  const [dutyNote, setDutyNote] = useState("")
+  const [dutyAskNote, setDutyAskNote] = useState("")
+  const [dutyDecideNote, setDutyDecideNote] = useState("")
 
-  /* 同案核对 / 同屏比图 / 线索并入 */
+  /* 同案核对 / 同屏比图 */
   const [cmpQ, setCmpQ] = useState("")
   const [cmpTarget, setCmpTarget] = useState<null | { title: string; sub: string; urls: string[]; minor: string }>(null)
   const [mergeMsg, setMergeMsg] = useState<null | { ok: boolean; text: string }>(null)
@@ -158,7 +153,7 @@ export default function AcceptDetail({
     setUpdLevel(c.level)
     setUpdLoc(c.locationDesc)
     setDispatchNote("")
-    setPanel(null); setInvalidReason(""); setNaturalReason(""); setDutyNote("")
+    setPanel(null); setInvalidReason(""); setNaturalReason(""); setDutyAskNote(""); setDutyDecideNote("")
     setMediaMode("photo"); setSceneStage("during")
     setCmpQ(""); setCmpTarget(null); setMergeMsg(null)
   }, [c.id])
@@ -177,7 +172,25 @@ export default function AcceptDetail({
   const selectedOrgObj = orgs.find(o => o.id === orgId)
   const defaultOrgObj = orgs.find(o => o.id === defaultOrg)
 
-  /* 疑似同案候选（同空间单元近 24h 在途案件及待审线索） */
+  /* 提取真正有决策价值的「异常退回/复核回流原因」（替代无意义的流水账留痕！） */
+  const actionableReturnNotice = useMemo(() => {
+    const rev = [...c.timeline].reverse()
+    const hit = rev.find(e =>
+      e.action.includes("退回") ||
+      e.action.includes("复核") ||
+      e.action.includes("驳回作废") ||
+      e.action.includes("转上级协调"),
+    )
+    if (!hit) return null
+    return {
+      title: hit.action,
+      actor: hit.actorName,
+      at: hit.at,
+      detail: hit.detail || "请重新核实权属与派发单位",
+    }
+  }, [c.timeline])
+
+  /* 同片区疑似同案候选 */
   const cmpQuery = cmpQ.trim().toLowerCase()
   const sameCases = useMemo(
     () => t.cases
@@ -195,23 +208,27 @@ export default function AcceptDetail({
   )
   const totalSameCount = sameCases.length + sameClues.length
   const suspectSet = new Set(c.suspectIds ?? [])
-
   const sla = slaStatus(t, c)
-  const trace = traceRowsOf(c)
 
   const handleConfirmDispatch = () => {
     if (!orgId) return
+    const orgLabel = selectedOrgObj?.name ?? orgId
+    const postLabel = activePostCand?.postName ?? "默认承接岗"
     act.dispatchCase(c.id, orgId, {
       level: updLevel,
       locationDesc: updLoc,
       minor: updMinor,
       note: dispatchNote.trim() || undefined,
+      postId: activePostCand?.postId,
     })
+    onActionDone?.(`案件 #${c.id} 已立案派发至「${orgLabel} · ${postLabel}」`)
   }
+
+  const canReleaseCurrent = c.subStage === "ACCEPT_HANDLING" && c.acceptorId === meId && !c.isReflow
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: T.bg, minHeight: 0 }}>
-      {/* ① 紧凑顶栏：案号 + 状态 + 认领保护倒计时 + 批次队列切换 */}
+      {/* ① 紧凑顶栏 */}
       <div
         style={{
           padding: "9px 16px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card,
@@ -244,26 +261,34 @@ export default function AcceptDetail({
           c={c}
           queueIds={queueIds}
           onSelectCase={onSelectCase}
+          onSimulateNearExpiry={canReleaseCurrent ? () => act.simulateNearExpiry("accept", c.id) : undefined}
           onRelease={
-            c.subStage === "ACCEPT_HANDLING" && c.acceptorId === meId && !c.isReflow
+            canReleaseCurrent
               ? () => { act.acceptCancelClaim(c.id); onBack() }
               : undefined
           }
         />
       </div>
 
-      {/* ② 一屏双栏主体：左栏证据与地图（1fr） + 右栏 Agent 建议与核改派发（404px） */}
+      {/* 临期 ≤60 秒正在办理中防抢夺顺延守护条 */}
+      <NearExpiryGuardianBanner
+        t={t}
+        c={c}
+        onExtend={() => act.extendClaimTime(c.id, 15)}
+        onRelease={canReleaseCurrent ? () => { act.acceptCancelClaim(c.id); onBack() } : undefined}
+      />
+
+      {/* ② 一屏双栏主体 */}
       <div
         style={{
-          flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 404px",
+          flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 416px",
           maxWidth: 1380, margin: "0 auto", width: "100%",
           overflow: "hidden", gap: 12, padding: 12, minHeight: 0,
         }}
       >
-        {/* ═══════════════ 左栏：现场影像/位置地图 + 同案核对/留痕 ═══════════════ */}
+        {/* ═══════════════ 左栏：现场影像/地图 + 同案核对（移除无增量流转留痕！） ═══════════════ */}
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, minHeight: 0, paddingRight: 2 }}>
           <Card style={{ padding: 12, flexShrink: 0 }}>
-            {/* 媒体切换头 */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
               <div style={{ display: "inline-flex", padding: 3, borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`, gap: 3 }}>
                 <button
@@ -290,7 +315,6 @@ export default function AcceptDetail({
                 </button>
               </div>
 
-              {/* QA 同款三态画面胶囊切换：发生前 | 发生中 | 当前相机 */}
               {mediaMode === "photo" && (
                 <div style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>
                   {([
@@ -319,20 +343,19 @@ export default function AcceptDetail({
               )}
             </div>
 
-            {/* 影像或地图画布 */}
             {mediaMode === "map" ? (
               <CaseLocationMap
                 tenant={t}
                 c={c}
                 locationText={updLoc}
                 selectedOrgName={selectedOrgObj?.name}
-                height={292}
+                height={306}
               />
             ) : activePhotoUrl ? (
               <div
                 style={{
                   position: "relative", borderRadius: 10, overflow: "hidden",
-                  border: `1px solid ${T.border}`, backgroundColor: "#0f172a", height: 292,
+                  border: `1px solid ${T.border}`, backgroundColor: "#0f172a", height: 306,
                 }}
               >
                 <img
@@ -344,7 +367,6 @@ export default function AcceptDetail({
                     filter: sceneStage === "before" ? "saturate(0.85) brightness(1.03)" : "none",
                   }}
                 />
-                {/* 右上角抓拍时间戳胶囊 */}
                 <div
                   style={{
                     position: "absolute", top: 10, right: 10, padding: "4px 10px", borderRadius: 999,
@@ -357,7 +379,6 @@ export default function AcceptDetail({
                     : `${sceneStage === "before" ? "发生前基线" : "事件抓拍"} · ${fmtTime(occur?.at ?? c.createdAt)}`}
                 </div>
 
-                {/* 发生中状态叠加 AI 红色目标识别框 */}
                 {sceneStage === "during" && (
                   <div
                     style={{
@@ -378,7 +399,6 @@ export default function AcceptDetail({
                   </div>
                 )}
 
-                {/* 左下角来源说明 + 右下角一键看地图 */}
                 <div
                   style={{
                     position: "absolute", left: 10, right: 10, bottom: 10,
@@ -410,7 +430,7 @@ export default function AcceptDetail({
             ) : (
               <div
                 style={{
-                  height: 292, borderRadius: 10, border: `1px dashed ${T.border}`, backgroundColor: T.card2,
+                  height: 306, borderRadius: 10, border: `1px dashed ${T.border}`, backgroundColor: T.card2,
                   display: "grid", placeItems: "center", textAlign: "center", padding: 20,
                 }}
               >
@@ -423,7 +443,6 @@ export default function AcceptDetail({
               </div>
             )}
 
-            {/* 立案标准条（QA 精华保留，压缩为单行紧凑条） */}
             <div
               style={{
                 marginTop: 9, padding: "7px 11px", borderRadius: 8,
@@ -439,161 +458,144 @@ export default function AcceptDetail({
             </div>
           </Card>
 
-          {/* 左下紧凑双页签：人工同案核对 | 流转留痕 */}
-          <Card style={{ padding: 12, flex: 1, display: "flex", flexDirection: "column", minHeight: 170 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, borderBottom: `1px solid ${T.border}`, paddingBottom: 8, marginBottom: 8 }}>
-              <button
-                type="button"
-                onClick={() => setBottomTab("same")}
-                style={{
-                  padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
-                  backgroundColor: bottomTab === "same" ? withAlpha(T.primary, 0.10) : "transparent",
-                  color: bottomTab === "same" ? T.primary : T.textMuted,
-                }}
-              >
-                人工同案核对（{totalSameCount}）
-              </button>
-              <button
-                type="button"
-                onClick={() => setBottomTab("trace")}
-                style={{
-                  padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
-                  backgroundColor: bottomTab === "trace" ? withAlpha(T.primary, 0.10) : "transparent",
-                  color: bottomTab === "trace" ? T.primary : T.textMuted,
-                }}
-              >
-                流转留痕（{trace.length}）
-              </button>
-              {bottomTab === "same" && (
-                <input
-                  value={cmpQ}
-                  onChange={e => setCmpQ(e.target.value)}
-                  placeholder="筛选同片区案号/路名…"
-                  style={{ ...inputStyle, height: 26, width: 170, marginLeft: "auto", fontSize: 11 }}
-                />
-              )}
+          {/* 左下专属卡片：人工同案核对（专注查重并案，不掺杂系统流水账） */}
+          <Card style={{ padding: 12, flex: 1, display: "flex", flexDirection: "column", minHeight: 150 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 800, color: T.text }}>
+                同片区疑似重复单核对（{totalSameCount}）
+              </span>
+              <span style={{ fontSize: 11, color: T.textMuted }}>· 并入主案后共享处置凭证，不重复计件</span>
+              <input
+                value={cmpQ}
+                onChange={e => setCmpQ(e.target.value)}
+                placeholder="筛选同片区案号/路名…"
+                style={{ ...inputStyle, height: 26, width: 168, marginLeft: "auto", fontSize: 11 }}
+              />
             </div>
 
-            {bottomTab === "same" ? (
-              totalSameCount === 0 ? (
-                <div style={{ fontSize: 11.5, color: T.textMuted, padding: "12px 4px" }}>
-                  「{c.spatialUnit}」当前无其他在办同案或待审同点位线索。
-                </div>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {sameCases.map(s => {
-                    const isSuspect = suspectSet.has(s.id)
-                    const canMergeCase = s.status === "PENDING_ACCEPT" || isSuspect
-                    return (
-                      <div
-                        key={s.id}
-                        style={{
-                          display: "flex", alignItems: "center", gap: 9, padding: "6px 8px", borderRadius: 8,
-                          backgroundColor: isSuspect ? withAlpha(T.amber, 0.06) : T.card2,
-                          border: `1px solid ${isSuspect ? withAlpha(T.amber, 0.30) : T.border}`,
-                        }}
-                      >
-                        <img
-                          src={assetUrl(s.sources[0]?.imgs[0] ?? eventImage(s.type.minor))}
-                          alt=""
-                          onError={handleImgError}
-                          style={{ width: 44, height: 32, borderRadius: 5, objectFit: "cover", flexShrink: 0 }}
-                        />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <span style={{ fontFamily: T.mono, fontSize: 11.5, fontWeight: 700, color: T.primary }}>{s.id}</span>
-                            {isSuspect && (
-                              <span style={{ fontSize: 10, padding: "0 6px", borderRadius: 4, backgroundColor: withAlpha(T.amber, 0.14), color: T.amber, fontWeight: 700 }}>
-                                Agent 疑似同案
-                              </span>
-                            )}
-                            <span style={{ fontSize: 10, color: T.textMuted }}>{SUBSTAGE_LABEL[s.subStage]}</span>
-                          </div>
-                          <div style={{ fontSize: 11, color: T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {s.type.minor} · {s.locationDesc}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setCmpTarget({ title: s.id, sub: `${s.type.minor} · ${s.locationDesc}`, urls: s.sources[0]?.imgs ?? [], minor: s.type.minor })}
-                          style={{ padding: "3px 9px", borderRadius: 5, border: `1px solid ${withAlpha(T.primary, 0.35)}`, backgroundColor: "transparent", color: T.primary, fontSize: 11, cursor: "pointer" }}
-                        >同屏比图</button>
-                        {canMergeCase && can(t, meId, "accept:dispatch") && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              act.mergeCase(c.id, s.id)
-                              setMergeMsg({ ok: true, text: `已将重复件 ${s.id} 并入本主案，多源凭证已合并，总办件只计 1 件。` })
-                            }}
-                            style={{ padding: "3px 9px", borderRadius: 5, border: "none", backgroundColor: T.primary, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-                          >并入主案</button>
-                        )}
-                      </div>
-                    )
-                  })}
-                  {sameClues.map(cl => (
+            {totalSameCount === 0 ? (
+              <div style={{ fontSize: 11.5, color: T.textMuted, padding: "10px 4px" }}>
+                「{c.spatialUnit}」近 24 小时无其他在办同案或同点位待审线索。
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {sameCases.map(s => {
+                  const isSuspect = suspectSet.has(s.id)
+                  const canMergeCase = s.status === "PENDING_ACCEPT" || isSuspect
+                  return (
                     <div
-                      key={cl.id}
+                      key={s.id}
                       style={{
                         display: "flex", alignItems: "center", gap: 9, padding: "6px 8px", borderRadius: 8,
-                        backgroundColor: T.card2, border: `1px solid ${T.border}`,
+                        backgroundColor: isSuspect ? withAlpha(T.amber, 0.06) : T.card2,
+                        border: `1px solid ${isSuspect ? withAlpha(T.amber, 0.30) : T.border}`,
                       }}
                     >
                       <img
-                        src={assetUrl(cl.imgs[0] ?? eventImage(cl.minor))}
+                        src={assetUrl(s.sources[0]?.imgs[0] ?? eventImage(s.type.minor))}
                         alt=""
                         onError={handleImgError}
                         style={{ width: 44, height: 32, borderRadius: 5, objectFit: "cover", flexShrink: 0 }}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ fontFamily: T.mono, fontSize: 11.5, fontWeight: 700, color: T.primary }}>{cl.id}</span>
-                          <span style={{ fontSize: 10, padding: "0 6px", borderRadius: 4, backgroundColor: withAlpha(T.accent, 0.12), color: T.accent, fontWeight: 700 }}>待审线索</span>
+                          <span style={{ fontFamily: T.mono, fontSize: 11.5, fontWeight: 700, color: T.primary }}>{s.id}</span>
+                          {isSuspect && (
+                            <span style={{ fontSize: 10, padding: "0 6px", borderRadius: 4, backgroundColor: withAlpha(T.amber, 0.14), color: T.amber, fontWeight: 700 }}>
+                              Agent 疑似同案
+                            </span>
+                          )}
+                          <span style={{ fontSize: 10, color: T.textMuted }}>{SUBSTAGE_LABEL[s.subStage]}</span>
                         </div>
                         <div style={{ fontSize: 11, color: T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {cl.minor} · {cl.locationDesc}
+                          {s.type.minor} · {s.locationDesc}
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setCmpTarget({ title: cl.id, sub: `${cl.minor} · ${cl.locationDesc}`, urls: cl.imgs, minor: cl.minor })}
+                        onClick={() => setCmpTarget({ title: s.id, sub: `${s.type.minor} · ${s.locationDesc}`, urls: s.sources[0]?.imgs ?? [], minor: s.type.minor })}
                         style={{ padding: "3px 9px", borderRadius: 5, border: `1px solid ${withAlpha(T.primary, 0.35)}`, backgroundColor: "transparent", color: T.primary, fontSize: 11, cursor: "pointer" }}
                       >同屏比图</button>
-                      {can(t, meId, "accept:dispatch") && (
+                      {canMergeCase && can(t, meId, "accept:dispatch") && (
                         <button
                           type="button"
                           onClick={() => {
-                            const r = act.mergeClueIntoCase(cl.id, c.id, "同片区人工核对并入主案")
-                            setMergeMsg({ ok: r.ok, text: r.ok ? `线索 ${cl.id} 已并入本案来源凭证。` : (r.reason ?? "并入失败") })
+                            act.mergeCase(c.id, s.id)
+                            setMergeMsg({ ok: true, text: `已将重复件 ${s.id} 并入本主案，总办件只计 1 件。` })
                           }}
                           style={{ padding: "3px 9px", borderRadius: 5, border: "none", backgroundColor: T.primary, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
                         >并入主案</button>
                       )}
                     </div>
-                  ))}
-                  {mergeMsg && (
-                    <div style={{ fontSize: 11, color: mergeMsg.ok ? T.green : T.amber, fontWeight: 600 }}>{mergeMsg.text}</div>
-                  )}
-                </div>
-              )
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                {trace.map(r => (
-                  <div key={r.key} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 11.5, padding: "5px 8px", borderRadius: 7, backgroundColor: T.card2 }}>
-                    <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: r.color, flexShrink: 0 }} />
-                    <span style={{ fontWeight: 700, color: T.text }}>{r.action}</span>
-                    <span style={{ color: T.textMuted }}>· {r.actor}</span>
-                    {r.detail && <span style={{ color: T.textSub, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>— {r.detail}</span>}
-                    <span style={{ fontFamily: T.mono, fontSize: 10.5, color: T.textMuted, marginLeft: "auto" }}>{fmtTime(r.at)}</span>
+                  )
+                })}
+                {sameClues.map(cl => (
+                  <div
+                    key={cl.id}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 9, padding: "6px 8px", borderRadius: 8,
+                      backgroundColor: T.card2, border: `1px solid ${T.border}`,
+                    }}
+                  >
+                    <img
+                      src={assetUrl(cl.imgs[0] ?? eventImage(cl.minor))}
+                      alt=""
+                      onError={handleImgError}
+                      style={{ width: 44, height: 32, borderRadius: 5, objectFit: "cover", flexShrink: 0 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ fontFamily: T.mono, fontSize: 11.5, fontWeight: 700, color: T.primary }}>{cl.id}</span>
+                        <span style={{ fontSize: 10, padding: "0 6px", borderRadius: 4, backgroundColor: withAlpha(T.accent, 0.12), color: T.accent, fontWeight: 700 }}>待审线索</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {cl.minor} · {cl.locationDesc}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCmpTarget({ title: cl.id, sub: `${cl.minor} · ${cl.locationDesc}`, urls: cl.imgs, minor: cl.minor })}
+                      style={{ padding: "3px 9px", borderRadius: 5, border: `1px solid ${withAlpha(T.primary, 0.35)}`, backgroundColor: "transparent", color: T.primary, fontSize: 11, cursor: "pointer" }}
+                    >同屏比图</button>
+                    {can(t, meId, "accept:dispatch") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = act.mergeClueIntoCase(cl.id, c.id, "同片区人工核对并入主案")
+                          setMergeMsg({ ok: r.ok, text: r.ok ? `线索 ${cl.id} 已并入本案来源凭证。` : (r.reason ?? "并入失败") })
+                        }}
+                        style={{ padding: "3px 9px", borderRadius: 5, border: "none", backgroundColor: T.primary, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                      >并入主案</button>
+                    )}
                   </div>
                 ))}
+                {mergeMsg && (
+                  <div style={{ fontSize: 11, color: mergeMsg.ok ? T.green : T.amber, fontWeight: 600 }}>{mergeMsg.text}</div>
+                )}
               </div>
             )}
           </Card>
         </div>
 
-        {/* ═══════════════ 右栏：Agent 建议 + 预填核改 + 一屏裁定闭环 ═══════════════ */}
+        {/* ═══════════════ 右栏：回流黄条(按需) + Agent 建议 + 承办单位&承接岗位规则确认 + 裁定 ═══════════════ */}
         <Card style={{ display: "flex", flexDirection: "column", overflowY: "auto", padding: 14, gap: 10, minHeight: 0 }}>
+          {/* 仅当存在退回/复核/作废驳回前情时，展示高优回流说明卡！ */}
+          {actionableReturnNotice && (
+            <div
+              style={{
+                padding: "9px 11px", borderRadius: 9,
+                backgroundColor: withAlpha(T.amber, 0.08), border: `1px solid ${withAlpha(T.amber, 0.35)}`,
+                fontSize: 11.5, lineHeight: 1.55,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, color: T.amber }}>
+                <span>↩ {actionableReturnNotice.title}（{actionableReturnNotice.actor}）</span>
+                <span style={{ fontFamily: T.mono, fontSize: 10.5 }}>{fmtTime(actionableReturnNotice.at)}</span>
+              </div>
+              <div style={{ color: T.text, marginTop: 3 }}>{actionableReturnNotice.detail}</div>
+            </div>
+          )}
+
           {/* 1. Agent 立案建议卡 */}
           <AgentJudgment
             title="Agent 立案建议"
@@ -606,9 +608,6 @@ export default function AcceptDetail({
               { text: `AI 预填要素：${effectiveType.major}/${updMinor} · ${updLevel} · ${c.spatialUnit}${c.gridName ? ` (${c.gridName})` : ""}` },
               { text: m.ruleSummary, warn: m.status !== "MATCHED" },
               { text: `处置时限账本：${sla.label}` },
-              ...(sameCases.some(x => suspectSet.has(x.id))
-                ? [{ text: "发现同点位疑似重复上报单，建议在左下「同案核对」并入主案后再派发", warn: true }]
-                : []),
             ]}
           />
 
@@ -619,28 +618,38 @@ export default function AcceptDetail({
                 <div style={{ padding: 12, border: `1px solid ${withAlpha(T.amber, 0.30)}`, borderRadius: 8, backgroundColor: withAlpha(T.amber, 0.06) }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: T.amber, marginBottom: 4 }}>待值班长复核</div>
                   <div style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.6 }}>
-                    受理坐席提请值班长复核立案口径或跨部门职责归属。裁定后将定向回流原受理人名下（免重复认领）。
+                    受理坐席提请复核权属或立案口径。裁定后将定向回流原受理人名下（免重复认领）。
                   </div>
                 </div>
                 <textarea
-                  value={dutyNote}
-                  onChange={e => setDutyNote(e.target.value)}
-                  placeholder="填写值班长复核意见（退回修改时必填）…"
+                  value={dutyDecideNote}
+                  onChange={e => setDutyDecideNote(e.target.value)}
+                  placeholder="填写值班长复核指导意见（退回修改时必填）…"
                   rows={3}
                   style={areaStyle}
                 />
                 <button
                   type="button"
                   style={solidBtn(T.primary, true)}
-                  onClick={() => { const n = dutyNote.trim(); setDutyNote(""); act.dutyDecide(c.id, true, n) }}
+                  onClick={() => {
+                    const n = dutyDecideNote.trim()
+                    setDutyDecideNote("")
+                    act.dutyDecide(c.id, true, n)
+                    onActionDone?.(`案件 #${c.id} 复核通过，已定向回流原受理人`)
+                  }}
                 >
                   复核通过 · 回流原受理人派发
                 </button>
                 <button
                   type="button"
-                  style={solidBtn(T.red, !!dutyNote.trim())}
-                  disabled={!dutyNote.trim()}
-                  onClick={() => { const n = dutyNote.trim(); setDutyNote(""); act.dutyDecide(c.id, false, n) }}
+                  style={solidBtn(T.red, !!dutyDecideNote.trim())}
+                  disabled={!dutyDecideNote.trim()}
+                  onClick={() => {
+                    const n = dutyDecideNote.trim()
+                    setDutyDecideNote("")
+                    act.dutyDecide(c.id, false, n)
+                    onActionDone?.(`案件 #${c.id} 已附复核意见退回原受理人修改`)
+                  }}
                 >
                   退回修改意见
                 </button>
@@ -653,11 +662,11 @@ export default function AcceptDetail({
           ) : c.subStage === "ACCEPT_POOL" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ padding: 12, borderRadius: 8, border: `1px solid ${T.border}`, backgroundColor: T.card2, fontSize: 12, color: T.textSub, lineHeight: 1.6 }}>
-                本案当前在 Agent 待受理池中尚未认领。请先点击向 Agent 认领后再核定派发。
+                本案当前在待受理池中尚未领取。请先点击领取待办后再核定派发。
               </div>
               {can(t, meId, "accept:dispatch") && (
                 <button type="button" style={solidBtn(T.primary, true)} onClick={() => act.claimAcceptBatch()}>
-                  + 向 Agent 认领待办
+                  🃏 领取待办
                 </button>
               )}
             </div>
@@ -666,7 +675,7 @@ export default function AcceptDetail({
               当前环节由 {handlerLabel(t, c)} 办理，您的角色为只读查阅视图。
             </div>
           ) : (
-            /* ── ACCEPT_HANDLING：一屏核改 + 底部派发/裁定 ── */
+            /* ── ACCEPT_HANDLING：一屏核改 + 承办单位→承接岗位智能匹配 + 底部裁定 ── */
             <>
               <div
                 style={{
@@ -679,7 +688,7 @@ export default function AcceptDetail({
                   <span style={{ fontSize: 10.5, color: T.textMuted }}>Agent 已预填 · 可直接核改</span>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 112px", gap: 8 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 108px", gap: 8 }}>
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 4 }}>
                       <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>事件类型（大类·小类）</span>
@@ -725,9 +734,10 @@ export default function AcceptDetail({
                   <input value={updLoc} onChange={e => setUpdLoc(e.target.value)} style={inputStyle} />
                 </div>
 
+                {/* 派发承办单位 + 承接岗位/角色三级漏斗智能解析回显 */}
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>派发承办单位（自动联动处置岗）</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>派发承办单位</span>
                     <span
                       style={{
                         fontSize: 9.5, padding: "0 6px", borderRadius: 4, fontWeight: 700,
@@ -743,10 +753,54 @@ export default function AcceptDetail({
                     onChange={setOrgId}
                     options={[
                       { value: "", label: "请选择承办单位…" },
-                      ...orgs.map(o => ({ value: o.id, label: `${o.name}（承接：${o.post}）` })),
+                      ...orgs.map(o => ({ value: o.id, label: o.name })),
                     ]}
                     style={{ width: "100%" }}
                   />
+
+                  {/* 默认承接岗位/角色解析结果与职责越界防呆提示 */}
+                  {orgId && (
+                    postRes.mismatchWarning ? (
+                      <div
+                        style={{
+                          marginTop: 6, padding: "6px 9px", borderRadius: 7, fontSize: 11, lineHeight: 1.5,
+                          backgroundColor: withAlpha(T.amber, 0.10), border: `1px solid ${withAlpha(T.amber, 0.35)}`, color: T.amber, fontWeight: 600,
+                        }}
+                      >
+                        ⚠️ {postRes.mismatchWarning}
+                      </div>
+                    ) : activePostCand ? (
+                      <div
+                        style={{
+                          marginTop: 6, padding: "6px 9px", borderRadius: 7, fontSize: 11,
+                          backgroundColor: withAlpha(T.primary, 0.06), border: `1px solid ${withAlpha(T.primary, 0.18)}`,
+                          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
+                        }}
+                      >
+                        <span style={{ color: T.textSub }}>
+                          默认承接：<b style={{ color: T.text }}>{activePostCand.postName}</b>
+                          <span style={{ color: T.textMuted }}>（{activePostCand.roleName} · {activePostCand.tier === "exec" ? "一线作业接单" : "单位统筹接单"}）</span>
+                        </span>
+                        {postRes.candidates.length > 1 && (
+                          <select
+                            value={selectedPostId}
+                            onChange={e => setSelectedPostId(e.target.value)}
+                            title="该单位存在多个合格承接岗位，可按需微调"
+                            style={{
+                              height: 22, fontSize: 10.5, borderRadius: 5, border: `1px solid ${T.border}`,
+                              backgroundColor: T.card, color: T.primary, fontWeight: 700, padding: "0 4px", cursor: "pointer",
+                            }}
+                          >
+                            {postRes.candidates.map(cand => (
+                              <option key={cand.postId} value={cand.postId}>
+                                切换：{cand.postName}（{cand.roleName}）
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    ) : null
+                  )}
                 </div>
 
                 <div>
@@ -759,24 +813,66 @@ export default function AcceptDetail({
                 </div>
               </div>
 
-              {/* 底部主操作与异常裁定区 */}
+              {/* 底部主操作与异常裁定区（含转值班长复核内联确认！） */}
               <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
                 {panel === "invalid" ? (
                   <div style={{ padding: 10, borderRadius: 8, border: `1px solid ${withAlpha(T.red, 0.3)}`, backgroundColor: withAlpha(T.red, 0.04), display: "flex", flexDirection: "column", gap: 7 }}>
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: T.red }}>不予立案（归入档案·无效）</div>
                     <textarea value={invalidReason} onChange={e => setInvalidReason(e.target.value)} placeholder="请填写不予立案原因（必填），如误报、非治理职责问题…" rows={2} style={areaStyle} autoFocus />
                     <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" style={{ ...solidBtn(T.red, !!invalidReason.trim()), flex: 1, padding: "8px 0" }} disabled={!invalidReason.trim()}
-                        onClick={() => { const r = invalidReason.trim(); setPanel(null); setInvalidReason(""); act.acceptInvalid(c.id, r) }}>确认不予立案</button>
+                      <button
+                        type="button"
+                        style={{ ...solidBtn(T.red, !!invalidReason.trim()), flex: 1, padding: "8px 0" }}
+                        disabled={!invalidReason.trim()}
+                        onClick={() => {
+                          const r = invalidReason.trim()
+                          setPanel(null); setInvalidReason("")
+                          act.acceptInvalid(c.id, r)
+                          onActionDone?.(`案件 #${c.id} 已判不予立案并归档`)
+                        }}
+                      >确认不予立案</button>
                       <button type="button" style={{ ...ghostBtn(T.textMuted, T.border), width: 76 }} onClick={() => { setPanel(null); setInvalidReason("") }}>取消</button>
+                    </div>
+                  </div>
+                ) : panel === "duty" ? (
+                  <div style={{ padding: 10, borderRadius: 8, border: `1px solid ${withAlpha(T.primary, 0.32)}`, backgroundColor: withAlpha(T.primary, 0.05), display: "flex", flexDirection: "column", gap: 7 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: T.primary }}>提请值班长复核（复核后将自动回流您的待办）</div>
+                    <textarea
+                      value={dutyAskNote}
+                      onChange={e => setDutyAskNote(e.target.value)}
+                      placeholder="请简述需值班长核定的问题（如：跨街道边界权属存疑，请值班长确认承办单位）…"
+                      rows={2}
+                      style={areaStyle}
+                      autoFocus
+                    />
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        type="button"
+                        style={{ ...solidBtn(T.primary, true), flex: 1, padding: "8px 0" }}
+                        onClick={() => {
+                          const n = dutyAskNote.trim()
+                          setPanel(null); setDutyAskNote("")
+                          act.acceptDutyReview(c.id, n || "跨部门/边界权属存疑，提请值班长复核")
+                          onActionDone?.(`案件 #${c.id} 已移交「值班长复核」（复核完成后将自动回流您的列表）`)
+                        }}
+                      >
+                        确认转交值班长复核
+                      </button>
+                      <button type="button" style={{ ...ghostBtn(T.textMuted, T.border), width: 76 }} onClick={() => { setPanel(null); setDutyAskNote("") }}>
+                        取消
+                      </button>
                     </div>
                   </div>
                 ) : panel === "void" ? (
                   <VoidApplyForm
-                    hint="发起作废申请后转入 Agent 待作废审核池，由上级审核人裁定。"
+                    hint="发起作废申请后转入待作废审核池，由上级审核人裁定。"
                     submitLabel="提交作废申请"
                     accent="amber"
-                    onSubmit={(r, mainNo) => { setPanel(null); act.acceptVoidApply(c.id, r, mainNo) }}
+                    onSubmit={(r, mainNo) => {
+                      setPanel(null)
+                      act.acceptVoidApply(c.id, r, mainNo)
+                      onActionDone?.(`案件 #${c.id} 已提交作废申请`)
+                    }}
                     onCancel={() => setPanel(null)}
                   />
                 ) : panel === "natural" ? (
@@ -784,8 +880,17 @@ export default function AcceptDetail({
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: T.green }}>自然消散结案（现场问题已自行消除）</div>
                     <textarea value={naturalReason} onChange={e => setNaturalReason(e.target.value)} placeholder="请填写自然消散核实说明（必填）…" rows={2} style={areaStyle} autoFocus />
                     <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" style={{ ...solidBtn(T.green, !!naturalReason.trim()), flex: 1, padding: "8px 0" }} disabled={!naturalReason.trim()}
-                        onClick={() => { const r = naturalReason.trim(); setPanel(null); setNaturalReason(""); act.naturalClose(c.id, r) }}>确认自然消散结案</button>
+                      <button
+                        type="button"
+                        style={{ ...solidBtn(T.green, !!naturalReason.trim()), flex: 1, padding: "8px 0" }}
+                        disabled={!naturalReason.trim()}
+                        onClick={() => {
+                          const r = naturalReason.trim()
+                          setPanel(null); setNaturalReason("")
+                          act.naturalClose(c.id, r)
+                          onActionDone?.(`案件 #${c.id} 已确认自然消散结案`)
+                        }}
+                      >确认自然消散结案</button>
                       <button type="button" style={{ ...ghostBtn(T.textMuted, T.border), width: 76 }} onClick={() => { setPanel(null); setNaturalReason("") }}>取消</button>
                     </div>
                   </div>
@@ -793,14 +898,21 @@ export default function AcceptDetail({
                   <>
                     <button
                       type="button"
-                      style={solidBtn(T.primary, !!orgId)}
-                      disabled={!orgId}
+                      style={solidBtn(T.primary, !!orgId && !postRes.mismatchWarning)}
+                      disabled={!orgId || !!postRes.mismatchWarning}
                       onClick={handleConfirmDispatch}
                     >
                       ✓ 确认立案并派发（推送至治理 App 处置）
                     </button>
                     {c.specialTask && (
-                      <button type="button" style={solidBtn(T.green, true)} onClick={() => act.acceptSpecialNoIssue(c.id)}>
+                      <button
+                        type="button"
+                        style={solidBtn(T.green, true)}
+                        onClick={() => {
+                          act.acceptSpecialNoIssue(c.id)
+                          onActionDone?.(`专项案件 #${c.id} 已确认无问题归档`)
+                        }}
+                      >
                         专项核查无问题（直接归档）
                       </button>
                     )}
@@ -809,7 +921,7 @@ export default function AcceptDetail({
                       <button type="button" style={subActionBtn(T.red)} onClick={() => setPanel("invalid")}>不予立案</button>
                       <button type="button" style={subActionBtn(T.amber)} onClick={() => setPanel("void")}>申请作废</button>
                       {tenantHasAction(t, "accept:review") && (
-                        <button type="button" style={subActionBtn(T.primary)} onClick={() => act.acceptDutyReview(c.id)}>转值班长复核</button>
+                        <button type="button" style={subActionBtn(T.primary)} onClick={() => setPanel("duty")}>转值班长复核</button>
                       )}
                     </div>
                   </>

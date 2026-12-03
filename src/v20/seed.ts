@@ -340,33 +340,40 @@ export function seedDC(): TenantState {
       ],
     }))
   }
-  // DC-2026-8004 ④ 待结案核查池（未认领，林峰在「待核查」点向 Agent 认领即可获取）
+  // DC-2026-8004 ④ 待结案核查池（AI 相机上报 + 经历 1 次退回重办的第 2 轮待审，供同机位卷帘滑块对比与多轮打回体验）
   {
-    const t = hAgo(5)
+    const t = hAgo(5.4)
     cases.push(mk({
-      id: "DC-2026-8004", sources: [src("摄像头识别", "SRC-A344", [img("trash-before"), img("trash-during")], t)],
+      id: "DC-2026-8004", sources: [src("摄像头识别", "SRC-A344", [img("trash-during"), img("trash-before")], t)],
       source: "摄像头识别", type: { category: "市容环境", major: "市容环境", minor: "垃圾满溢" },
-      level: "一般", locationDesc: "安乐林路 12 号院桶站", spatialUnit: "永外街道", gridName: "永外-03网格", path: "大循环",
+      level: "较重", locationDesc: "安乐林路 12 号院桶站", spatialUnit: "永外街道", gridName: "永外-03网格", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_DISTRICT_CLOSE", createdAt: t,
       acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
       camera: "安乐林路-北-02 相机",
-      disposeRounds: 1,
-      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(4), note: "已安排清运车到场，满溢垃圾全部清运，桶身复位并冲洗地面。", imgs: [img("trash-after")], aiDrafted: true }],
+      disposeRounds: 2, returnedCount: 1,
+      rounds: [
+        { round: 1, handlerId: "u-wanglei", at: hAgo(4.6), note: "已安排清运车清掏主垃圾桶。", imgs: [img("trash-after")], aiDrafted: true },
+        { round: 2, handlerId: "u-wanglei", at: hAgo(1.4), note: "已按退回要求二次清扫桶站右侧散落垃圾袋，高压水枪冲洗地面并复位桶盖。", imgs: [img("trash-after2"), img("trash-after3")], aiDrafted: true },
+      ],
       selfCheckById: "u-wanglei",
-      aiVerdict: { text: "发生时原图、处置后上传图与相机最新抓拍三方比对：主桶已清空复位，但右后方曾有散落盲区，当前相机最新画面显示路面整洁无回潮。", suggestion: "建议核查通过结案（若需补充近景可点退补材料）", at: hAgo(3.6) },
+      aiVerdict: { text: "同机位「发生中 vs 相机最新」能量比对：原识别框位置垃圾满溢与右侧散落物已完全消失，与第 2 轮重办上传图一致。", suggestion: "建议确认完成并结案（可拖动左侧滑块核验原识别框位置）", at: hAgo(1.1) },
       sla: [
-        seg("处置", "处置轮次1", hAgo(4.6), hAgo(4)),
-        seg("核查", "结案审核", hAgo(3.6), null),
+        seg("处置", "处置轮次1", hAgo(5.1), hAgo(4.6)),
+        seg("核查", "结案审核（第1轮）", hAgo(4.4), hAgo(3.9)),
+        seg("处置", "处置轮次2", hAgo(3.9), hAgo(1.4)),
+        seg("核查", "结案审核（第2轮）", hAgo(1.1), null),
       ],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", ""),
-        trace(hAgo(4.6), "u-zhaomin", "赵敏", "受理派发", "派发至 永外街道"),
-        trace(hAgo(4), "u-wanglei", "王磊", "App 提交处置结果", "第 1 轮处置"),
-        trace(hAgo(3.8), "u-wanglei", "王磊", "本单位自核通过", ""),
-        trace(hAgo(3.6), "u-chenjing", "陈静", "单位申请结案", "进入 Agent 待核查池"),
+        trace(hAgo(5.1), "u-zhaomin", "赵敏", "受理派发", "派发至 永外街道"),
+        trace(hAgo(4.6), "u-wanglei", "王磊", "App 提交第 1 轮处置", "清掏主垃圾桶"),
+        trace(hAgo(3.9), "u-linfeng", "林峰", "核查退回重做", "桶站右侧地面仍有散落白色垃圾袋未扫净，请彻底清扫冲洗后重传"),
+        trace(hAgo(1.4), "u-wanglei", "王磊", "App 提交第 2 轮处置", "二次清扫右侧散落物并冲洗地面"),
+        trace(hAgo(1.1), "u-chenjing", "陈静", "单位申请结案", "进入 Agent 待核查池"),
       ],
       verifyLogs: [
-        { id: nid("vl"), round: 1, stage: "AI 预审", actorId: "sys", actorName: "AI 核查 Agent", action: "三图比对完成", aiComment: "主桶清空复位，相机最新画面确认无复发。", at: hAgo(3.6) },
+        { id: nid("vl"), round: 1, stage: "区级审核结案", actorId: "u-linfeng", actorName: "林峰", action: "未完成，退回重做", note: "桶站右侧地面仍有散落白色垃圾袋未扫净，请彻底清扫冲洗后重传。", at: hAgo(3.9) },
+        { id: nid("vl"), round: 2, stage: "AI 复核", actorId: "sys", actorName: "AI 核查 Agent", action: "同机位复核完成", aiComment: "原识别框映射区域已净空，未见回潮。", at: hAgo(1.1) },
       ],
     }))
   }
