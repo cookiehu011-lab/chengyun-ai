@@ -470,10 +470,10 @@ export default function VerifyDetail({
               /* 左右等高同屏双图比对：左固定发生时原图，右自由切换 处置上传 / 相机最新 / 核查上报 */
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 {/* 左窗：发生时原图 */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: 26 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 800, color: T.red }}>① 事件发生时原图</span>
-                    <span style={{ fontSize: 10.5, fontFamily: T.mono, color: T.textMuted }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, minHeight: 28 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 800, color: T.red, whiteSpace: "nowrap", flexShrink: 0 }}>① 发生时原图</span>
+                    <span style={{ fontSize: 10.5, fontFamily: T.mono, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {cur.source} · {fmtTime(occur?.at ?? cur.createdAt)}
                     </span>
                   </div>
@@ -486,12 +486,12 @@ export default function VerifyDetail({
                 </div>
 
                 {/* 右窗：核查三源切换 */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, height: 26, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, minHeight: 28, flexWrap: "wrap" }}>
                     {([
-                      { k: "after", label: `② 处置上传 (${gridUrls.length})` },
-                      { k: "camera", label: "③ 相机最新抓拍" },
-                      { k: "field", label: `④ 核查上报 (${fieldUrls.length})` },
+                      { k: "after", label: `② 处置上传(${gridUrls.length})` },
+                      { k: "camera", label: "③ 相机抓拍" },
+                      { k: "field", label: `④ 核查上报(${fieldUrls.length})` },
                     ] as const).map(tb => {
                       const on = rightSrc === tb.k
                       return (
@@ -500,7 +500,8 @@ export default function VerifyDetail({
                           type="button"
                           onClick={() => { setRightSrc(tb.k); setRightIdx(0) }}
                           style={{
-                            padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: on ? 700 : 600, cursor: "pointer",
+                            padding: "2px 7px", borderRadius: 999, fontSize: 10.5, fontWeight: on ? 700 : 600, cursor: "pointer",
+                            whiteSpace: "nowrap",
                             color: on ? T.green : T.textMuted,
                             backgroundColor: on ? withAlpha(T.green, 0.12) : "transparent",
                             border: `1px solid ${on ? withAlpha(T.green, 0.38) : T.border}`,

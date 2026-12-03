@@ -216,13 +216,33 @@ export function TextArea(p: React.TextareaHTMLAttributes<HTMLTextAreaElement> & 
   const { err, ...rest } = p
   return <textarea {...rest} style={{ ...inputStyle(err), height: "auto", minHeight: 64, padding: "8px 11px", resize: "vertical", ...p.style }} />
 }
-export function Select(p: React.SelectHTMLAttributes<HTMLSelectElement> & { err?: boolean }) {
-  const { err, style, children, ...rest } = p
+export interface SelectOption {
+  value: string
+  label: string
+  disabled?: boolean
+}
+
+export function Select(
+  p: Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & {
+    err?: boolean
+    options?: SelectOption[]
+    onChange?: ((v: string) => void) | React.ChangeEventHandler<HTMLSelectElement>
+  },
+) {
+  const { err, style, children, options, onChange, ...rest } = p
   const widthStyle = style?.width ?? "100%"
   return (
     <div style={{ position: "relative", display: "inline-flex", alignItems: "center", width: widthStyle, flex: style?.flex, minWidth: style?.minWidth, flexShrink: style?.flexShrink }}>
       <select
         {...rest}
+        onChange={e => {
+          if (!onChange) return
+          if (options) {
+            ;(onChange as (v: string) => void)(e.target.value)
+          } else {
+            ;(onChange as React.ChangeEventHandler<HTMLSelectElement>)(e)
+          }
+        }}
         style={{
           ...inputStyle(err),
           ...style,
@@ -234,7 +254,13 @@ export function Select(p: React.SelectHTMLAttributes<HTMLSelectElement> & { err?
           cursor: rest.disabled ? "not-allowed" : "pointer",
         }}
       >
-        {children}
+        {options
+          ? options.map(o => (
+              <option key={o.value} value={o.value} disabled={o.disabled}>
+                {o.label}
+              </option>
+            ))
+          : children}
       </select>
       <svg
         width="12"

@@ -202,9 +202,7 @@ export function seedDC(): TenantState {
 
   /* —— 预置演示案件：公共池默认在 Agent 待分配池中，坐席点击「向 Agent 认领」后进个人列表 —— */
   const cases: CaseRec[] = []
-  const mk = (c: Partial<CaseRec> & Pick<CaseRec, "id" | "sources" | "source" | "type" | "level" | "locationDesc" | "spatialUnit" | "path" | "status" | "subStage" | "createdAt">): CaseRec => ({
-    disposeRounds: 0, returnedCount: 0, rounds: [], fieldReturns: [], verifyLogs: [], timeline: [], coordNotes: [], sla: [], ...c,
-  })
+  const mk = mkCase
 
   // DC-2026-8001 待受理池（Agent 已预填永外街道 + 严重等级，疑似同案 8009）
   {
