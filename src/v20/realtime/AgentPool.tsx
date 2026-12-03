@@ -14,11 +14,11 @@ const POOL_LIST_LIMIT = 30
 type PoolKey = "accept" | "dispose" | "verify" | "field" | "void"
 
 const POOL_META: { key: PoolKey; label: string; color: string; rgb: string; hint: string }[] = [
-  { key: "accept", label: "等待受理", color: T.primary, rgb: T.primaryRGB, hint: "含待领取 / 受理办理中 / 值班长复核" },
-  { key: "dispose", label: "等待处置反馈", color: T.green, rgb: T.greenRGB, hint: "含待岗位认领 / 现场处置中" },
-  { key: "verify", label: "等待核查", color: T.purple, rgb: T.purpleRGB, hint: "含单位自核 / 申请结案 / 区级终审 / 待补齐材料" },
-  { key: "field", label: "等待外场核查", color: T.amber, rgb: T.amberRGB, hint: "核查计时暂停 · 待外场核查员回传" },
-  { key: "void", label: "等待作废审核", color: T.red, rgb: T.redRGB, hint: "计时暂停 · 待审核人审批作废申请" },
+  { key: "accept", label: "等待受理", color: T.primary, rgb: T.primaryRGB, hint: "含 Agent 待受理池 / 已认领受理中 / 值班长复核" },
+  { key: "dispose", label: "等待处置反馈", color: T.green, rgb: T.greenRGB, hint: "含治理 App 待认领 / App 现场处置中" },
+  { key: "verify", label: "等待核查", color: T.purple, rgb: T.purpleRGB, hint: "含单位自核 / Agent 终审池 / 已认领核查中 / 待补料" },
+  { key: "field", label: "等待核查上报", color: T.amber, rgb: T.amberRGB, hint: "核查计时暂停 · 待治理 App 外场实勘核查上报" },
+  { key: "void", label: "等待作废审核", color: T.red, rgb: T.redRGB, hint: "计时暂停 · 含 Agent 待作废池 / 审核人裁定中" },
 ]
 
 const DECIDE_BY_SUB: Record<SubStage, string> = {

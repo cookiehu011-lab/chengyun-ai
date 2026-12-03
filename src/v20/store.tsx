@@ -1,12 +1,12 @@
 // V2.0 全局响应式 Store：Web 六模块与右侧治理 App 仿真器实时共享同一份状态。
-// 状态机严格对照《01-状态机与14项动作交互规格》回退落点真值表实现。
+// 内置三池 Agent 批次认领（待受理 / 待核查 / 待作废审核）、超时 T 自动回收重分与定向回流直达机制。
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import type {
   Account, ActionCode, CaseRec, CloseResult, DisposeRound, LoopPath, MainStatus,
-  MatchResult, Post, RoleDef, SlaSegment, SourceRec, TenantState, TenantTemplate, VerifyLog,
+  MatchResult, Post, RoleDef, SlaSegment, SourceRec, TenantState, TenantTemplate, V20State, VerifyLog,
 } from "./types"
 import { buildInitialState, buildTenant } from "./seed"
-import { matchDispatchRule, orgSubtree, resolvePost } from "./matching"
+import { matchDispatchRule, orgSubtree, postCoversArea, postCoversEvent, resolvePost, ruleEventsOf } from "./matching"
 
 /* ───────────────────────── 基础工具 ───────────────────────── */
 
@@ -16,16 +16,14 @@ const aName = (t: TenantState, id?: string) => t.accounts.find(a => a.id === id)
 const H = 3600_000
 
 function addTrace(c: CaseRec, t: TenantState, actorId: string, action: string, detail?: string) {
-  c.timeline.push({ id: uid("tr"), at: Date.now(), actorId, actorName: aName(t, actorId), action, detail })
+  c.timeline.push({ id: uid("tr"), at: Date.now(), actorId, actorName: actorId === "agent" ? "治理 Agent" : aName(t, actorId), action, detail })
 }
 function addLog(c: CaseRec, round: number, stage: string, actorId: string, actorName: string, action: string, extra?: Partial<VerifyLog>) {
   c.verifyLogs.push({ id: uid("vl"), round, stage, actorId, actorName, action, at: Date.now(), ...extra })
 }
-/** 关闭案件中所有未闭合计时段 */
 function closeOpenSegs(c: CaseRec, at = Date.now()) {
   for (const s of c.sla) if (s.end === null) s.end = at
 }
-/** 打开一段计时（自动闭合同 kind 已开段） */
 function openSeg(c: CaseRec, kind: SlaSegment["kind"], label: string, at = Date.now()) {
   for (const s of c.sla) if (s.kind === kind && s.end === null) s.end = at
   c.sla.push({ id: uid("seg"), kind, label, start: at, end: null })
@@ -41,10 +39,13 @@ export function slaFor(t: TenantState, c: CaseRec): { disposal: number | null; c
     hit("minor", c.type.minor) ?? hit("major", c.type.major) ?? hit("category", c.type.category) ??
     rows.find(r => r.events.some(e => e.level === "all"))
   const num = (v: string) => (v.trim() === "" ? null : Number(v))
-  return { disposal: row ? num(row.disposal) : null, check: row ? num(row.check) : null }
+  if (row) return { disposal: num(row.disposal), check: num(row.check) }
+  if (t.defaultSla?.enabled) {
+    return { disposal: num(t.defaultSla.disposal), check: num(t.defaultSla.check) }
+  }
+  return { disposal: null, check: null }
 }
 
-/** 当前阶段是否超时（处置阶段看 disposal，核查阶段看 check） */
 export function isOverdue(t: TenantState, c: CaseRec): boolean {
   if (c.status === "ENDED" || c.mergedInto) return false
   const lim = slaFor(t, c)
@@ -57,11 +58,9 @@ export function isOverdue(t: TenantState, c: CaseRec): boolean {
   return false
 }
 
-/** 总自然历时（ms） */
 export function naturalMs(c: CaseRec): number {
   return Math.max(0, (c.endedAt ?? Date.now()) - c.createdAt)
 }
-/** 有效办理耗时 = 总自然历时 − 作废审核/外场核查暂停段 */
 export function effectiveMs(c: CaseRec): number {
   let paused = 0
   for (const s of c.sla) if (s.pausedBy && s.end != null) paused += s.end - s.start
@@ -75,7 +74,7 @@ export function fmtDur(ms: number): string {
   return `${Math.floor(h / 24)}天${h % 24}小时`
 }
 
-/* ───────────────────────── 权限与可见域 ───────────────────────── */
+/* ───────────────────────── 权限、岗位匹配与可见域 ───────────────────────── */
 
 export function accountRole(t: TenantState, accountId: string | undefined): RoleDef | undefined {
   const acc = t.accounts.find(a => a.id === accountId)
@@ -99,16 +98,20 @@ export function accountTag(t: TenantState, accountId: string | undefined): strin
 export function can(t: TenantState, accountId: string | undefined, code: ActionCode): boolean {
   return accountRole(t, accountId)?.actions.includes(code) ?? false
 }
-/** 租户是否具备某原子动作能力的角色（如江宁无 accept:review → 自动隐藏转值班长按钮） */
 export function tenantHasAction(t: TenantState, code: ActionCode): boolean {
   return t.roles.some(r => r.actions.includes(code))
 }
-/** 租户是否有"本单位自核"环节 */
 export function tenantHasSelfCheck(t: TenantState): boolean {
   return t.roles.some(r => r.actions.includes("verify:self_check"))
 }
 
-/** 区级全见判定：根组织、区/运营中心、根直属单位、根直属科室 */
+/** 校验当前账号所属岗位是否覆盖该案件的事件类型与空间范围（用于 Agent 认领分配过滤） */
+export function accountMatchesCaseScope(t: TenantState, accountId: string | undefined, c: CaseRec): boolean {
+  const post = accountPost(t, accountId)
+  if (!post) return false
+  return postCoversEvent(post, c.type) && postCoversArea(t, post, c.spatialUnit)
+}
+
 export function isOrgWide(t: TenantState, orgId: string): boolean {
   const o = t.orgs.find(x => x.id === orgId)
   if (!o) return false
@@ -126,13 +129,64 @@ export function caseVisibleTo(t: TenantState, accountId: string | undefined, c: 
 }
 export const inStatus = (c: CaseRec, st: MainStatus) => c.status === st && !c.mergedInto
 
+/* ───────────────────────── Agent 三池待领计算与剩余保护时间 ───────────────────────── */
+
+export function claimConfigOf(t: TenantState, poolId: "accept" | "check" | "void") {
+  const row = t.claims.find(x => x.id === poolId)
+  return {
+    count: row?.count ?? 5,
+    reclaimMinutes: row?.reclaimMinutes ?? (poolId === "accept" ? 30 : poolId === "check" ? 45 : 60),
+    autoReclaim: row?.autoReclaim ?? true,
+  }
+}
+
+/** 当前账号在三大公共池中可认领的待分配池案件列表 */
+export function claimableCasesInPool(t: TenantState, accountId: string | undefined, poolId: "accept" | "check" | "void"): CaseRec[] {
+  if (!accountId) return []
+  if (poolId === "accept") {
+    if (!can(t, accountId, "accept:dispatch")) return []
+    return t.cases.filter(c => !c.mergedInto && c.subStage === "ACCEPT_POOL" && !c.acceptorId && accountMatchesCaseScope(t, accountId, c))
+  }
+  if (poolId === "check") {
+    if (!can(t, accountId, "verify:approve_close")) return []
+    return t.cases.filter(c => !c.mergedInto && c.subStage === "VERIFY_DISTRICT_CLOSE" && !c.verifyReviewerId && accountMatchesCaseScope(t, accountId, c))
+  }
+  if (!can(t, accountId, "verify:approve_void")) return []
+  return t.cases.filter(c =>
+    !c.mergedInto &&
+    (c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") &&
+    !c.voidReviewerId &&
+    c.voidApplicantId !== accountId &&
+    accountMatchesCaseScope(t, accountId, c),
+  )
+}
+
+/** 计算某已认领案件的剩余保护毫秒数（回流单或关闭自动回收时返回 null） */
+export function claimRemainingMs(t: TenantState, c: CaseRec): number | null {
+  if (c.isReflow) return null
+  if (c.subStage === "ACCEPT_HANDLING" && c.acceptClaimedAt) {
+    const cfg = claimConfigOf(t, "accept")
+    if (!cfg.autoReclaim) return null
+    return Math.max(0, cfg.reclaimMinutes * 60_000 - (Date.now() - c.acceptClaimedAt))
+  }
+  if (c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId && c.verifyClaimedAt) {
+    const cfg = claimConfigOf(t, "check")
+    if (!cfg.autoReclaim) return null
+    return Math.max(0, cfg.reclaimMinutes * 60_000 - (Date.now() - c.verifyClaimedAt))
+  }
+  if ((c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId && c.voidClaimedAt) {
+    const cfg = claimConfigOf(t, "void")
+    if (!cfg.autoReclaim) return null
+    return Math.max(0, cfg.reclaimMinutes * 60_000 - (Date.now() - c.voidClaimedAt))
+  }
+  return null
+}
+
 /* ───────────────────────── 配置防呆与辖区契约 ───────────────────────── */
 
 export type RefCheckKind = "org" | "post" | "role" | "standard"
 
-/** 删除组织/岗位/角色或停用事件标准前的防呆校验（含「在途案件引用」硬拦截，供按钮置灰 + title） */
 export function refCheck(t: TenantState, kind: RefCheckKind, id: string): { ok: boolean; reason?: string } {
-  // 在途案件：处于未归档环节且非并案从属单
   const live = (c: CaseRec) => c.status !== "ENDED" && !c.mergedInto
   const reasons: string[] = []
   if (kind === "org") {
@@ -148,8 +202,8 @@ export function refCheck(t: TenantState, kind: RefCheckKind, id: string): { ok: 
   } else if (kind === "standard") {
     const std = t.stds.find(x => x.id === id)
     if (std) {
-      if (t.rules.some(r => r.event.level !== "none" && r.event.level !== "all" && r.event.value === std.minor)) reasons.push("被派发规则引用")
-      if (t.slas.some(r => r.events.some(e => e.level !== "none" && e.level !== "all" && e.value === std.minor))) reasons.push("被 SLA 时限引用")
+      if (t.rules.some(r => ruleEventsOf(r).some(e => e.level === "minor" && e.value === std.minor))) reasons.push("被派发规则引用")
+      if (t.slas.some(r => r.events.some(e => e.level === "minor" && e.value === std.minor))) reasons.push("被时限配置引用")
       if (t.cases.some(c => c.type.minor === std.minor && live(c))) reasons.push("存在在途案件")
     }
   }
@@ -157,7 +211,6 @@ export function refCheck(t: TenantState, kind: RefCheckKind, id: string): { ok: 
   return { ok: false, reason: `${reasons.join("；")}，禁止删除` }
 }
 
-/** 按账号管辖范围返回案件（街道账号=其组织辖区，含本单位终态；区级/超管=全部）；复用 caseVisibleTo 再按辖区过滤 */
 export function casesInScope(t: TenantState, accountId: string | undefined): CaseRec[] {
   const acc = t.accounts.find(a => a.id === accountId)
   if (!acc) return []
@@ -167,7 +220,6 @@ export function casesInScope(t: TenantState, accountId: string | undefined): Cas
   return cs.filter(c => scope.has(c.orgId ?? ""))
 }
 
-/** 工作台案号查询权限拦截：案号存在但不属于当前账号辖区时不放行 */
 export function workbenchGuard(t: TenantState, accountId: string | undefined, query: string): { allowed: boolean; message?: string } {
   const q = query.trim()
   if (!q) return { allowed: true }
@@ -176,7 +228,6 @@ export function workbenchGuard(t: TenantState, accountId: string | undefined, qu
   return { allowed: false, message: "当前账号无权查看其他辖区案卷" }
 }
 
-/** SLA 汇总：自然总历时 / 有效办理耗时 / 已暂停扣除与明细（口径与 effectiveMs 一致：作废待审暂停处置计时、外场核查暂停核查计时；退回重办/退补不暂停） */
 export function slaSummary(c: CaseRec): {
   totalText: string
   effectiveText: string
@@ -192,12 +243,12 @@ export function slaSummary(c: CaseRec): {
   return { totalText: fmtDur(total), effectiveText: fmtDur(eff), pausedText: fmtDur(paused), pauseItems }
 }
 
-/* ───────────────────────── 列表过滤与统计 ───────────────────────── */
+/* ───────────────────────── Agent 处理池（全量在途监控） ───────────────────────── */
 
 export function agentPool(t: TenantState, accountId: string) {
   const cs = t.cases.filter(c => !c.mergedInto && c.status !== "ENDED" && caseVisibleTo(t, accountId, c))
   const g = (f: (c: CaseRec) => boolean) => cs.filter(f)
-  const accept = g(c => c.status === "PENDING_ACCEPT")
+  const accept = g(c => c.status === "PENDING_ACCEPT" && c.subStage !== "ACCEPT_VOID_REVIEW")
   const dispose = g(c => c.status === "PENDING_DISPOSE")
   const verify = g(c => c.status === "PENDING_VERIFY" && !["VERIFY_FIELD_CHECK", "VERIFY_VOID_REVIEW"].includes(c.subStage))
   const field = g(c => c.subStage === "VERIFY_FIELD_CHECK")
@@ -205,28 +256,30 @@ export function agentPool(t: TenantState, accountId: string) {
   const acc = t.accounts.find(a => a.id === accountId)
   const mine = g(c =>
     (c.subStage === "ACCEPT_HANDLING" && c.acceptorId === accountId) ||
+    (c.subStage === "ACCEPT_DUTY_REVIEW" && can(t, accountId, "accept:review")) ||
     (c.subStage === "DISPOSE_DOING" && c.handlerId === accountId) ||
     (c.subStage === "VERIFY_WAIT_SUPPLEMENT" && !!acc && c.orgId === acc.orgId) ||
-    (c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === accountId))
+    (c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === accountId) ||
+    ((c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId === accountId))
   const claimable =
-    g(c => c.subStage === "ACCEPT_POOL" && can(t, accountId, "accept:dispatch")).length +
-    g(c => c.subStage === "DISPOSE_WAIT_CLAIM" && can(t, accountId, "dispose:execute") && caseVisibleTo(t, accountId, c)).length
+    claimableCasesInPool(t, accountId, "accept").length +
+    claimableCasesInPool(t, accountId, "check").length +
+    claimableCasesInPool(t, accountId, "void").length
   const cnt = (arr: CaseRec[]) => ({ total: arr.length, overdue: arr.filter(c => isOverdue(t, c)).length })
   return {
     all: cs,
     mineCount: mine.length,
     claimableCount: claimable,
     groups: [
-      { key: "accept", label: "等待受理", ...cnt(accept), cases: accept },
-      { key: "dispose", label: "等待单位处置", sub: "含待认领 / 处置中", ...cnt(dispose), cases: dispose },
-      { key: "verify", label: "等待核查", sub: "含自核 / 区级终审 / 待补齐", ...cnt(verify), cases: verify },
-      { key: "field", label: "等待外场核查", ...cnt(field), cases: field },
-      { key: "void", label: "等待作废审核", ...cnt(voiding), cases: voiding },
+      { key: "accept", label: "等待受理", sub: "含 Agent 池待认领 / 受理中", ...cnt(accept), cases: accept },
+      { key: "dispose", label: "等待处置反馈", sub: "App 端待认领 / 现场处置中", ...cnt(dispose), cases: dispose },
+      { key: "verify", label: "等待核查", sub: "含单位自核 / Agent 终审池 / 待补齐", ...cnt(verify), cases: verify },
+      { key: "field", label: "等待核查上报", sub: "App 端外场实勘回传中", ...cnt(field), cases: field },
+      { key: "void", label: "等待作废审核", sub: "含 Agent 待作废池 / 裁定中", ...cnt(voiding), cases: voiding },
     ],
   }
 }
 
-/** 治理质量统计口径：合案从属单不计；街道/属地闭环单列，不入区级立案考核分母 */
 export function resultStats(t: TenantState) {
   const ended = t.cases.filter(c => c.status === "ENDED" && !c.mergedInto)
   const by = (r: CloseResult) => ended.filter(c => c.result === r).length
@@ -246,7 +299,6 @@ export function resultStats(t: TenantState) {
 
 /* ───────────────────────── Action 实现 ───────────────────────── */
 
-/** 作废申请原因统一选项（供各阶段作废入口快选/下拉；「重复立案」可附带关联保留主案号） */
 export const VOID_REASON_OPTIONS = [
   "非本辖区",
   "不属职权范围",
@@ -265,37 +317,100 @@ export interface RegisterInput {
   imgs: string[]
   reporter?: string
   desc?: string
-  /** 外部源单号（如 WX-20261130-092）；提供后同渠道+同源单号重复登记将被幂等拦截 */
   sourceNo?: string
 }
 
-/** registerCase 返回：created=新建立案；duplicate=重复拦截（材料已并入原事件，caseId 为原案） */
 export interface RegisterResult {
   kind: "created" | "duplicate"
   caseId: string
-  /** 供 UI 直接提示的中文文案 */
   message: string
 }
 
 type Mut = (fn: (s: V20State) => void) => void
-import type { V20State } from "./types"
+
+/** 执行一次超时未办自动回收检查，返回回收数量 */
+function sweepExpiredClaimsInTenant(t: TenantState, nowMs = Date.now()): number {
+  let reclaimed = 0
+  const accCfg = claimConfigOf(t, "accept")
+  const chkCfg = claimConfigOf(t, "check")
+  const voidCfg = claimConfigOf(t, "void")
+
+  for (const c of t.cases) {
+    if (c.status === "ENDED" || c.mergedInto || c.isReflow) continue
+    if (accCfg.autoReclaim && c.subStage === "ACCEPT_HANDLING" && c.acceptorId && c.acceptClaimedAt) {
+      if (nowMs - c.acceptClaimedAt >= accCfg.reclaimMinutes * 60_000) {
+        const prevName = aName(t, c.acceptorId)
+        c.acceptorId = undefined
+        c.acceptClaimedAt = undefined
+        c.subStage = "ACCEPT_POOL"
+        addTrace(c, t, "agent", "认领超时自动回收", `原认领人 ${prevName} 超过 ${accCfg.reclaimMinutes} 分钟未办理，Agent 已收回待受理池重新分配`)
+        reclaimed++
+      }
+    } else if (chkCfg.autoReclaim && c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId && c.verifyClaimedAt) {
+      if (nowMs - c.verifyClaimedAt >= chkCfg.reclaimMinutes * 60_000) {
+        const prevName = aName(t, c.verifyReviewerId)
+        c.verifyReviewerId = undefined
+        c.verifyClaimedAt = undefined
+        addTrace(c, t, "agent", "认领超时自动回收", `原认领人 ${prevName} 超过 ${chkCfg.reclaimMinutes} 分钟未办理，Agent 已收回待核查池重新分配`)
+        reclaimed++
+      }
+    } else if (voidCfg.autoReclaim && (c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId && c.voidClaimedAt) {
+      if (nowMs - c.voidClaimedAt >= voidCfg.reclaimMinutes * 60_000) {
+        const prevName = aName(t, c.voidReviewerId)
+        c.voidReviewerId = undefined
+        c.voidClaimedAt = undefined
+        addTrace(c, t, "agent", "认领超时自动回收", `原认领人 ${prevName} 超过 ${voidCfg.reclaimMinutes} 分钟未办理，Agent 已收回待作废池重新分配`)
+        reclaimed++
+      }
+    }
+  }
+  return reclaimed
+}
 
 function makeActions(mut: Mut) {
   const T = (s: V20State) => s.tenants[s.currentTenantId]
   const caseOf = (t: TenantState, id: string) => t.cases.find(c => c.id === id)
 
   return {
-    /* —— 顶栏控制器 —— */
-    switchTenant(id: string) { mut(s => { s.currentTenantId = id; s.webAccountId = defaultWebAccount(s.tenants[id]); s.appAccountId = defaultAppAccount(s.tenants[id]) }) },
+    /* —— 顶栏与双端控制器 —— */
+    switchTenant(id: string) {
+      mut(s => {
+        s.currentTenantId = id
+        s.webAccountId = defaultWebAccount(s.tenants[id])
+        s.appAccountId = defaultAppAccount(s.tenants[id])
+        s.appFocusCaseId = null
+      })
+    },
     switchWeb(id: string) { mut(s => { s.webAccountId = id }) },
     switchApp(id: string) { mut(s => { s.appAccountId = id }) },
-    toggleApp(v?: boolean) { mut(s => { s.appOpen = v ?? !s.appOpen }) },
+    toggleApp(v?: boolean, focusCaseId?: string | null) {
+      mut(s => {
+        s.appOpen = v ?? !s.appOpen
+        if (focusCaseId !== undefined) s.appFocusCaseId = focusCaseId
+        // 若指定了目标案件且有对应经办人/单位处置人，自动帮演示切到可办理该单的 App 账号
+        if (focusCaseId && s.appOpen) {
+          const t = T(s)
+          const c = caseOf(t, focusCaseId)
+          if (c) {
+            if (c.subStage === "VERIFY_FIELD_CHECK") {
+              const fld = c.fieldTask?.assignedToId ?? t.accounts.find(a => a.status === "启用" && can(t, a.id, "verify:field_feedback"))?.id
+              if (fld) s.appAccountId = fld
+            } else if (c.handlerId) {
+              s.appAccountId = c.handlerId
+            } else if (c.orgId) {
+              const u = t.accounts.find(a => a.status === "启用" && a.orgId === c.orgId && can(t, a.id, "dispose:execute"))?.id
+              if (u) s.appAccountId = u
+            }
+          }
+        }
+      })
+    },
+    clearAppFocus() { mut(s => { s.appFocusCaseId = null }) },
     resetAll() {
       try { localStorage.removeItem(STORE_KEY) } catch { /* ignore */ }
       mut(s => { Object.assign(s, buildInitialState()) })
     },
 
-    /** 平台超管开户：按行业模板克隆种子租户，返回新租户 id（可直接 switchTenant 切入体验） */
     createCustomer(name: string, template: TenantTemplate): string {
       let newId = ""
       mut(s => {
@@ -308,17 +423,40 @@ function makeActions(mut: Mut) {
       return newId
     },
 
-    /** 治理配置通用写入：配置页对 t.orgs/posts/roles/accounts/rules/slas/claims/stds 的增删改 */
-    editConfig(fn: (t: TenantState) => void) { mut(s => { fn(T(s)) }) },
+    editConfig(fn: (t: TenantState) => void) {
+      mut(s => {
+        const t = T(s)
+        fn(t)
+        // 若账号被停用，立即释放其名下认领中的公共池案件回 Agent 池
+        for (const acc of t.accounts) {
+          if (acc.status === "停用") {
+            for (const c of t.cases) {
+              if (c.subStage === "ACCEPT_HANDLING" && c.acceptorId === acc.id) {
+                c.acceptorId = undefined; c.acceptClaimedAt = undefined; c.subStage = "ACCEPT_POOL"
+                addTrace(c, t, "agent", "账号停用释放", `账号 ${acc.name} 已停用，案件释放回待受理池`)
+              }
+              if (c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === acc.id) {
+                c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined
+                addTrace(c, t, "agent", "账号停用释放", `账号 ${acc.name} 已停用，案件释放回待核查池`)
+              }
+              if ((c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId === acc.id) {
+                c.voidReviewerId = undefined; c.voidClaimedAt = undefined
+                addTrace(c, t, "agent", "账号停用释放", `账号 ${acc.name} 已停用，案件释放回待作废审核池`)
+              }
+            }
+          }
+        }
+      })
+    },
 
     /* —— 全量识别 —— */
     clueValid(clueId: string) {
       mut(s => {
         const t = T(s), cl = t.clues.find(x => x.id === clueId)
         if (!cl || cl.status !== "待审核") return
-        const m = matchDispatchRule(t, "摄像头识别", { category: cl.category, major: cl.major, minor: cl.minor }, cl.spatialUnit)
+        const m = matchDispatchRule(t, "摄像头识别", { category: cl.major, major: cl.major, minor: cl.minor }, cl.spatialUnit)
         const id = takeCaseNo(t)
-        const c = blankCase(id, t, "摄像头识别", { category: cl.category, major: cl.major, minor: cl.minor }, "一般", cl.locationDesc, cl.spatialUnit, m, cl.imgs)
+        const c = blankCase(id, t, "摄像头识别", { category: cl.major, major: cl.major, minor: cl.minor }, "一般", cl.locationDesc, cl.spatialUnit, m, cl.imgs)
         applyMatch(c, m, t)
         if (cl.camera) c.camera = cl.camera
         t.cases.push(c)
@@ -330,7 +468,7 @@ function makeActions(mut: Mut) {
         const t = T(s), cl = t.clues.find(x => x.id === clueId)
         if (!cl || cl.status !== "待审核" || !reason.trim()) return
         const id = takeCaseNo(t)
-        const c = blankCase(id, t, "摄像头识别", { category: cl.category, major: cl.major, minor: cl.minor }, "一般", cl.locationDesc, cl.spatialUnit,
+        const c = blankCase(id, t, "摄像头识别", { category: cl.major, major: cl.major, minor: cl.minor }, "一般", cl.locationDesc, cl.spatialUnit,
           { status: "MATCHED", path: "大循环", org: "manual", post: "", ruleSummary: "" }, cl.imgs)
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "INVALID"
         c.endedAt = Date.now(); c.endedById = s.webAccountId
@@ -342,20 +480,67 @@ function makeActions(mut: Mut) {
       })
     },
 
-    /* —— 待受理 —— */
-    /** 批次领取：读取配置上限；上一批未清禁领；返回领取数 */
+    /* —— 三池 Agent 认领、手动释放与超时模拟回收 —— */
     claimAcceptBatch(): number {
       let got = 0
       mut(s => {
         const t = T(s), me = s.webAccountId
         if (!can(t, me, "accept:dispatch")) return
-        const busy = t.cases.some(c => c.status === "PENDING_ACCEPT" && c.subStage === "ACCEPT_HANDLING" && c.acceptorId === me)
-        if (busy) return
-        const limit = t.claims.find(x => x.id === "accept")?.count ?? 5
-        const pool = t.cases.filter(c => c.subStage === "ACCEPT_POOL" && !c.mergedInto).slice(0, limit)
+        const cfg = claimConfigOf(t, "accept")
+        const currentMine = t.cases.filter(c => !c.mergedInto && c.subStage === "ACCEPT_HANDLING" && c.acceptorId === me && !c.isReflow).length
+        const quota = Math.max(0, cfg.count - currentMine)
+        if (quota === 0) return
+        const pool = claimableCasesInPool(t, me, "accept").slice(0, quota)
+        const ts = Date.now()
         for (const c of pool) {
-          c.acceptorId = me; c.subStage = "ACCEPT_HANDLING"
-          addTrace(c, t, me, "领取受理", "")
+          c.acceptorId = me
+          c.acceptClaimedAt = ts
+          c.isReflow = false
+          c.reflowLabel = undefined
+          c.subStage = "ACCEPT_HANDLING"
+          addTrace(c, t, me, "向 Agent 认领受理", `认领保护时长 ${cfg.reclaimMinutes} 分钟`)
+          got++
+        }
+      })
+      return got
+    },
+    claimVerifyBatch(): number {
+      let got = 0
+      mut(s => {
+        const t = T(s), me = s.webAccountId
+        if (!can(t, me, "verify:approve_close")) return
+        const cfg = claimConfigOf(t, "check")
+        const currentMine = t.cases.filter(c => !c.mergedInto && c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === me && !c.isReflow).length
+        const quota = Math.max(0, cfg.count - currentMine)
+        if (quota === 0) return
+        const pool = claimableCasesInPool(t, me, "check").slice(0, quota)
+        const ts = Date.now()
+        for (const c of pool) {
+          c.verifyReviewerId = me
+          c.verifyClaimedAt = ts
+          c.isReflow = false
+          c.reflowLabel = undefined
+          addTrace(c, t, me, "向 Agent 认领核查", `认领保护时长 ${cfg.reclaimMinutes} 分钟`)
+          got++
+        }
+      })
+      return got
+    },
+    claimVoidBatch(): number {
+      let got = 0
+      mut(s => {
+        const t = T(s), me = s.webAccountId
+        if (!can(t, me, "verify:approve_void")) return
+        const cfg = claimConfigOf(t, "void")
+        const currentMine = t.cases.filter(c => !c.mergedInto && (c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId === me).length
+        const quota = Math.max(0, cfg.count - currentMine)
+        if (quota === 0) return
+        const pool = claimableCasesInPool(t, me, "void").slice(0, quota)
+        const ts = Date.now()
+        for (const c of pool) {
+          c.voidReviewerId = me
+          c.voidClaimedAt = ts
+          addTrace(c, t, me, "向 Agent 认领作废审核", `认领保护时长 ${cfg.reclaimMinutes} 分钟`)
           got++
         }
       })
@@ -365,18 +550,55 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "ACCEPT_HANDLING") return
-        c.subStage = "ACCEPT_POOL"; c.acceptorId = undefined
-        addTrace(c, t, s.webAccountId, "取消认领", "放回待受理池")
+        c.subStage = "ACCEPT_POOL"; c.acceptorId = undefined; c.acceptClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
+        addTrace(c, t, s.webAccountId, "释放回待受理池", "人工主动退回 Agent 待分配池")
       })
     },
+    verifyCancelClaim(caseId: string) {
+      mut(s => {
+        const t = T(s), c = caseOf(t, caseId)
+        if (!c || c.subStage !== "VERIFY_DISTRICT_CLOSE" || c.verifyReviewerId !== s.webAccountId) return
+        c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
+        addTrace(c, t, s.webAccountId, "释放回待核查池", "人工主动退回 Agent 待分配池")
+      })
+    },
+    voidCancelClaim(caseId: string) {
+      mut(s => {
+        const t = T(s), c = caseOf(t, caseId)
+        if (!c || (c.subStage !== "ACCEPT_VOID_REVIEW" && c.subStage !== "VERIFY_VOID_REVIEW") || c.voidReviewerId !== s.webAccountId) return
+        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
+        addTrace(c, t, s.webAccountId, "释放回待作废审核池", "人工主动退回 Agent 待分配池")
+      })
+    },
+    /** 定时检查或演示一键模拟超时回收 */
+    sweepExpiredClaims(forceSimulate = false): number {
+      let n = 0
+      mut(s => {
+        const t = T(s)
+        if (forceSimulate) {
+          // 演示快捷验证：将当前账号认领中的非回流案件时间戳拨前至超限，触发真实回收留痕
+          for (const c of t.cases) {
+            if (c.isReflow) continue
+            if (c.subStage === "ACCEPT_HANDLING" && c.acceptorId === s.webAccountId && c.acceptClaimedAt) c.acceptClaimedAt = 1
+            if (c.subStage === "VERIFY_DISTRICT_CLOSE" && c.verifyReviewerId === s.webAccountId && c.verifyClaimedAt) c.verifyClaimedAt = 1
+            if ((c.subStage === "ACCEPT_VOID_REVIEW" || c.subStage === "VERIFY_VOID_REVIEW") && c.voidReviewerId === s.webAccountId && c.voidClaimedAt) c.voidClaimedAt = 1
+          }
+        }
+        n = sweepExpiredClaimsInTenant(t, Date.now())
+      })
+      return n
+    },
+
+    /* —— 待受理业务动作 —— */
     acceptInvalid(caseId: string, reason: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_ACCEPT" || !reason.trim()) return
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "INVALID"
         c.endedAt = Date.now(); c.endedById = s.webAccountId
+        c.acceptClaimedAt = undefined
         closeOpenSegs(c)
-        addTrace(c, t, s.webAccountId, "不立案（进档案·无效）", reason)
+        addTrace(c, t, s.webAccountId, "不予立案（进档案·无效）", reason)
       })
     },
     acceptSpecialNoIssue(caseId: string) {
@@ -385,6 +607,7 @@ function makeActions(mut: Mut) {
         if (!c || c.source !== "专项点位" || c.status !== "PENDING_ACCEPT") return
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "SPECIAL_NO_ISSUE"
         c.endedAt = Date.now(); c.endedById = s.webAccountId
+        c.acceptClaimedAt = undefined
         closeOpenSegs(c)
         addTrace(c, t, s.webAccountId, "专项到点无问题（进档案）", "")
       })
@@ -393,8 +616,10 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "ACCEPT_HANDLING" || !tenantHasAction(t, "accept:review")) return
+        c.prevAcceptorId = c.acceptorId ?? s.webAccountId
+        c.acceptClaimedAt = undefined
         c.subStage = "ACCEPT_DUTY_REVIEW"
-        addTrace(c, t, s.webAccountId, "转值班长审核", "")
+        addTrace(c, t, s.webAccountId, "转值班长复核", "")
       })
     },
     dutyDecide(caseId: string, pass: boolean, note: string) {
@@ -402,35 +627,39 @@ function makeActions(mut: Mut) {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "ACCEPT_DUTY_REVIEW" || !can(t, s.webAccountId, "accept:review")) return
         c.subStage = "ACCEPT_HANDLING"
-        addTrace(c, t, s.webAccountId, pass ? "值班长复核通过" : "值班长复核驳回", note)
+        c.acceptorId = c.prevAcceptorId ?? c.acceptorId
+        c.isReflow = true
+        c.reflowLabel = pass ? "值班长复核通过回流" : "值班长退回修改"
+        c.acceptClaimedAt = undefined
+        addTrace(c, t, s.webAccountId, pass ? "值班长复核通过" : "值班长复核退回原受理人", note)
       })
     },
-    /** 受理时申请作废 → ⑤（对外状态仍停在待受理）；repeatMainNo 供「重复立案（关联保留主案）」 */
     acceptVoidApply(caseId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_ACCEPT" || !reason.trim() || !can(t, s.webAccountId, "accept:void_apply")) return
         c.voidOrigin = "FROM_ACCEPT"; c.voidApplicantId = s.webAccountId; c.voidReason = reason
+        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
         if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
         c.subStage = "ACCEPT_VOID_REVIEW"
-        addTrace(c, t, s.webAccountId, "受理时申请作废", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}（状态保持待受理，转⑤审核）`)
+        addTrace(c, t, s.webAccountId, "受理时申请作废", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}（进入 Agent 待作废审核池）`)
       })
     },
-    /** ④ 审结案阶段审核人发起作废申请 → ⑤（仍留待核查，核查计时暂停）；repeatMainNo 供「重复立案（关联保留主案）」 */
     closeVoidApply(caseId: string, byId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_VERIFY" || c.subStage !== "VERIFY_DISTRICT_CLOSE" || !reason.trim()) return
+        c.prevVerifyReviewerId = c.verifyReviewerId ?? byId
         c.subStage = "VERIFY_VOID_REVIEW"
         c.voidOrigin = "FROM_CLOSE_REVIEW"; c.voidApplicantId = byId; c.voidReason = reason
+        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
         if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
         const seg = c.sla.find(x => x.kind === "核查" && !x.end)
         if (seg) seg.pausedBy = "作废审核"
-        addTrace(c, t, byId, "申请作废（审结案阶段，转⑤审核）", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}`)
+        addTrace(c, t, byId, "申请作废（审结案阶段）", `${reason.trim()}（进入 Agent 待作废审核池）`)
       })
     },
-    /** 批准作废（强制校验：申请人本人不可自审）；重复立案作废（带 repeatMainNo）归为 FROM_REPEAT，并在主案留痕 */
-    voidApprove(caseId: string) {
+    voidApprove(caseId: string, opinion?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || !can(t, s.webAccountId, "verify:approve_void")) return
@@ -438,17 +667,17 @@ function makeActions(mut: Mut) {
         if (c.subStage !== "ACCEPT_VOID_REVIEW" && c.subStage !== "VERIFY_VOID_REVIEW") return
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "VOIDED"
         c.endedAt = Date.now(); c.endedById = s.webAccountId
+        c.voidClaimedAt = undefined
         if (c.repeatMainNo) {
           c.voidOrigin = "FROM_REPEAT"
           const main = t.cases.find(x => x.id === c.repeatMainNo && x.id !== c.id)
           if (main) addTrace(main, t, s.webAccountId, "关联副案已作废", `${c.id}（${c.voidReason ?? ""}）`)
         }
         closeOpenSegs(c)
-        addTrace(c, t, s.webAccountId, "批准作废（进档案·作废）", c.voidReason)
+        addTrace(c, t, s.webAccountId, "批准作废（进档案·作废）", opinion?.trim() ? `审核意见：${opinion.trim()}；原申请理由：${c.voidReason ?? ""}` : c.voidReason)
       })
     },
-    /** 驳回作废：受理源回①；处置源回③原承办人继续且恢复处置计时（不重走②）；审结案源回④；重复立案作废按申请阶段归位并撤销主案关联 */
-    voidReject(caseId: string) {
+    voidReject(caseId: string, opinion?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || !can(t, s.webAccountId, "verify:approve_void")) return
@@ -457,38 +686,42 @@ function makeActions(mut: Mut) {
         const applicant = c.voidApplicantId
         const repeatMainNo = c.repeatMainNo
         c.voidOrigin = undefined; c.voidApplicantId = undefined; c.voidReason = undefined; c.repeatMainNo = undefined
+        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
+        const opText = opinion?.trim() ? `（审核意见：${opinion.trim()}）` : ""
         if (c.subStage === "ACCEPT_VOID_REVIEW" && (origin === "FROM_ACCEPT" || origin === "FROM_REPEAT")) {
           c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_HANDLING"
           c.acceptorId = applicant ?? c.acceptorId
-          addTrace(c, t, s.webAccountId, "驳回作废", `${repeatMainNo ? "重复立案关联已撤销，" : ""}恢复①受理办理`)
+          c.isReflow = true; c.reflowLabel = "作废驳回回流"
+          addTrace(c, t, s.webAccountId, "驳回作废申请", `${repeatMainNo ? "重复立案关联已撤销，" : ""}定向退回原受理人办理${opText}`)
         } else if (c.subStage === "VERIFY_VOID_REVIEW" && (origin === "FROM_DISPOSE" || origin === "FROM_REPEAT")) {
           c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_DOING"
           openSeg(c, "处置", `处置轮次${Math.max(1, c.rounds.length)}（续）`)
-          addTrace(c, t, s.webAccountId, "驳回作废", `${repeatMainNo ? "重复立案关联已撤销，" : ""}回③原承办人继续处置，恢复处置计时`)
+          addTrace(c, t, s.webAccountId, "驳回作废申请", `${repeatMainNo ? "重复立案关联已撤销，" : ""}恢复原经办人继续处置并恢复计时${opText}`)
         } else if (c.subStage === "VERIFY_VOID_REVIEW" && origin === "FROM_CLOSE_REVIEW") {
           c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_DISTRICT_CLOSE"
+          c.verifyReviewerId = c.prevVerifyReviewerId ?? applicant
+          c.isReflow = true; c.reflowLabel = "作废驳回回流"
           openSeg(c, "核查", "结案审核（作废驳回后）")
-          addTrace(c, t, s.webAccountId, "驳回作废", "恢复④结案审核")
+          addTrace(c, t, s.webAccountId, "驳回作废申请", `定向恢复原核查人结案审核${opText}`)
         }
       })
     },
-    /** 受理详情：真实修改并保存事件等级 / 位置描述 / 事件小类 */
-    acceptUpdate(caseId: string, patch: { level?: CaseRec["level"]; locationDesc?: string; minor?: string }) {
+    acceptUpdate(caseId: string, patch: { level?: CaseRec["level"]; locationDesc?: string; minor?: string; spatialUnit?: string }) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_ACCEPT") return
         const parts: string[] = []
         if (patch.level && patch.level !== c.level) { c.level = patch.level; parts.push(`等级→${patch.level}`) }
         if (patch.locationDesc && patch.locationDesc.trim() && patch.locationDesc.trim() !== c.locationDesc) { c.locationDesc = patch.locationDesc.trim(); parts.push("位置描述") }
+        if (patch.spatialUnit && patch.spatialUnit !== c.spatialUnit) { c.spatialUnit = patch.spatialUnit; parts.push(`空间→${patch.spatialUnit}`) }
         const minor = patch.minor?.trim()
         if (minor && minor !== c.type.minor) {
           const std = t.stds.find(x => x.minor === minor && x.status === "启用")
-          if (std) { c.type = { category: std.category, major: std.major, minor: std.minor }; parts.push(`小类→${minor}`) }
+          if (std) { c.type = { category: std.major, major: std.major, minor: std.minor }; parts.push(`类型→${std.major}/${minor}`) }
         }
-        if (parts.length) addTrace(c, t, s.webAccountId, "修改受理信息", parts.join(" / "))
+        if (parts.length) addTrace(c, t, s.webAccountId, "核定修改立案信息", parts.join(" / "))
       })
     },
-    /** 多源同案关联：从属单并入主案，主案保留多份来源卡片，总办件只计 1 */
     mergeCase(mainId: string, subId: string) {
       mut(s => {
         const t = T(s)
@@ -505,7 +738,6 @@ function makeActions(mut: Mut) {
         addTrace(main, t, s.webAccountId, "并入同案来源", `${sub.id}（${srcs.map(x => x.sourceNo).join("、")}）`)
       })
     },
-    /** 待受理线索并入主案：线索完整凭证（来源渠道/源单号/图片/描述）追加进主案 sources，线索不再独立派单 */
     mergeClueIntoCase(clueId: string, mainCaseId: string, note: string): { ok: boolean; reason?: string } {
       let out: { ok: boolean; reason?: string } = { ok: false, reason: "线索或主案不存在" }
       mut(s => {
@@ -532,7 +764,6 @@ function makeActions(mut: Mut) {
       })
       return out
     },
-    /** 解除主案与副来源的关联：仅主案未归档时允许；副来源退回待受理池独立办理，双方均留痕 */
     unmergeSource(mainCaseId: string, sourceNo: string, reason: string): { ok: boolean; reason?: string } {
       let out: { ok: boolean; reason?: string } = { ok: false, reason: "主案不存在" }
       mut(s => {
@@ -565,7 +796,6 @@ function makeActions(mut: Mut) {
       })
       return out
     },
-    /** 确认自然消散并结案：reason 必填；进事件档案「结案-自然消散」细类，离开在途列表 */
     naturalClose(caseId: string, reason: string): { ok: boolean; reason?: string } {
       let out: { ok: boolean; reason?: string } = { ok: false, reason: "案件不存在" }
       mut(s => {
@@ -576,34 +806,54 @@ function makeActions(mut: Mut) {
         if (!reason.trim()) { out = { ok: false, reason: "自然消散原因必填" }; return }
         closeOpenSegs(c)
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "CLOSED"; c.closeKind = "自然消散"
-        c.endedAt = Date.now(); c.endedById = s.webAccountId
+        c.endedAt = Date.now(); c.endedById = s.webAccountId; c.acceptClaimedAt = undefined
         addTrace(c, t, s.webAccountId, "确认自然消散（进档案·结案·自然消散）", reason.trim())
         out = { ok: true }
       })
       return out
     },
-    /** 确认并派发给一个单位（规则预填或人工单选）→ ② */
-    dispatchCase(caseId: string, orgId: string) {
+    /** 确认立案并派发（支持同时附带预填核改项一并落库！） */
+    dispatchCase(
+      caseId: string,
+      orgId: string,
+      patch?: { level?: CaseRec["level"]; locationDesc?: string; minor?: string; note?: string },
+    ) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_ACCEPT" || !orgId || orgId === "manual") return
+        if (patch) {
+          const edits: string[] = []
+          if (patch.level && patch.level !== c.level) { c.level = patch.level; edits.push(`等级→${patch.level}`) }
+          if (patch.locationDesc && patch.locationDesc.trim() && patch.locationDesc.trim() !== c.locationDesc) { c.locationDesc = patch.locationDesc.trim(); edits.push("位置描述") }
+          if (patch.minor && patch.minor !== c.type.minor) {
+            const std = t.stds.find(x => x.minor === patch.minor && x.status === "启用")
+            if (std) { c.type = { category: std.major, major: std.major, minor: std.minor }; edits.push(`类型→${std.minor}`) }
+          }
+          if (edits.length) addTrace(c, t, s.webAccountId, "核定立案信息", edits.join(" / "))
+        }
         const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
-        const { post, postId } = resolvePost(t, orgId)
+        const { post, postId } = resolvePost(t, orgId, c.type, c.spatialUnit)
         const path: LoopPath = m.status === "MATCHED" && m.org === orgId ? m.path : "大循环"
         c.orgId = orgId; c.postId = postId; c.path = path
-        c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
+        c.acceptClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
+        // 轻量直派租户若单位仅 1 名处置人，可直接派到人进入 DISPOSE_DOING
+        const execAccs = t.accounts.filter(a => a.status === "启用" && a.orgId === orgId && can(t, a.id, "dispose:execute"))
+        if (t.meta.template === "light" && execAccs.length === 1) {
+          c.handlerId = execAccs[0].id
+          c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_DOING"
+        } else {
+          c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
+        }
         if (!c.sla.some(x => x.kind === "处置" && x.end === null)) openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
-        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派小循环" : "受理派发", `${t.orgs.find(o => o.id === orgId)?.name ?? orgId} · ${post}`)
+        const noteTail = patch?.note?.trim() ? `（派发备注：${patch.note.trim()}）` : ""
+        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派属地闭环" : "确认立案并派发", `${t.orgs.find(o => o.id === orgId)?.name ?? orgId} · ${post}${noteTail}`)
       })
     },
 
-    /* —— 中心登记 / 模拟接入 —— */
-    /** 中心登记：同渠道+同源单号幂等（重复登记不新建案，新材料并入原源单）；无源单号输入时保持原随机编号行为 */
     registerCase(input: RegisterInput): RegisterResult | undefined {
       let out: RegisterResult | undefined
       mut(s => {
         const t = T(s)
-        // 幂等拦截：查找已有同渠道+同源单号凭证（从属单已并入主案的，落到主案）
         if (input.sourceNo?.trim()) {
           const no = input.sourceNo.trim()
           const hit = t.cases.find(c => c.sources.some(x => x.source === input.source && x.sourceNo === no))
@@ -611,7 +861,6 @@ function makeActions(mut: Mut) {
           if (target) {
             const card = target.sources.find(x => x.source === input.source && x.sourceNo === no)
             if (card) {
-              // 新材料并入原源单：追加图片与补充说明，不新建案、不产生多条
               for (const im of input.imgs) if (!card.imgs.includes(im)) card.imgs.push(im)
               const add = input.desc?.trim()
               if (add && !(card.desc ?? "").includes(add)) card.desc = card.desc ? `${card.desc}；补充：${add}` : add
@@ -630,20 +879,19 @@ function makeActions(mut: Mut) {
         if (input.sourceNo?.trim()) c.sources[0].sourceNo = input.sourceNo.trim()
         applyMatch(c, m, t)
         t.cases.push(c)
-        addTrace(c, t, s.webAccountId, "中心登记接入", `${input.source} · ${input.type.minor}${input.sourceNo ? ` · ${input.sourceNo}` : ""}`)
-        out = { kind: "created", caseId: cid, message: "登记成功，已进入待受理" }
+        addTrace(c, t, s.webAccountId, "登记接入", `${input.source} · ${input.type.minor}`)
+        out = { kind: "created", caseId: cid, message: "登记成功，已进入流转池" }
       })
       return out
     },
 
-    /* —— 待处置 —— */
-    /** 岗位认领（并发唯一：认领后其他同岗成员该单消失） */
+    /* —— 待处置（实操仅在 App 端；Web 端仅保留退回/作废/升级调度） —— */
     claimDispose(caseId: string, byId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "DISPOSE_WAIT_CLAIM" || !can(t, byId, "dispose:execute")) return
         c.handlerId = byId; c.subStage = "DISPOSE_DOING"
-        addTrace(c, t, byId, "认领处置", "处置中")
+        addTrace(c, t, byId, "App 认领任务", "现场处置中")
       })
     },
     cancelDisposeClaim(caseId: string, byId: string) {
@@ -660,47 +908,47 @@ function makeActions(mut: Mut) {
         if (!c || c.status !== "PENDING_DISPOSE" || !note.trim()) return
         const acc = t.accounts.find(a => a.id === byId)
         c.coordNotes.push({ id: uid("cn"), by: byId, org: t.orgs.find(o => o.id === acc?.orgId)?.name ?? "", note: note.trim(), at: Date.now() })
-        addTrace(c, t, byId, "添加协同部门备注", note.trim())
+        addTrace(c, t, byId, "添加协同调度备注", note.trim())
       })
     },
-    /** App 提交处置结果：大循环→本单位自核（轻量客户跳过→④）；小循环→负责人核查 */
+    /** App 端提交现场处置反馈（支持未认领的同单位任务一键认领并提交） */
     submitDispose(caseId: string, byId: string, note: string, imgs: string[], aiDrafted?: boolean) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || c.subStage !== "DISPOSE_DOING" || c.handlerId !== byId || !can(t, byId, "dispose:execute")) return
+        if (!c || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage) || !can(t, byId, "dispose:execute")) return
         if (!note.trim() || imgs.length === 0) return
+        c.handlerId = byId
         const round: DisposeRound = { round: c.rounds.length + 1, handlerId: byId, at: Date.now(), note: note.trim(), imgs, aiDrafted }
         c.rounds.push(round)
         c.disposeRounds = c.rounds.length
         closeOpenSegs(c)
-        addTrace(c, t, byId, "提交处置回传", `第 ${round.round} 轮处置`)
+        addTrace(c, t, byId, "App 现场处置反馈", `第 ${round.round} 轮处置：${note.trim()}`)
         if (c.path === "小循环") {
           c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_LOCAL_LOOP"
-        } else if (tenantHasSelfCheck(t) && can(t, byId, "verify:self_check")) {
+        } else if (tenantHasSelfCheck(t) && t.accounts.some(a => a.orgId === c.orgId && can(t, a.id, "verify:self_check"))) {
           c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_UNIT_SELF"
           openSeg(c, "核查", "单位自核")
         } else {
+          // 进入中心 Agent 待核查池（未认领状态，等核查坐席向 Agent 认领）
           c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_DISTRICT_CLOSE"
-          c.verifyReviewerId = findFinalReviewer(t)
+          c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined
           openSeg(c, "核查", "结案审核")
-          addTrace(c, t, byId, "自动跳过自核", "轻量客户直进④区级审核")
+          addTrace(c, t, "agent", "进入 Agent 待核查池", "已完成处置前后影像聚合，等待核查坐席认领")
         }
       })
     },
-    /** 不在辖区退回 → ①（回待受理） */
-    returnAccept(caseId: string, byId: string) {
+    returnAccept(caseId: string, byId: string, reason?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage)) return
         if (!can(t, byId, "dispose:return_accept")) return
         closeOpenSegs(c)
         c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
-        c.acceptorId = undefined; c.orgId = undefined; c.postId = undefined; c.handlerId = undefined
+        c.acceptorId = undefined; c.acceptClaimedAt = undefined; c.orgId = undefined; c.postId = undefined; c.handlerId = undefined
         c.returnedCount++
-        addTrace(c, t, byId, "不在辖区退回", "回①待受理")
+        addTrace(c, t, byId, "不在辖区退回", reason?.trim() ? `${reason.trim()}（退回 Agent 待受理池重派）` : "退回 Agent 待受理池重派")
       })
     },
-    /** 无法处置申请作废 → ⑤（暂停处置计时，进待核查交区级；社区角色无此权限）；repeatMainNo 供「重复立案」关联保留主案 */
     disposeVoidApply(caseId: string, byId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -711,12 +959,12 @@ function makeActions(mut: Mut) {
         if (last) last.pausedBy = "作废审核"
         c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_VOID_REVIEW"
         c.voidOrigin = "FROM_DISPOSE"; c.voidApplicantId = byId; c.voidReason = reason
+        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
         if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
-        addTrace(c, t, byId, "无法处置申请作废", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}（暂停处置计时，转⑤区级审核）`)
+        addTrace(c, t, byId, "无法处置申请作废", `${reason.trim()}（暂停处置计时，进入 Agent 待作废审核池）`)
       })
     },
-    /** 小循环街道/片区负责人：转上级大循环（进①待受理，保留前段记录） */
-    escalate(caseId: string, byId: string) {
+    escalate(caseId: string, byId: string, reason?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.path !== "小循环" || !["DISPOSE_WAIT_CLAIM", "DISPOSE_DOING", "VERIFY_LOCAL_LOOP"].includes(c.subStage)) return
@@ -725,19 +973,28 @@ function makeActions(mut: Mut) {
         c.path = "大循环"
         c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
         c.orgId = undefined; c.postId = undefined; c.handlerId = undefined; c.acceptorId = undefined
-        addTrace(c, t, byId, "转上级大循环", "进①待受理（保留前段处置记录）")
+        addTrace(c, t, byId, "属地转上级协调", reason?.trim() ? `${reason.trim()}（进入中心待受理池）` : "进入中心待受理池（保留前段处置记录）")
       })
     },
-    /* —— 核查 —— */
+
+    /* —— 核查与结案 —— */
     selfCheckPass(caseId: string, byId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "VERIFY_UNIT_SELF" || !can(t, byId, "verify:self_check")) return
-        c.selfCheckById = byId; c.subStage = "VERIFY_WAIT_APPLY_CLOSE"
-        addTrace(c, t, byId, "自核通过", "待所属街道/部门申请结案")
+        c.selfCheckById = byId
+        // 若当前账号同时具备申请结案权限，支持一步并提进入 Agent 待核查池
+        if (can(t, byId, "verify:apply_close")) {
+          c.subStage = "VERIFY_DISTRICT_CLOSE"
+          c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined
+          if (!c.sla.some(x => x.kind === "核查" && x.end === null)) openSeg(c, "核查", "结案审核")
+          addTrace(c, t, byId, "本单位自核通过并申请结案", "进入中心 Agent 待核查池")
+        } else {
+          c.subStage = "VERIFY_WAIT_APPLY_CLOSE"
+          addTrace(c, t, byId, "自核通过", "待所属街道/部门主管申请结案")
+        }
       })
     },
-    /** 自核不通过：→ ② 回待处置池，清空原认领人 */
     selfCheckFail(caseId: string, byId: string, note: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -746,58 +1003,58 @@ function makeActions(mut: Mut) {
         c.selfCheckById = undefined; c.handlerId = undefined
         c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
         addLog(c, Math.max(1, c.rounds.length), "本单位自核", byId, aName(t, byId), "自核不通过", { note })
-        addTrace(c, t, byId, "自核不通过", `${note}（回待处置池重新认领）`)
+        addTrace(c, t, byId, "自核不通过", `${note}（退回待处置重新认领）`)
       })
     },
-    /** 自核通过后，街道/委办局审核人申请结案 → ④ */
     applyClose(caseId: string, byId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "VERIFY_WAIT_APPLY_CLOSE" || !can(t, byId, "verify:apply_close")) return
         c.subStage = "VERIFY_DISTRICT_CLOSE"
-        c.verifyReviewerId = findFinalReviewer(t)
+        // 进入公共 Agent 待核查池，等待核查坐席向 Agent 批次认领！
+        c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined
         if (!c.sla.some(x => x.kind === "核查" && x.end === null)) openSeg(c, "核查", "结案审核")
-        addTrace(c, t, byId, "申请结案", "提交区级审核")
+        addTrace(c, t, byId, "申请结案", "提交中心 Agent 待核查池")
       })
     },
-    /** ④ 结案通过（进档案·结案） */
     closeApprove(caseId: string, note?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "VERIFY_DISTRICT_CLOSE" || !can(t, s.webAccountId, "verify:approve_close")) return
         closeOpenSegs(c)
-        c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "CLOSED"
-        c.endedAt = Date.now(); c.endedById = s.webAccountId
-        addLog(c, Math.max(1, c.rounds.length), "区级审核结案", s.webAccountId, aName(t, s.webAccountId), "结案通过", { note })
-        addTrace(c, t, s.webAccountId, "结案通过（进档案·结案）", note)
+        c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "CLOSED"; c.closeKind = "核查结案"
+        c.endedAt = Date.now(); c.endedById = s.webAccountId; c.verifyClaimedAt = undefined
+        addLog(c, Math.max(1, c.rounds.length), "上级审核结案", s.webAccountId, aName(t, s.webAccountId), "结案通过", { note })
+        addTrace(c, t, s.webAccountId, "核查通过并结案（进档案·结案）", note)
       })
     },
-    /** 没办好，退回重办：原单位重新认领 → ② 回待处置池 */
     closeRework(caseId: string, note: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "VERIFY_DISTRICT_CLOSE" || !can(t, s.webAccountId, "verify:approve_close") || !note.trim()) return
         closeOpenSegs(c)
-        c.selfCheckById = undefined; c.handlerId = undefined; c.verifyReviewerId = undefined
-        c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
+        c.selfCheckById = undefined; c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined; c.isReflow = undefined
+        if (t.meta.template !== "light") c.handlerId = undefined
+        c.status = "PENDING_DISPOSE"
+        c.subStage = t.meta.template === "light" && c.handlerId ? "DISPOSE_DOING" : "DISPOSE_WAIT_CLAIM"
         c.returnedCount++
         openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
-        addLog(c, Math.max(1, c.rounds.length), "区级审核结案", s.webAccountId, aName(t, s.webAccountId), "没办好，退回重办", { note })
-        addTrace(c, t, s.webAccountId, "没办好，退回重办", `${note}（原单位重新认领）`)
+        addLog(c, Math.max(1, c.rounds.length), "上级审核结案", s.webAccountId, aName(t, s.webAccountId), "退回重办", { note })
+        addTrace(c, t, s.webAccountId, "核查退回重办", `${note}（流转回待处置）`)
       })
     },
-    /** 缺材料，退回补齐：状态保持待核查，原单位补齐后直回 ④ */
     closeSupplement(caseId: string, note: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "VERIFY_DISTRICT_CLOSE" || !can(t, s.webAccountId, "verify:approve_close") || !note.trim()) return
+        c.prevVerifyReviewerId = c.verifyReviewerId ?? s.webAccountId
+        c.verifyClaimedAt = undefined
         c.subStage = "VERIFY_WAIT_SUPPLEMENT"
         c.supplementNote = note
-        addLog(c, Math.max(1, c.rounds.length), "区级审核结案", s.webAccountId, aName(t, s.webAccountId), "缺材料，退回补齐", { note })
-        addTrace(c, t, s.webAccountId, "缺材料，退回补齐", `${note}（状态保持待核查）`)
+        addLog(c, Math.max(1, c.rounds.length), "上级审核结案", s.webAccountId, aName(t, s.webAccountId), "退回补齐材料", { note })
+        addTrace(c, t, s.webAccountId, "缺材料，退回补齐", `${note}（补齐后定向回流原核查人）`)
       })
     },
-    /** ④ 按需派外场：进入外场待回传，核查计时暂停 */
     closeAssignField(caseId: string, required: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -805,25 +1062,32 @@ function makeActions(mut: Mut) {
         closeOpenSegs(c)
         const last = c.sla[c.sla.length - 1]
         if (last) last.pausedBy = "外场核查"
+        c.prevVerifyReviewerId = c.verifyReviewerId ?? s.webAccountId
+        c.verifyClaimedAt = undefined
         c.subStage = "VERIFY_FIELD_CHECK"
-        c.fieldTask = { required: required.trim(), assignedById: s.webAccountId, assignedAt: Date.now() }
-        addTrace(c, t, s.webAccountId, "按需派外场", `${required}（核查计时暂停）`)
+        const fldUser = t.accounts.find(a => a.status === "启用" && can(t, a.id, "verify:field_feedback"))?.id
+        c.fieldTask = { required: required.trim(), assignedById: s.webAccountId, assignedAt: Date.now(), assignedToId: fldUser }
+        addTrace(c, t, s.webAccountId, "派发外场核查任务", `${required.trim()}（核查计时暂停，等待 App 端核查上报）`)
       })
     },
-    /** 原单位补齐材料（Web 审核岗或 App 经办人）→ 直回 ④ */
     submitSupplement(caseId: string, byId: string, note: string, imgs: string[]) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "VERIFY_WAIT_SUPPLEMENT" || !can(t, byId, "verify:supplement")) return
         if (!note.trim() || imgs.length === 0) return
         addLog(c, Math.max(1, c.rounds.length), "补齐材料", byId, aName(t, byId), "提交补齐材料", { note, imgs })
-        addTrace(c, t, byId, "提交补齐材料", `${note}（直回④区级审核）`)
+        // 追加最新补拍照片到最后一轮处置回传，便于核查同屏对比
+        if (c.rounds.length > 0) {
+          c.rounds[c.rounds.length - 1].imgs.push(...imgs)
+        }
         c.supplementNote = undefined
         c.subStage = "VERIFY_DISTRICT_CLOSE"
-        c.verifyReviewerId = findFinalReviewer(t)
+        c.verifyReviewerId = c.prevVerifyReviewerId ?? findFinalReviewer(t)
+        c.isReflow = true; c.reflowLabel = "补料回流"
+        addTrace(c, t, byId, "提交补齐材料", `${note}（定向回流原核查人）`)
       })
     },
-    /** 外场核查员回传（App）：恢复核查计时，回 ④ 并展示外场核查图 */
+    /** App 端外场核查员执行「核查上报」：恢复核查计时，定向回流原核查人并更新三图比对结论 */
     fieldFeedback(caseId: string, byId: string, note: string, imgs: string[]) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -832,26 +1096,20 @@ function makeActions(mut: Mut) {
         c.fieldReturns.push({ byId, byName: aName(t, byId), at: Date.now(), note: note.trim(), imgs })
         c.fieldTask = undefined
         c.subStage = "VERIFY_DISTRICT_CLOSE"
-        c.verifyReviewerId = findFinalReviewer(t)
-        openSeg(c, "核查", "结案审核（外场后）")
-        addLog(c, Math.max(1, c.rounds.length), "外场核查", byId, aName(t, byId), "回传现场结果", { note, imgs })
-        addTrace(c, t, byId, "回传现场结果", `${note}（恢复核查计时）`)
+        c.verifyReviewerId = c.prevVerifyReviewerId ?? findFinalReviewer(t)
+        c.isReflow = true; c.reflowLabel = "外场核查回流"
+        c.aiVerdict = {
+          text: `已接入外场核查员 ${aName(t, byId)} 实勘照片：与发生时原图、处置后上传图同点位复核一致（现场说明：${note.trim()}）。`,
+          suggestion: "外场实勘证据齐备，建议核查通过并结案",
+          at: Date.now(),
+        }
+        openSeg(c, "核查", "结案审核（外场回传后）")
+        addLog(c, Math.max(1, c.rounds.length), "核查上报", byId, aName(t, byId), "App 现场核查上报", { note, imgs })
+        addTrace(c, t, byId, "App 现场核查上报", `${note.trim()}（恢复核查计时，定向回流原核查人）`)
       })
-    },
-    /** ④ 待核查批次领取（读取配置上限） */
-    claimVerifyBatch(): number {
-      let got = 0
-      mut(s => {
-        const t = T(s), me = s.webAccountId
-        if (!can(t, me, "verify:approve_close")) return
-        const limit = t.claims.find(x => x.id === "check")?.count ?? 4
-        const pool = t.cases.filter(c => c.subStage === "VERIFY_DISTRICT_CLOSE" && !c.verifyReviewerId && !c.mergedInto).slice(0, limit)
-        for (const c of pool) { c.verifyReviewerId = me; addTrace(c, t, me, "领取核查", ""); got++ }
-      })
-      return got
     },
 
-    /* —— 小循环负责人核查 —— */
+    /* —— 属地闭环核查 —— */
     localConfirm(caseId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -862,7 +1120,6 @@ function makeActions(mut: Mut) {
         addTrace(c, t, s.webAccountId, `确认闭环（进档案·${t.meta.localClosedLabel}）`, "")
       })
     },
-    /** 核查不通过（说明原因或缺料）→ 回②待处置一线 */
     localFail(caseId: string, note: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -871,8 +1128,8 @@ function makeActions(mut: Mut) {
         c.handlerId = undefined
         c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
         openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
-        addLog(c, Math.max(1, c.rounds.length), "负责人核查", s.webAccountId, aName(t, s.webAccountId), "核查不通过", { note })
-        addTrace(c, t, s.webAccountId, "核查不通过", `${note}（回待处置一线）`)
+        addLog(c, Math.max(1, c.rounds.length), "属地核查", s.webAccountId, aName(t, s.webAccountId), "核查退回", { note })
+        addTrace(c, t, s.webAccountId, "属地核查不通过", `${note}（退回待处置一线）`)
       })
     },
   }
@@ -880,7 +1137,6 @@ function makeActions(mut: Mut) {
 
 /* ───────────────────────── 案号与构造 ───────────────────────── */
 
-/** 生成案号（按租户前缀自增，同时推进 seq） */
 function takeCaseNo(t: TenantState): string {
   const p = t.meta.id === "dc" ? "DC" : t.meta.id === "jhs" ? "JHS" : "JN"
   t.seq += 1
@@ -901,38 +1157,41 @@ function blankCase(
   type: CaseRec["type"], level: CaseRec["level"], locationDesc: string, spatialUnit: string,
   m: MatchResult, imgs: string[],
 ): CaseRec {
+  const stem = spatialUnit.replace(/(街道|片区)$/, "")
   return {
     id,
     sources: [{ source, sourceNo: `SRC-${String(Math.floor(Math.random() * 900) + 100)}`, imgs, at: Date.now() }],
     source, type, level, locationDesc, spatialUnit,
+    gridName: t.meta.hasGridMap ? `${stem}-01网格` : undefined,
     path: m.status === "MATCHED" ? m.path : "大循环",
     status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL",
     createdAt: Date.now(),
     disposeRounds: 0, returnedCount: 0, rounds: [], fieldReturns: [], verifyLogs: [], timeline: [], coordNotes: [], sla: [],
   }
 }
-/** 命中小循环规则直派②；否则进入大循环①待受理 */
 function applyMatch(c: CaseRec, m: MatchResult, t: TenantState) {
   c.ruleNote = m.ruleSummary
   if (m.status === "MATCHED" && m.path === "小循环" && m.org && m.org !== "manual") {
-    const { post, postId } = resolvePost(t, m.org)
+    const { post, postId } = resolvePost(t, m.org, c.type, c.spatialUnit)
     c.orgId = m.org; c.postId = postId
     c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
     openSeg(c, "处置", "处置轮次1")
-    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "规则引擎", action: "直派小循环", detail: `${t.orgs.find(o => o.id === m.org)?.name} · ${post}` })
+    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "规则引擎", action: "直派属地闭环", detail: `${t.orgs.find(o => o.id === m.org)?.name} · ${post}` })
   } else {
     c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
     openSeg(c, "处置", "处置轮次1")
-    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "规则引擎", action: "进入大循环待受理", detail: m.ruleSummary })
+    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "规则引擎", action: "进入 Agent 待受理池", detail: m.ruleSummary })
   }
 }
 
-/** AI 辅助起草处置说明（贴合事件类型的规范反馈文案，可手动编辑） */
 export function draftDisposeNote(c: CaseRec): string {
   const map: Record<string, string> = {
     "垃圾满溢": "已安排清运车辆到场，桶内满溢垃圾全部清运，桶身复位并冲洗地面，周边散落垃圾一并清理。",
+    "生活垃圾": "已组织保洁人员清扫袋装及散落生活垃圾，路面恢复洁净无残留。",
+    "废弃家具设备": "已调度大件清运专车将弃置旧家具装车清离，人行道恢复畅通。",
     "店外经营": "已现场劝导商户收回外摆货物与经营设施，门前三包区域恢复整洁通行。",
     "流动摊贩": "已对流动摊贩进行劝离，占道物品全部清离现场，路面恢复通行。",
+    "共享单车占道": "已协调运营维护人员清运淤积单车并规整入框，盲道与通行空间恢复畅通。",
     "消防通道堵塞": "已联系车主挪移占道车辆并清运堆放杂物，消防通道恢复畅通，现场已拍照留档。",
     "机动车乱停放": "已联系车主驶离违停车辆，并上报交管部门加强该点位巡查。",
     "绿地脏乱": "已对绿地内垃圾与暴露渣土进行清理，绿地恢复整洁。",
@@ -942,10 +1201,9 @@ export function draftDisposeNote(c: CaseRec): string {
   return map[c.type.minor] ?? "已到场完成处置，问题点位已恢复整洁，现场照片已回传留档。"
 }
 
-/* ───────────────────────── Provider ───────────────────────── */
+/* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-/** v2 rev2：新增 specialTask/camera/closeKind/repeatMainNo/mergedInto 等字段，版本号升级即触发旧持久化整体重置（原型可接受），避免旧数据缺新字段导致异常 */
-export const STORE_KEY = "seetime_v20_store_rev2"
+export const STORE_KEY = "seetime_v20_store_rev3"
 
 function loadInitial(): V20State {
   try {
@@ -960,11 +1218,8 @@ function loadInitial(): V20State {
 
 export interface V20Ctx {
   s: V20State
-  /** 当前租户 */
   t: TenantState
-  /** Web 当前登录账号 */
   me?: Account
-  /** 手机仿真器当前登录账号 */
   appMe?: Account
   myRole?: RoleDef
   appRole?: RoleDef
@@ -983,9 +1238,30 @@ export function V20Provider({ children }: { children: React.ReactNode }) {
       return next
     })
   }, [])
+
+  // 每 10 秒自动巡检三池认领是否超过配置的 T 分钟未处理，到期自动收回 Agent 待分配池
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setS(prev => {
+        const curT = prev.tenants[prev.currentTenantId]
+        if (!curT) return prev
+        const probe: TenantState = structuredClone(curT)
+        const n = sweepExpiredClaimsInTenant(probe, Date.now())
+        if (n === 0) return prev
+        return {
+          ...prev,
+          rev: prev.rev + 1,
+          tenants: { ...prev.tenants, [prev.currentTenantId]: probe },
+        }
+      })
+    }, 10_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   useEffect(() => {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(s)) } catch { /* ignore */ }
   }, [s])
+
   const t = s.tenants[s.currentTenantId]
   const value = useMemo<V20Ctx>(() => ({
     s, t,

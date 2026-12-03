@@ -6,7 +6,7 @@ import EventCarousel from "./components/EventCarousel?v=cr51"
 import AIStatisticsV2 from "./modules/AIStatisticsV2"
 import GovernanceConfigNative from "./modules/gc/GovernanceConfigNative"
 import { GcProvider, useGc } from "./modules/gc/store"
-import { V20Provider, useV20, agentPool, isOrgWide } from "./v20/store"
+import { V20Provider, useV20, agentPool, isOrgWide, can as v20Can, caseVisibleTo as v20Visible } from "./v20/store"
 import V20GovernanceApp from "./v20/mobile/GovernanceAppSimulator"
 import V20Config from "./v20/config"
 import V20Realtime from "./v20/realtime"
@@ -19801,14 +19801,20 @@ function AppShell() {
   const topAppMineCount = useMemo(() => {
     if (!topCurrentT) return 0
     const appAccId = topS.appAccountId
-    return topCurrentT.cases.filter(c =>
-      !c.mergedInto && c.status !== "ENDED" && (
-        c.subStage === "DISPOSE_WAIT_CLAIM" ||
-        (c.subStage === "DISPOSE_DOING" && c.handlerId === appAccId) ||
-        c.subStage === "VERIFY_WAIT_SUPPLEMENT" ||
-        c.subStage === "VERIFY_FIELD_CHECK"
-      ),
-    ).length
+    const canDisp = v20Can(topCurrentT, appAccId, "dispose:execute")
+    const canFld = v20Can(topCurrentT, appAccId, "verify:field_feedback")
+    const canSup = v20Can(topCurrentT, appAccId, "verify:supplement")
+    return topCurrentT.cases.filter(c => {
+      if (c.mergedInto || c.status === "ENDED") return false
+      if (c.subStage === "VERIFY_FIELD_CHECK") {
+        return canFld && (!c.fieldTask?.assignedToId || c.fieldTask.assignedToId === appAccId)
+      }
+      if (!v20Visible(topCurrentT, appAccId, c)) return false
+      if (c.subStage === "DISPOSE_WAIT_CLAIM") return canDisp
+      if (c.subStage === "DISPOSE_DOING") return canDisp && (!c.handlerId || c.handlerId === appAccId)
+      if (c.subStage === "VERIFY_WAIT_SUPPLEMENT") return canSup
+      return false
+    }).length
   }, [topCurrentT, topS.appAccountId])
   return (
     <div

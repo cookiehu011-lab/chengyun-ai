@@ -1,5 +1,5 @@
-// V2.0 核心领域模型：三层解耦配置、14+1 原子动作、案件状态机与 SLA 计时账本
-// 严格对照《01-状态机与14项动作交互规格.md》，禁止自行发明状态或合并回退落点。
+// V2.0 核心领域模型：三层解耦配置、14+1 原子动作、双端功能权限、两级事件标准与 Agent 认领回收引擎
+// 严格对照《01-状态机与14项动作交互规格.md》及最新对齐方案实现。
 
 /* ───────────────────────── 租户与模板 ───────────────────────── */
 
@@ -15,6 +15,8 @@ export interface TenantMeta {
   spatialLabel: string
   /** 结果「街道闭环」在景区下自适应显示为「属地闭环」 */
   localClosedLabel: string
+  /** 是否具备责任网格边界地图（如东城区有网格地图，景区/轻量客户兼容通用点位地图） */
+  hasGridMap?: boolean
 }
 
 /* ───────────────────────── 三层解耦配置 ───────────────────────── */
@@ -32,7 +34,7 @@ export interface OrgNode {
   parentId: string | null
 }
 
-/** 事件引用：全部事件（岗位）/ 不限（规则）/ 分类 / 大类 / 小类 */
+/** 事件引用：全平台统一收敛为「全部事件 / 大类 / 小类」（保留 category/none 仅作历史兼容） */
 export type EventRef =
   | { level: "all" }
   | { level: "none" }
@@ -40,12 +42,14 @@ export type EventRef =
   | { level: "major"; value: string }
   | { level: "minor"; value: string }
 
-/** 一级功能菜单 */
+/** Web 一级功能菜单 */
 export type MenuId = "dashboard" | "realtime" | "archive" | "statistics" | "workbench" | "config"
 /** AI实时治理页签 */
-export type LiveTabId = "recognition" | "accept" | "dispose" | "verify"
+export type LiveTabId = "recognition" | "accept" | "dispose" | "verify" | "voidreview"
+/** 治理 App 端功能模块（决定 3 Tab 一线作业态 vs 5 Tab 管理态势态及复合入口） */
+export type AppModuleId = "app_home" | "app_warn" | "app_chat" | "app_stats" | "app_task"
 
-/** 0~14 共 15 项原子动作编码（见 01 文档第二节真值表） */
+/** 0~14 共 15 项原子动作编码 */
 export type ActionCode =
   | "clue:audit"
   | "accept:dispatch"
@@ -66,19 +70,26 @@ export type ActionCode =
 export interface ActionDef {
   code: ActionCode
   name: string
+  desc: string
   /** 角色编辑抽屉中的分组 */
   group: "受理" | "处置" | "核查" | "跨级"
+  /** 动作执行端侧标识 */
+  platform: "Web" | "App" | "双端"
 }
 
 /** 纯能力角色模板：不绑组织、不绑事件、不绑区域 */
 export interface RoleDef {
   id: string
   name: string
-  /** 功能权限：一级/二级菜单勾选 */
+  desc?: string
+  /** Web 功能权限：一级菜单勾选 */
   menus: MenuId[]
+  /** Web 实时治理可见页签 */
   liveTabs: LiveTabId[]
+  /** 治理 App 端可见功能模块 */
+  appModules?: AppModuleId[]
   configPages: string[]
-  /** 操作权限：挂在 AI实时治理 下 */
+  /** 业务原子操作权限 */
   actions: ActionCode[]
 }
 
@@ -87,7 +98,7 @@ export interface Post {
   name: string
   orgId: string
   roleId: string
-  /** 负责的事件 */
+  /** 负责的事件（结构化大类/小类或全部事件） */
   events: EventRef[]
   /** 负责的空间单元（具体街道/片区或根区域），与组织树严格分开 */
   areas: string[]
@@ -103,6 +114,7 @@ export interface Account {
   status: "启用" | "停用"
 }
 
+/** 事件标准：全平台统一「大类 + 小类」两级（category 与 major 保持同值兼容） */
 export interface StdRow {
   id: string
   category: string
@@ -115,29 +127,47 @@ export interface StdRow {
 
 export type LoopPath = "大循环" | "小循环"
 
+/**
+ * 派发规则：
+ * - events 支持多选大类/小类（保留 event 字段作单值读取兼容）
+ * - org 取值："auto_spatial"（自动匹配事件所在属地街道/片区） | "manual"（交由受理员人工指定） | 具体组织 id
+ */
 export interface Rule {
   id: string
   source: string
   event: EventRef
+  events?: EventRef[]
   /** "不限" | 根区域 | 具体街道/片区 */
   area: string
   path: LoopPath
-  /** 组织 id 或 "manual"（待人工派发） */
+  /** 组织 id | "auto_spatial" | "manual" */
   org: string
 }
 
 export interface SlaRow {
   id: string
   events: EventRef[]
-  /** 小时数，空串表示未填（至少填一项） */
+  /** 小时数，空串表示不限定 */
+  disposal: string
+  check: string
+}
+
+export interface DefaultSlaConfig {
+  enabled: boolean
   disposal: string
   check: string
 }
 
 export interface ClaimRow {
-  id: "accept" | "check"
+  id: "accept" | "check" | "void"
   todo: string
+  roleHint?: string
+  /** 每次认领件数上限 */
   count: number
+  /** 认领后超时未处理自动收回时长（分钟） */
+  reclaimMinutes: number
+  /** 是否启用超时自动回收 */
+  autoReclaim: boolean
 }
 
 /* ───────────────────────── 案件状态机 ───────────────────────── */
@@ -181,19 +211,19 @@ export const STATUS_LABEL: Record<MainStatus, string> = {
 }
 
 export const SUBSTAGE_LABEL: Record<SubStage, string> = {
-  ACCEPT_POOL: "待领取受理",
-  ACCEPT_HANDLING: "受理办理中",
-  ACCEPT_DUTY_REVIEW: "待值班长复核",
-  ACCEPT_VOID_REVIEW: "待审作废申请",
-  DISPOSE_WAIT_CLAIM: "待岗位认领",
-  DISPOSE_DOING: "处置中",
+  ACCEPT_POOL: "待认领受理",
+  ACCEPT_HANDLING: "待立案派发",
+  ACCEPT_DUTY_REVIEW: "值班长复核",
+  ACCEPT_VOID_REVIEW: "待作废审核",
+  DISPOSE_WAIT_CLAIM: "待App认领",
+  DISPOSE_DOING: "现场处置中",
   VERIFY_UNIT_SELF: "待本单位自核",
-  VERIFY_WAIT_APPLY_CLOSE: "自核通过·待申请结案",
-  VERIFY_DISTRICT_CLOSE: "区级审核结案",
-  VERIFY_WAIT_SUPPLEMENT: "待原单位补齐材料",
-  VERIFY_FIELD_CHECK: "待外场核查回传",
-  VERIFY_VOID_REVIEW: "待审作废申请",
-  VERIFY_LOCAL_LOOP: "待负责人核查",
+  VERIFY_WAIT_APPLY_CLOSE: "待申请结案",
+  VERIFY_DISTRICT_CLOSE: "待结案核查",
+  VERIFY_WAIT_SUPPLEMENT: "待补齐材料",
+  VERIFY_FIELD_CHECK: "待核查上报",
+  VERIFY_VOID_REVIEW: "待作废审核",
+  VERIFY_LOCAL_LOOP: "待属地核查",
   ENDED_ARCHIVE: "已归档",
 }
 
@@ -206,24 +236,24 @@ export const RESULT_LABEL: Record<CloseResult, string> = {
 }
 
 export const ACTION_DEFS: ActionDef[] = [
-  { code: "clue:audit", name: "0. 线索有效性审核", group: "受理" },
-  { code: "accept:dispatch", name: "1. 受理与派发", group: "受理" },
-  { code: "accept:review", name: "2. 受理复核", group: "受理" },
-  { code: "accept:void_apply", name: "3. 受理时申请作废", group: "受理" },
-  { code: "dispose:execute", name: "4. 单位认领与处置", group: "处置" },
-  { code: "dispose:return_accept", name: "5. 不在辖区退回", group: "处置" },
-  { code: "dispose:void_apply", name: "6. 处置时申请作废", group: "处置" },
-  { code: "verify:self_check", name: "7. 本单位自核查", group: "核查" },
-  { code: "verify:apply_close", name: "8. 申请结案", group: "核查" },
-  { code: "verify:supplement", name: "9. 退补材料提交", group: "核查" },
-  { code: "verify:field_feedback", name: "10. 外场核查回传", group: "核查" },
-  { code: "verify:approve_close", name: "11. 上级审核结案", group: "核查" },
-  { code: "verify:approve_void", name: "12. 上级审核作废", group: "核查" },
-  { code: "verify:local_close", name: "13. 属地闭环核查", group: "核查" },
-  { code: "dispose:escalate", name: "14. 转上级大循环", group: "跨级" },
+  { code: "clue:audit", name: "线索有效性审核", desc: "全量识别线索判有效或判无效", group: "受理", platform: "Web" },
+  { code: "accept:dispatch", name: "受理立案与派发", desc: "向 Agent 认领待受理件，核定信息并派发责任单位", group: "受理", platform: "Web" },
+  { code: "accept:review", name: "值班长受理复核", desc: "复核疑难受理工单并给出派发裁定", group: "受理", platform: "Web" },
+  { code: "accept:void_apply", name: "受理期申请作废", desc: "受理阶段发起作废申请（含重复立案关联主案）", group: "受理", platform: "Web" },
+  { code: "dispose:execute", name: "现场处置反馈", desc: "在治理 App 认领任务、现场拍照取证并提交处置结果", group: "处置", platform: "App" },
+  { code: "dispose:return_accept", name: "不在辖区退回", desc: "单位调度核实非本辖区问题，退回中心重新派发", group: "处置", platform: "Web" },
+  { code: "dispose:void_apply", name: "处置期申请作废", desc: "客观无法处置时发起作废申请并暂停处置计时", group: "处置", platform: "双端" },
+  { code: "verify:self_check", name: "本单位自核查", desc: "承办单位内部对一线处置回传进行自核把关", group: "核查", platform: "Web" },
+  { code: "verify:apply_close", name: "单位申请结案", desc: "单位自核通过后正式向中心提交结案申请", group: "核查", platform: "Web" },
+  { code: "verify:supplement", name: "退补材料提交", desc: "承接核查退补要求，补传同角度照片与说明", group: "核查", platform: "双端" },
+  { code: "verify:field_feedback", name: "核查上报（外场实勘）", desc: "在治理 App 接收核查任务，现场拍照实勘并上报核查结果", group: "核查", platform: "App" },
+  { code: "verify:approve_close", name: "上级审核结案", desc: "向 Agent 认领待核查件，比对多源影像做出结案/退回/派外场裁定", group: "核查", platform: "Web" },
+  { code: "verify:approve_void", name: "上级审核作废", desc: "向 Agent 认领待作废件，审批批准或驳回作废申请（禁自审）", group: "核查", platform: "Web" },
+  { code: "verify:local_close", name: "属地闭环核查", desc: "属地负责人核查确认本辖区自办闭环结果", group: "核查", platform: "双端" },
+  { code: "dispose:escalate", name: "属地转上级协调", desc: "超出属地处置能力时升级转交中心统筹派发", group: "跨级", platform: "Web" },
 ]
 
-/** 勾选 10. 外场核查回传 时自动置灰禁用的终审与闭环动作 */
+/** 勾选 核查上报（外场实勘） 时自动置灰禁用的终审与闭环动作（防自审闭环） */
 export const FIELD_LOCKED_ACTIONS: ActionCode[] = ["verify:approve_close", "verify:approve_void", "verify:local_close"]
 
 /* ───────────────────────── 案件与凭证 ───────────────────────── */
@@ -316,6 +346,8 @@ export interface CaseRec {
   level: "严重" | "较重" | "一般"
   locationDesc: string
   spatialUnit: string
+  /** 所属网格名（仅开启网格地图的租户如东城区携带，如 永外-01网格） */
+  gridName?: string
   path: LoopPath
   status: MainStatus
   subStage: SubStage
@@ -323,8 +355,9 @@ export interface CaseRec {
   createdAt: number
   endedAt?: number
   endedById?: string
-  /** 受理 */
+  /** 受理认领与回流 */
   acceptorId?: string
+  acceptClaimedAt?: number
   prevAcceptorId?: string
   /** 责任单位与命中岗位 */
   orgId?: string
@@ -334,16 +367,23 @@ export interface CaseRec {
   disposeRounds: number
   returnedCount: number
   rounds: DisposeRound[]
-  /** 核查 */
+  /** 核查认领与回流 */
   selfCheckById?: string
   verifyReviewerId?: string
+  verifyClaimedAt?: number
+  prevVerifyReviewerId?: string
   supplementNote?: string
   fieldTask?: FieldTask
   fieldReturns: { byId: string; byName: string; at: number; note: string; imgs: string[] }[]
-  /** 作废 */
+  /** 作废认领与来源 */
   voidOrigin?: VoidOrigin
   voidApplicantId?: string
   voidReason?: string
+  voidReviewerId?: string
+  voidClaimedAt?: number
+  /** 定向回流标记（复核退回、补料回传、外场回传直达原经办人，免重领且免超时回池） */
+  isReflow?: boolean
+  reflowLabel?: string
   /** 当前 AI 核查比对卡 */
   aiVerdict?: { text: string; suggestion: string; at: number }
   /** 账本与留痕 */
@@ -355,11 +395,11 @@ export interface CaseRec {
   ruleNote?: string
   /** 疑似同案提示（待关联的其他在办案件 id） */
   suspectIds?: string[]
-  /** 专项任务信息（专项点位来源案件专用：任务名称/指定检查点位/检查范围要求） */
+  /** 专项任务信息 */
   specialTask?: { name: string; points: string; scope: string }
-  /** 绑定相机名称（摄像头识别来源回填；消防/监督员/群众等人工上报案件无此字段） */
+  /** 绑定相机名称 */
   camera?: string
-  /** 结案细分（仅 result 为 CLOSED 时有意义）：核查结案 / 自然消散 */
+  /** 结案细分 */
   closeKind?: "核查结案" | "自然消散"
   /** 重复立案作废时关联的保留主案号 */
   repeatMainNo?: string
@@ -368,11 +408,8 @@ export interface CaseRec {
 /** 全量识别线索池 */
 export interface ClueRec {
   id: string
-  /** 来源渠道（群众/监督员等人工上报线索无 camera 时必填；相机线索缺省为摄像头识别） */
   source?: CaseSource
-  /** 外部源单号（如群众上报 SRC-M092）；未登记源单号的相机线索可省略 */
   sourceNo?: string
-  /** 识别相机名称；群众/监督员等人工上报线索不设此字段 */
   camera?: string
   minor: string
   major: string
@@ -385,9 +422,7 @@ export interface ClueRec {
   status: "待审核" | "有效" | "无效"
   reason?: string
   caseId?: string
-  /** 线索并入主案后的主案 id（并入后不再独立派单） */
   mergedInto?: string
-  /** 并入时的备注（双方留痕） */
   mergedNote?: string
 }
 
@@ -401,13 +436,12 @@ export interface TenantState {
   accounts: Account[]
   rules: Rule[]
   slas: SlaRow[]
+  defaultSla?: DefaultSlaConfig
   claims: ClaimRow[]
   stds: StdRow[]
   cases: CaseRec[]
   clues: ClueRec[]
-  /** 案号自增序号 */
   seq: number
-  /** 平台超管：已创建客户 */
   customers?: CustomerRec[]
 }
 
@@ -425,6 +459,8 @@ export interface V20State {
   webAccountId: string
   appAccountId: string
   appOpen: boolean
+  /** Web 详情页唤起右侧 App 时自动定位的目标案号 */
+  appFocusCaseId?: string | null
 }
 
 /* ───────────────────────── 派发规则演算 ───────────────────────── */
@@ -434,7 +470,7 @@ export type MatchStatus = "MATCHED" | "CONFLICT" | "UNMATCHED"
 export interface MatchResult {
   status: MatchStatus
   path: LoopPath
-  /** 组织 id / "manual" / "—" */
+  /** 解析后的实际组织 id / "manual" / "—" */
   org: string
   post: string
   postId?: string

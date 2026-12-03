@@ -636,8 +636,8 @@ export function V20Stats(props: { children: React.ReactNode }) {
         </div>
       </div>
 
-      {/* 100% 保留 V1.3 四维页签 */}
-      <div style={{ flex: 1, minHeight: 0 }}>{props.children}</div>
+      {/* 100% 保留 V1.3 四维页签（必须 flex 纵向约束高度并隐藏外溢，使内部 AIStatisticsV2 独立纵向滚动生效） */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>{props.children}</div>
     </div>
   )
 }
