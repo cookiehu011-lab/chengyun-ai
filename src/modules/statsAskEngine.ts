@@ -88,6 +88,7 @@ export interface AskSpec {
   progressSignal?: boolean
   days?: string[]
   extraSuggestions?: string[]
+  spatialTier?: "grid" | "subarea" | "flat"
 }
 
 export interface VizRow { name: string; value: number; highlight?: boolean }
@@ -242,6 +243,27 @@ export function answerFromEvents(spec: AskSpec, q: string): AskReply {
   // 1) 没记录的字段
   const unrec = UNRECORDED.find((w) => q.includes(w))
   if (unrec) return { ok: false, text: `这批事件没有记录${unrec}。` }
+
+  // 1.5) 无网格 / 无片区租户询问网格、街巷或片区时的防幻觉优雅降级回答
+  if (spec.spatialTier && spec.spatialTier !== "grid") {
+    const askGridOrLane = /网格|街巷|胡同/.test(q)
+    const askSubAreaInFlat = spec.spatialTier === "flat" && /街道|片区|乡镇/.test(q)
+    if (askGridOrLane || askSubAreaInFlat) {
+      const camGroup = groupBy(events, "camPoint")
+      const unitGroup = groupBy(events, "street")
+      const fallbackRows = camGroup.length >= 2 ? camGroup : unitGroup
+      const topSummary = fallbackRows.slice(0, 3).map(r => `${r.name}（${r.value}件）`).join("、")
+      const reason = spec.spatialTier === "flat"
+        ? "当前景区采用「全景区直管 + 职能部门分工」模式，未划分地理片区、网格与街巷"
+        : "当前租户仅绑定标准行政区划至街道，未接入责任网格与街巷图层"
+      return {
+        ok: true,
+        text: `${reason}。已为您自动按「${camGroup.length >= 2 ? "高频采集相机" : "承办单位/辖区"}」汇总：${topSummary || `共 ${events.length} 件`}。`,
+        used: basis("空间降维自适应统计"),
+        viz: groupViz(fallbackRows),
+      }
+    }
+  }
 
   // 2) 圈出子集
   let events = spec.events

@@ -11,7 +11,7 @@ import {
   Table, Td, ImgThumb, ImgViewer, PageHead, assetUrl, fmtTime,
 } from "./ui"
 import type { CaseRec, CloseResult, TenantState } from "./types"
-import { RESULT_LABEL, SUBSTAGE_LABEL } from "./types"
+import { RESULT_LABEL, SUBSTAGE_LABEL, spatialTierOf } from "./types"
 
 /* ─────────────────────── 颜色映射 ─────────────────────── */
 
@@ -373,7 +373,20 @@ function ArchiveDetailDrawer({
             <div><span style={{ color: "var(--muted-foreground)" }}>类型：</span>{c.type.category} · {c.type.major}</div>
             <div><span style={{ color: "var(--muted-foreground)" }}>等级：</span>{c.level}</div>
             <div><span style={{ color: "var(--muted-foreground)" }}>位置：</span>{c.locationDesc}</div>
-            <div><span style={{ color: "var(--muted-foreground)" }}>空间单元：</span>{c.spatialUnit}</div>
+            <div>
+              <span style={{ color: "var(--muted-foreground)" }}>
+                {spatialTierOf(useV20().t.meta) === "grid"
+                  ? "街道·网格："
+                  : spatialTierOf(useV20().t.meta) === "subarea"
+                    ? `所属${useV20().t.meta.unitTerm ?? "街道"}：`
+                    : "采集设备/模式："}
+              </span>
+              {spatialTierOf(useV20().t.meta) === "grid"
+                ? `${c.spatialUnit}${c.gridName ? ` · ${c.gridName}` : ""}`
+                : spatialTierOf(useV20().t.meta) === "subarea"
+                  ? c.spatialUnit
+                  : (c.camera || "全景区直管（无片区）")}
+            </div>
             <div><span style={{ color: "var(--muted-foreground)" }}>当前阶段：</span>{SUBSTAGE_LABEL[c.subStage]}</div>
             <div><span style={{ color: "var(--muted-foreground)" }}>创建时间：</span>{fmtTime(c.createdAt)}</div>
             <div><span style={{ color: "var(--muted-foreground)" }}>结束时间：</span>{c.endedAt ? fmtTime(c.endedAt) : "—"}</div>

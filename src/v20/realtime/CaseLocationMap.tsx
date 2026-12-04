@@ -1,6 +1,6 @@
 // 多租户自适应位置地图组件 + 详情页顶栏队列进度/认领倒计时套件 + 临期 ≤60s 办理中顺延守护横幅
 import { useState } from "react"
-import type { CaseRec, TenantState } from "../types"
+import { spatialTierOf, type CaseRec, type TenantState } from "../types"
 import { T, withAlpha } from "../native"
 import { claimRemainingMs, fmtCountdown } from "./shared"
 
@@ -210,17 +210,44 @@ export default function CaseLocationMap({
   selectedOrgName?: string
   height?: number
 }) {
-  const hasGrid = !!tenant.meta.hasGridMap
+  const tier = spatialTierOf(tenant.meta)
+  const hasGrid = tier === "grid"
+  const hasSubArea = tier !== "flat"
+  const unitTerm = tenant.meta.unitTerm ?? (tenant.meta.template === "scenic" ? "片区" : "街道")
   const loc = locationText || c.locationDesc
   const activeGridCode = hasGrid
     ? (c.gridName || (c.spatialUnit.includes("东花市") ? "东花市-01网格" : "永外-01网格"))
     : ""
   const [hoverGrid, setHoverGrid] = useState<string | null>(null)
 
+  if (c.hasCoords === false) {
+    return (
+      <div
+        style={{
+          borderRadius: 10, border: `1px dashed ${T.border}`, backgroundColor: T.card2, height,
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 20, textAlign: "center",
+        }}
+      >
+        <div style={{ fontSize: 24 }}>📍</div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: T.text }}>该上报无经纬度坐标（纯文字地址登记）</div>
+        <div style={{ fontSize: 11.5, color: T.textMuted, maxWidth: 420, lineHeight: 1.6 }}>
+          当前事件为「{c.source}」，未关联采集相机且未携带 GPS 坐标，不生成虚拟地图落点。请依据文字地址「{loc}」核定派发。
+        </div>
+      </div>
+    )
+  }
+
   const seedNum = c.id.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
   const matchedGrid = DC_GRIDS.find(g => g.code === activeGridCode) ?? DC_GRIDS[0]
-  const pinX = hasGrid ? matchedGrid.cx + ((seedNum % 36) - 18) : 310 + ((seedNum % 90) - 45)
-  const pinY = hasGrid ? matchedGrid.cy + (((seedNum >> 2) % 28) - 14) : 148 + (((seedNum >> 2) % 50) - 25)
+  const pinX = hasGrid ? matchedGrid.cx + ((seedNum % 36) - 18) : 312 + ((seedNum % 96) - 48)
+  const pinY = hasGrid ? matchedGrid.cy + (((seedNum >> 2) % 28) - 14) : 148 + (((seedNum >> 2) % 52) - 26)
+  const fakeLng = (116.392 + (seedNum % 80) * 0.0004).toFixed(5)
+  const fakeLat = (39.872 + ((seedNum >> 2) % 60) * 0.0003).toFixed(5)
+
+  // 提取同租户下其他具备相机坐标的在途案件（仅纯坐标点，无朝向扇形）
+  const nearbyCameraCases = tenant.cases
+    .filter(x => x.id !== c.id && !x.mergedInto && x.status !== "ENDED" && x.hasCoords !== false && !!x.camera)
+    .slice(0, 3)
 
   const isScenic = tenant.meta.template === "scenic"
 
@@ -250,7 +277,9 @@ export default function CaseLocationMap({
           <span style={{ fontSize: 11.5, fontWeight: 800, color: T.text }}>
             {hasGrid
               ? `责任网格地图 · ${c.spatialUnit} / ${activeGridCode}`
-              : `${isScenic ? "景区片区电子地图" : "道路点位电子地图"} · ${c.spatialUnit}`}
+              : hasSubArea
+                ? `相机坐标地图 · 绑定${unitTerm}：${c.spatialUnit}`
+                : `相机坐标地图 · 全景区直管（无片区/网格划分）`}
           </span>
         </div>
         {selectedOrgName && (
@@ -275,10 +304,6 @@ export default function CaseLocationMap({
           <pattern id="mapMinorGrid" width="24" height="24" patternUnits="userSpaceOnUse">
             <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(100,116,139,0.08)" strokeWidth="1" />
           </pattern>
-          <radialGradient id="fovGrad" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="rgba(50,109,255,0.34)" />
-            <stop offset="100%" stopColor="rgba(50,109,255,0.02)" />
-          </radialGradient>
         </defs>
 
         <rect width="648" height="296" fill={isScenic ? "#EAF4EE" : "#EDF2F9"} />
@@ -309,29 +334,7 @@ export default function CaseLocationMap({
           )}
         </g>
 
-        <g fill="#64748B" fontSize="10" fontWeight="600" style={{ userSelect: "none" }}>
-          {hasGrid ? (
-            <>
-              <text x="115" y="145">沙子口路 / 安乐林路</text>
-              <text x="468" y="143">东花市大街</text>
-              <text x="250" y="34">永定门外大街</text>
-            </>
-          ) : isScenic ? (
-            <>
-              <text x="118" y="142">九华街主游道</text>
-              <text x="448" y="142">天台索道连接线</text>
-              <text x="252" y="34">化城广场北路</text>
-            </>
-          ) : (
-            <>
-              <text x="112" y="143">双龙大道主干道</text>
-              <text x="454" y="143">金箔路 / 东山北路</text>
-              <text x="252" y="34">天元东路</text>
-            </>
-          )}
-        </g>
-
-        {hasGrid ? (
+        {hasGrid && (
           <g>
             {DC_GRIDS.map(g => {
               const isCurrent = g.code === activeGridCode
@@ -378,46 +381,37 @@ export default function CaseLocationMap({
               )
             })}
           </g>
-        ) : (
-          <g>
-            <ellipse
-              cx={pinX}
-              cy={pinY}
-              rx="105"
-              ry="62"
-              fill="rgba(50,109,255,0.10)"
-              stroke="rgba(50,109,255,0.42)"
-              strokeWidth="1.5"
-              strokeDasharray="6 4"
-            />
-          </g>
         )}
 
-        {c.camera && (
-          <g>
-            <path
-              d={`M ${pinX - 38} ${pinY + 26} L ${pinX - 6} ${pinY - 24} L ${pinX + 34} ${pinY + 8} Z`}
-              fill="url(#fovGrad)"
-              stroke="rgba(50,109,255,0.45)"
-              strokeWidth="1"
-            />
-            <circle cx={pinX - 38} cy={pinY + 26} r="6" fill="#326DFF" stroke="#fff" strokeWidth="1.8" />
-          </g>
-        )}
+        {/* 相邻在途相机坐标点（纯经纬度点标记，无视域扇形，辅助判断相邻相机同案） */}
+        {!hasGrid && nearbyCameraCases.map((nb, idx) => {
+          const nx = Math.min(580, Math.max(68, pinX + (idx === 0 ? -118 : idx === 1 ? 126 : 74)))
+          const ny = Math.min(238, Math.max(64, pinY + (idx === 0 ? -44 : idx === 1 ? -32 : 52)))
+          return (
+            <g key={nb.id}>
+              <circle cx={nx} cy={ny} r="6" fill="#326DFF" stroke="#FFFFFF" strokeWidth="2" />
+              <rect x={nx - 58} y={ny - 24} width="116" height="16" rx="4" fill="rgba(255,255,255,0.9)" />
+              <text x={nx} y={ny - 13} textAnchor="middle" fontSize="8.8" fontWeight="600" fill="#334155">
+                📹 {nb.camera?.replace(" 相机", "")}
+              </text>
+            </g>
+          )
+        })}
 
+        {/* 当前事件相机/GPS 经纬度落点（纯坐标点，无朝向扇形） */}
         <g>
           <circle cx={pinX} cy={pinY} r="20" fill="rgba(228,94,88,0.18)" />
           <circle cx={pinX} cy={pinY} r="11" fill="rgba(228,94,88,0.32)" />
           <circle cx={pinX} cy={pinY} r="6.5" fill="#E45E58" stroke="#FFFFFF" strokeWidth="2.2" />
         </g>
 
-        <g transform={`translate(${Math.min(Math.max(pinX - 105, 16), 420)}, ${Math.max(pinY + 14, 52)})`}>
-          <rect width="212" height="38" rx="7" fill="rgba(15,23,42,0.86)" />
+        <g transform={`translate(${Math.min(Math.max(pinX - 112, 16), 408)}, ${Math.max(pinY + 14, 52)})`}>
+          <rect width="224" height="40" rx="7" fill="rgba(15,23,42,0.88)" />
           <text x="10" y="15" fontSize="10.5" fontWeight="700" fill="#FFFFFF">
-            📍 {c.type.minor}（{c.level}）
+            📍 {c.camera || `${c.source}坐标点`}
           </text>
-          <text x="10" y="29" fontSize="9.5" fill="#CBD5E1">
-            {loc.length > 20 ? `${loc.slice(0, 20)}…` : loc}
+          <text x="10" y="29" fontSize="9.2" fill="#CBD5E1">
+            {`${fakeLng}, ${fakeLat} · ${loc.length > 13 ? `${loc.slice(0, 13)}…` : loc}`}
           </text>
         </g>
       </svg>
@@ -431,11 +425,11 @@ export default function CaseLocationMap({
         }}
       >
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          详细地址：<b style={{ color: T.text }}>{loc}</b>
-          {c.camera ? ` · 抓拍设备：${c.camera}` : ` · 上报源：${c.source}`}
+          位置描述：<b style={{ color: T.text }}>{loc}</b>
+          {c.camera ? ` · 采集相机：${c.camera}` : ` · 上报源：${c.source}`}
         </span>
         <span style={{ fontFamily: T.mono, color: T.textMuted, flexShrink: 0 }}>
-          {hasGrid ? "网格图层已开启" : "标准电子地图模式"}
+          {hasGrid ? "责任网格矢量图层" : "纯相机经纬度点模式（无网格图层）"}
         </span>
       </div>
     </div>

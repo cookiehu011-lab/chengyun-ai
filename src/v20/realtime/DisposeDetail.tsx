@@ -1,7 +1,7 @@
 // V2.0 待处置在途详情页（方案 A：列表按钮「查看详情」· 移除冗余流转留痕 · 仅在退回重办/协同备注存在时结构化呈现）
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import type { CaseRec } from "../types"
-import { SUBSTAGE_LABEL } from "../types"
+import { SUBSTAGE_LABEL, spatialTierOf } from "../types"
 import { useV20 } from "../store"
 import { fmtTime } from "../ui"
 import { T, withAlpha, Card, SectionLabel, ImageGallery, eventImage } from "../native"
@@ -153,7 +153,11 @@ export default function DisposeDetail({
                     color: mediaMode === "map" ? "#fff" : T.textSub,
                   }}
                 >
-                  📍 {t.meta.hasGridMap ? `网格定位地图（${cur.gridName || "责任网格"}）` : `位置电子地图（${cur.spatialUnit}）`}
+                  📍 {cur.hasCoords === false
+                    ? "无经纬度坐标"
+                    : spatialTierOf(t.meta) === "grid"
+                      ? `网格定位地图（${cur.gridName || "责任网格"}）`
+                      : `相机坐标地图${cur.camera ? `（${cur.camera}）` : ""}`}
                 </button>
               </div>
               <span style={{ fontSize: 11, color: T.textMuted }}>
@@ -329,7 +333,15 @@ export default function DisposeDetail({
               </div>
               {[
                 { label: "事件类型", value: `${cur.type.major} · ${cur.type.minor}` },
-                { label: "发生位置", value: `${cur.spatialUnit}${cur.gridName ? ` (${cur.gridName})` : ""} · ${cur.locationDesc}` },
+                {
+                  label: "发生位置",
+                  value:
+                    spatialTierOf(t.meta) === "grid"
+                      ? `${cur.spatialUnit}${cur.gridName ? ` (${cur.gridName})` : ""} · ${cur.locationDesc}`
+                      : spatialTierOf(t.meta) === "subarea"
+                        ? `${cur.spatialUnit} · ${cur.locationDesc}`
+                        : cur.locationDesc,
+                },
                 { label: "承办单位", value: orgName(t, cur.orgId) },
                 { label: "承接岗位", value: postName(t, cur.postId) },
                 { label: "处置时限", value: `${slaFor(t, cur).disposal ?? "—"} 小时` },

@@ -6,6 +6,8 @@ import EchartsRank from "../components/EchartsRank"
 import KpiIcon from "../components/KpiIcon"
 import { RuleChips } from "../data/dashboardRules"
 import { STATS2_ALGO_RULES, STATS2_USER_RULES } from "../data/statsV2Rules"
+import { useV20 } from "../v20/store"
+import { spatialTierOf, type SpatialTier } from "../v20/types"
 import {
   answerFromEvents, buildSuggestions, fieldsPhrase, fill, seeded, shuffleIdx,
   type AskEv, type AskReply, type AskSpec, type AskViz, type FieldKey, type VizEvent, type VizRow,
@@ -339,26 +341,64 @@ interface Filter {
   type: string | null
 }
 
-function tenantStreetsOf(rootLabel?: string): { name: string; weight: number }[] {
-  if (rootLabel && rootLabel.includes("九华山")) {
+function tenantStreetsOf(rootLabel?: string, tier: SpatialTier = "grid"): { name: string; weight: number }[] {
+  if (tier === "flat" || (rootLabel && rootLabel.includes("九华山"))) {
     return [
-      { name: "九华街片区", weight: 0.44 },
-      { name: "天台景区片区", weight: 0.31 },
-      { name: "花台景区片区", weight: 0.25 },
+      { name: "环卫保洁部", weight: 0.48 },
+      { name: "旅游秩序部", weight: 0.32 },
+      { name: "工程设施部", weight: 0.20 },
     ]
   }
   if (rootLabel && rootLabel.includes("江宁")) {
     return [
-      { name: "东山片区", weight: 0.42 },
-      { name: "百家湖片区", weight: 0.33 },
-      { name: "九龙湖片区", weight: 0.25 },
+      { name: "东山街道", weight: 0.42 },
+      { name: "秣陵街道", weight: 0.36 },
+      { name: "麒麟街道", weight: 0.22 },
     ]
   }
   return STREETS.map((name, i) => ({ name, weight: STREET_WEIGHTS[i] }))
 }
 
-// 空间分组：只用于「严重问题空间」与「空间分布」两张图
-function spaceBuckets(street: string | null, gran: SpaceGran, rootLabel?: string): { name: string; weight: number }[] {
+function tenantCamerasOf(rootLabel?: string, tier: SpatialTier = "grid") {
+  if (tier === "flat" || (rootLabel && rootLabel.includes("九华山"))) {
+    return [
+      { id: "CAM-J01", point: "祇园寺入口-01 相机", place: "祇园寺山门广场东侧", weight: 0.28 },
+      { id: "CAM-J02", point: "化城广场东侧-02 相机", place: "化城广场观景平台", weight: 0.24 },
+      { id: "CAM-J03", point: "百岁宫索道下站-03 相机", place: "百岁宫索道商业步道口", weight: 0.20 },
+      { id: "CAM-J04", point: "天台栈道转折点-04 相机", place: "天台栈道观音峰段", weight: 0.16 },
+      { id: "CAM-J05", point: "肉身宝殿北石阶-05 相机", place: "肉身宝殿北侧石阶步道", weight: 0.12 },
+    ]
+  }
+  if (tier === "subarea" || (rootLabel && rootLabel.includes("江宁"))) {
+    return [
+      { id: "CAM-N08", point: "双龙大道-北-08 相机", place: "秣陵街道 · 双龙大道西门", weight: 0.28 },
+      { id: "CAM-N03", point: "金箔路-南-03 相机", place: "东山街道 · 金箔路26号", weight: 0.24 },
+      { id: "CAM-N05", point: "胜太路商业街-05 相机", place: "秣陵街道 · 胜太路地铁口", weight: 0.20 },
+      { id: "CAM-N01", point: "东山北路点位-01 相机", place: "东山街道 · 东山北路通道", weight: 0.16 },
+      { id: "CAM-N06", point: "麒麟科创园口-06 相机", place: "麒麟街道 · 智汇路北口", weight: 0.12 },
+    ]
+  }
+  return CAMERA_DEFS
+}
+
+// 空间分组：随空间能力档位自适应（有网格：街道/网格/街巷；无网格到街道：按街道/按采集相机；无片区景区：按采集相机/按承办部门）
+function spaceBuckets(street: string | null, gran: SpaceGran, rootLabel?: string, tier: SpatialTier = "grid"): { name: string; weight: number }[] {
+  const cams = tenantCamerasOf(rootLabel, tier)
+  if (tier === "flat") {
+    if (gran === "street") return tenantStreetsOf(rootLabel, tier)
+    return cams.map(c => ({ name: c.point, weight: c.weight }))
+  }
+  if (tier === "subarea") {
+    if (street) {
+      const subCams = cams.filter(c => c.place.startsWith(street))
+      const list = subCams.length > 0 ? subCams : cams.slice(0, 3)
+      return list.map(c => ({ name: c.point, weight: c.weight }))
+    }
+    if (gran === "grid") {
+      return cams.map(c => ({ name: c.point, weight: c.weight }))
+    }
+    return tenantStreetsOf(rootLabel, tier)
+  }
   if (street) {
     const s = street.replace(/(街道|片区)$/, "")
     if (gran === "lane") {
@@ -369,19 +409,7 @@ function spaceBuckets(street: string | null, gran: SpaceGran, rootLabel?: string
     }
     return [1, 2, 3].map((i) => ({ name: `${s}-0${i}网格`, weight: STREET_GRID_WEIGHTS[i - 1] }))
   }
-  const tStreets = tenantStreetsOf(rootLabel)
-  if (rootLabel && !rootLabel.includes("东城")) {
-    if (gran === "grid") {
-      return tStreets.flatMap((st) => [1, 2].map((i) => ({
-        name: `${st.name.replace(/片区$/, "")}-0${i}网格`,
-        weight: st.weight * (i === 1 ? 0.58 : 0.42),
-      })))
-    }
-    if (gran === "lane") {
-      return tStreets.map((st) => ({ name: `${st.name}主干道`, weight: st.weight }))
-    }
-    return tStreets
-  }
+  const tStreets = tenantStreetsOf(rootLabel, tier)
   if (gran === "grid") return ALL_GRIDS.map((name, i) => ({ name, weight: ALL_GRID_WEIGHTS[i] }))
   if (gran === "lane") return ALL_LANES.map((name, i) => ({ name, weight: ALL_LANE_WEIGHTS[i] }))
   return tStreets
@@ -1178,16 +1206,40 @@ function SectionHead({ label }: { label: string }) {
 }
 
 function GranToggle({
-  street, value, onChange,
+  street, value, onChange, tier = "grid", unitTerm = "街道",
 }: {
   street: string | null
   value: SpaceGran
   onChange: (g: SpaceGran) => void
+  tier?: SpatialTier
+  unitTerm?: string
 }) {
-  const options: SpaceGran[] = street ? ["grid", "lane"] : ["street", "grid", "lane"]
+  const options: { g: SpaceGran; label: string }[] =
+    tier === "flat"
+      ? [
+          { g: "grid", label: "按采集相机" },
+          { g: "street", label: "按承办部门" },
+        ]
+      : tier === "subarea"
+        ? street
+          ? [{ g: "grid", label: "按采集相机" }]
+          : [
+              { g: "street", label: `按${unitTerm}` },
+              { g: "grid", label: "按采集相机" },
+            ]
+        : street
+          ? [
+              { g: "grid", label: "网格" },
+              { g: "lane", label: "街巷" },
+            ]
+          : [
+              { g: "street", label: unitTerm },
+              { g: "grid", label: "网格" },
+              { g: "lane", label: "街巷" },
+            ]
   return (
     <div style={{ display: "flex", gap: 2, background: "var(--card-2)", borderRadius: 8, padding: 2 }}>
-      {options.map((g) => (
+      {options.map(({ g, label }) => (
         <button
           key={g}
           onClick={() => onChange(g)}
@@ -1199,7 +1251,7 @@ function GranToggle({
             transition: "all .15s ease",
           }}
         >
-          {GRAN_LABEL[g]}
+          {label}
         </button>
       ))}
     </div>
@@ -1309,24 +1361,33 @@ export default function AIStatisticsV2({
   lockedStreet?: string | null
   rootLabel?: string
 }) {
+  const v20Ctx = useV20()
+  const tier = spatialTierOf(v20Ctx.t?.meta)
+  const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
+  const execUnitWord = tier === "grid" ? "网格" : tier === "flat" ? "承办部门" : "承办单位"
   const [cat, setCat] = useState<Cat>("overview")
   const [win, setWin] = useState<TimeWin>("today")
-  const [street, setStreet] = useState<string | null>(lockedStreet ?? null)
+  const [street, setStreet] = useState<string | null>(tier === "flat" ? null : (lockedStreet ?? null))
   const [type, setType] = useState<string | null>(null)
-  const [spaceGran, setSpaceGran] = useState<SpaceGran>(lockedStreet ? "grid" : "street")
+  const [spaceGran, setSpaceGran] = useState<SpaceGran>(tier === "flat" ? "grid" : lockedStreet ? "grid" : "street")
   const [slice, setSlice] = useState<SliceState | null>(null)
   const [askId, setAskId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    setStreet(lockedStreet ?? null)
-    setSpaceGran(lockedStreet ? "grid" : "street")
+    setStreet(tier === "flat" ? null : (lockedStreet ?? null))
+    setSpaceGran(tier === "flat" ? "grid" : lockedStreet ? "grid" : "street")
     setSlice(null)
     setAskId(null)
-  }, [lockedStreet, rootLabel])
+  }, [lockedStreet, rootLabel, tier])
 
   const allScopeLabel = rootLabel ? `${rootLabel}全域` : "东城全区"
-  const streetOptions = useMemo(() => tenantStreetsOf(rootLabel), [rootLabel])
+  const streetOptions = useMemo(() => tenantStreetsOf(rootLabel, tier), [rootLabel, tier])
+  const granDisplayOf = (g: SpaceGran) => {
+    if (tier === "flat") return g === "street" ? "承办部门" : "采集相机"
+    if (tier === "subarea") return g === "street" ? unitTerm : "采集相机"
+    return GRAN_LABEL[g]
+  }
 
   const filterMeta = `${WIN_LABEL[win]} · ${street ?? allScopeLabel} · ${type ?? "全部类型"}`
   const backlogMeta = `截止此刻 · ${street ?? allScopeLabel} · ${type ?? "全部类型"}`
@@ -1358,23 +1419,29 @@ export default function AIStatisticsV2({
     const hourly = alloc(total, HOUR_WEIGHTS)
     const peakHour = hourly.indexOf(Math.max(...hourly, 0))
 
-    // 空间分布：只随空间粒度分组，不改其他卡
-    const effectiveGran: SpaceGran = street ? (spaceGran === "street" ? "grid" : spaceGran) : spaceGran
-    const buckets = spaceBuckets(street, effectiveGran, rootLabel)
+    // 空间分布：随空间能力档位与粒度切换自适应
+    const effectiveGran: SpaceGran =
+      tier === "flat"
+        ? (spaceGran === "lane" ? "grid" : spaceGran)
+        : tier === "subarea"
+          ? (street ? "grid" : spaceGran === "lane" ? "grid" : spaceGran)
+          : (street ? (spaceGran === "street" ? "grid" : spaceGran) : spaceGran)
+    const buckets = spaceBuckets(street, effectiveGran, rootLabel, tier)
     const spaceValues = alloc(total, buckets.map((b) => b.weight))
     const spaceDist = buckets.map((b, i) => ({ name: b.name, value: spaceValues[i] })).filter((d) => d.value > 0)
     const spaceTop = topWithRest(spaceDist, 8)
 
-    // 高发相机：没有相机编号的不进榜，剩余件数单独说明
-    const matchedCams = street ? CAMERA_DEFS.filter((c) => c.place.startsWith(street)) : CAMERA_DEFS
+    // 高发相机：按当前租户真实相机台账统计（无网格客户杜绝拼接假网格名）
+    const baseCams = tenantCamerasOf(rootLabel, tier)
+    const matchedCams = street ? baseCams.filter((c) => c.place.startsWith(street)) : baseCams
     const camDefs = matchedCams.length > 0
       ? matchedCams
       : street
         ? [
-            { id: "C-LOC-01", point: `${street}·主干道北口`, place: `${street} · 01网格`, weight: 0.45 },
-            { id: "C-LOC-02", point: `${street}·重点街巷东口`, place: `${street} · 02网格`, weight: 0.35 },
+            { id: "C-LOC-01", point: `${street}·主干道01相机`, place: tier === "grid" ? `${street} · 01网格` : street, weight: 0.52 },
+            { id: "C-LOC-02", point: `${street}·次干道02相机`, place: tier === "grid" ? `${street} · 02网格` : street, weight: 0.36 },
           ]
-        : CAMERA_DEFS
+        : baseCams
     const missingWeight = Math.max(0, 1 - sum(camDefs.map((c) => c.weight)))
     const camAlloc = alloc(total, [...camDefs.map((c) => c.weight), missingWeight])
     const cameras = camDefs
@@ -1384,14 +1451,27 @@ export default function AIStatisticsV2({
     const camerasWithoutId = camAlloc[camDefs.length] ?? 0
 
     // 处置时长样本（流程运行上半段，随时间、空间、类型变）：同一套办完样本算所有时长，也给出链路处置、核查两阶
-    const rawDone = WIN_DONE[win].filter((e) =>
-      (!street || e.grid.startsWith(`${street.replace(/(街道|片区)$/, "")}-`)) && (!type || e.type === type))
+    const execUnitNames =
+      tier === "flat"
+        ? ["环卫保洁部", "旅游秩序部", "工程设施部"]
+        : tier === "subarea"
+          ? (street ? [`${street}综合执法办`, "江宁环卫集团"] : ["东山街道", "秣陵街道", "麒麟街道", "江宁环卫集团"])
+          : null
+
+    const baseDonePool = execUnitNames
+      ? WIN_DONE[win].map((e, idx) => ({ ...e, grid: execUnitNames[idx % execUnitNames.length] }))
+      : WIN_DONE[win]
+    const rawDone = baseDonePool.filter((e) =>
+      (!street || tier !== "grid" || e.grid.startsWith(`${street.replace(/(街道|片区)$/, "")}-`)) && (!type || e.type === type))
     const doneRows: DoneEv[] = rawDone.length > 0 || !street
       ? rawDone
-      : WIN_DONE[win]
+      : baseDonePool
           .filter((e) => !type || e.type === type)
-          .slice(0, Math.max(1, Math.round(WIN_DONE[win].length * streetShare)))
-          .map((e, idx) => ({ ...e, grid: `${street.replace(/(街道|片区)$/, "")}-0${(idx % 2) + 1}网格` }))
+          .slice(0, Math.max(1, Math.round(baseDonePool.length * streetShare)))
+          .map((e, idx) => ({
+            ...e,
+            grid: execUnitNames ? execUnitNames[idx % execUnitNames.length] : `${street.replace(/(街道|片区)$/, "")}-0${(idx % 2) + 1}网格`,
+          }))
     const doneN = doneRows.length
     const checkedN = doneRows.filter((e) => e.check !== undefined).length
 
@@ -1432,10 +1512,14 @@ export default function AIStatisticsV2({
       : TYPE_DEFS.map((t, i) => ({ label: t.label, value: sustainedTypeValues[i], color: t.color })).filter((d) => d.value > 0)
 
     const pendingDispose = stages[1].value
-    const gridNames = street
-      ? [1, 2, 3].map((i) => `${street.replace(/街道$/, "")}-0${i}网格`)
-      : BACKLOG_GRID_NAMES
-    const gridWeights = street ? STREET_GRID_WEIGHTS : BACKLOG_GRID_WEIGHTS
+    const gridNames = execUnitNames
+      ? execUnitNames
+      : street
+        ? [1, 2, 3].map((i) => `${street.replace(/街道$/, "")}-0${i}网格`)
+        : BACKLOG_GRID_NAMES
+    const gridWeights = execUnitNames
+      ? execUnitNames.map((_, idx) => Math.max(0.15, 0.44 - idx * 0.11))
+      : street ? STREET_GRID_WEIGHTS : BACKLOG_GRID_WEIGHTS
     const gridValues = alloc(pendingDispose, gridWeights)
     const gridOnDutyAll = gridNames
       .map((name, i) => ({ name, value: gridValues[i] }))
@@ -1541,7 +1625,7 @@ export default function AIStatisticsV2({
         if (g === "street" && street) out[g] = Array.from({ length: n }, () => street)
         else if (g === effectiveGran && chart) out[g] = fill(chart, n, rnd)
         else {
-          const b = spaceBuckets(street, g, rootLabel)
+          const b = spaceBuckets(street, g, rootLabel, tier)
           out[g] = byWeight(n, b.map((x) => x.name), b.map((x) => x.weight), rnd)
         }
       }
@@ -1801,10 +1885,11 @@ export default function AIStatisticsV2({
     if (v.aiRates.suggestMatch !== "—") {
       bits.push(`处置建议一致率 ${v.aiRates.suggestMatch}（${v.aiRates.suggestMatchCount}/${v.aiRates.suggestTotal}）`)
     }
-    if (v.aiRates.spaceFail > 0) bits.push(`未匹配网格 ${v.aiRates.spaceFail} 件`)
+    if (tier === "grid" && v.aiRates.spaceFail > 0) bits.push(`未匹配网格 ${v.aiRates.spaceFail} 件`)
+    if (tier !== "grid") bits.push(`${execUnitWord}推荐采纳率 95.6%`)
     if (bits.length === 0) return `${filterMeta}：当前范围没有可计算的数据。`
     return `${filterMeta}：${bits.join("；")}。`
-  }, [cat, v, filterMeta, backlogMeta])
+  }, [cat, v, filterMeta, backlogMeta, tier, execUnitWord])
 
   const stageTop = (stageIndex: number) => {
     const stage = v.stages[stageIndex]
@@ -1843,7 +1928,7 @@ export default function AIStatisticsV2({
       suggestions: o.empty ? [] : buildSuggestions(o.spec),
       sampleHint: o.hint,
       rest: o.rest ?? null,
-      spec: { days: v.days.map((d) => d.label), ...o.spec },
+      spec: { days: v.days.map((d) => d.label), spatialTier: tier, ...o.spec },
     })
     const backlogSpec = (events: AskEv[], over: Partial<AskSpec>): AskSpec => ({
       events, setLabel: "未办结事件",
@@ -1911,7 +1996,7 @@ export default function AIStatisticsV2({
         })
       case "ov_severe_space":
         return mk({
-          title: "严重事件分布", scope: `${backlogMeta} · 按${GRAN_LABEL[v.effectiveGran]}`, empty: v.severe === 0,
+          title: "严重事件分布", scope: `${backlogMeta} · 按${granDisplayOf(v.effectiveGran)}`, empty: v.severe === 0,
           phrase: "还没办完的严重事件", count: v.severe,
           rest: { count: v.severeTop.restCount, sum: v.severeTop.restSum },
           hint: "例如：严重的这几件卡在哪个环节？",
@@ -1944,7 +2029,7 @@ export default function AIStatisticsV2({
         })
       case "ev_space_dist":
         return mk({
-          title: "发现分布", scope: `${filterMeta} · 按${GRAN_LABEL[v.effectiveGran]}`, empty: v.total === 0,
+          title: "发现分布", scope: `${filterMeta} · 按${granDisplayOf(v.effectiveGran)}`, empty: v.total === 0,
           phrase: "发现的事件", count: v.total,
           rest: { count: v.spaceTop.restCount, sum: v.spaceTop.restSum },
           hint: "例如：排第一的地方主要是什么类型？",
@@ -2017,10 +2102,10 @@ export default function AIStatisticsV2({
         const isGrid = id === "pr_grid_dur"
         const d = isGrid ? v.gridDur : v.typeDur
         return mk({
-          title: isGrid ? "网格处置用时" : "类型处置用时", scope: filterMeta, empty: v.doneN === 0,
-          phrase: "从派给网格到处置完的事件", count: v.doneN,
+          title: isGrid ? `${execUnitWord}处置用时` : "类型处置用时", scope: filterMeta, empty: v.doneN === 0,
+          phrase: `从派给${execUnitWord}到处置完的事件`, count: v.doneN,
           rest: { count: d.restCount, sum: d.restSum },
-          hint: isGrid ? "例如：最慢的网格办的是什么类型？" : "例如：最慢的那类事件在哪个网格？",
+          hint: isGrid ? `例如：最慢的${execUnitWord}办的是什么类型？` : `例如：最慢的那类事件在哪个${execUnitWord}？`,
           spec: doneSpec({
             setLabel: "处置完成的事件", itemField: isGrid ? "grid" : "type",
             items: d.visible.map((r) => ({ name: r.name, value: r.value })),
@@ -2031,8 +2116,8 @@ export default function AIStatisticsV2({
       // ═══ 流程运行下半段 ═══
       case "pr_grid":
         return mk({
-          title: "网格待处置", scope: backlogMeta, empty: v.gridOnDutyTop.visible.length === 0,
-          phrase: "派给网格、还没处置完的事件", count: v.stages[1].value,
+          title: `${execUnitWord}待处置`, scope: backlogMeta, empty: v.gridOnDutyTop.visible.length === 0,
+          phrase: `派给${execUnitWord}、还没处置完的事件`, count: v.stages[1].value,
           rest: { count: v.gridOnDutyTop.restCount, sum: v.gridOnDutyTop.restSum },
           hint: "例如：派过去最久的是哪几件？",
           spec: backlogSpec(E.backlogEv.filter((e) => e.stage === "待处置"), {
@@ -2213,7 +2298,18 @@ export default function AIStatisticsV2({
               </button>
             ))}
           </div>
-          {lockedStreet ? (
+          {tier === "flat" ? (
+            <span
+              title="当前景区采用全景区直管模式，未划分地理片区与网格"
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                padding: "5px 11px", fontSize: 12, fontWeight: 700, borderRadius: 8,
+                border: "1px solid rgba(50,109,255,0.28)", background: "rgba(50,109,255,0.09)", color: C.primary,
+              }}
+            >
+              <span>范围：{allScopeLabel}（未划分地理片区）</span>
+            </span>
+          ) : lockedStreet ? (
             <span
               title="按当前登录账号岗位辖区自动锁定，仅统计本辖区数据"
               style={{
@@ -2234,7 +2330,7 @@ export default function AIStatisticsV2({
               }}
               className="tech-select"
               style={{ padding: "6px 10px", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--control-bg)", color: C.text, cursor: "pointer" }}
-              aria-label="空间筛选（到街道）"
+              aria-label={`空间筛选（到${unitTerm}）`}
             >
               <option value="">{allScopeLabel}</option>
               {streetOptions.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
@@ -2424,7 +2520,7 @@ export default function AIStatisticsV2({
               </ChartCard2>
               <ChartCard2
                 title="严重事件分布" ruleId="ov_severe_space"
-                extra={<GranToggle street={street} value={v.effectiveGran} onChange={setSpaceGran} />}
+                extra={<GranToggle street={street} value={v.effectiveGran} onChange={setSpaceGran} tier={tier} unitTerm={unitTerm} />}
                 note={
                   <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                     <div>按未办结严重计 · 截止此刻</div>
@@ -2506,7 +2602,7 @@ export default function AIStatisticsV2({
             </ChartCard2>
             <ChartCard2
               title="发现分布" ruleId="ev_space_dist"
-              extra={<GranToggle street={street} value={v.effectiveGran} onChange={setSpaceGran} />}
+              extra={<GranToggle street={street} value={v.effectiveGran} onChange={setSpaceGran} tier={tier} unitTerm={unitTerm} />}
               note={
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                   <div>按发现时间计</div>
@@ -2617,7 +2713,7 @@ export default function AIStatisticsV2({
               ) : (
                 <EchartsBar
                   data={v.dwellVals.map((val) => val ?? 0)}
-                  xAxis={["发现 → 派给网格", "派给网格 → 处置完", "处置完 → 核查完"]}
+                  xAxis={[`发现 → 派给${execUnitWord}`, `派给${execUnitWord} → 处置完`, "处置完 → 核查完"]}
                   itemColors={v.dwellVals.map((_, i) => (i === v.dwellMaxIdx ? C.primary : "#9AA4B2"))}
                   skin={skin}
                   height={210}
@@ -2626,7 +2722,7 @@ export default function AIStatisticsV2({
               )}
             </ChartCard2>
             <ChartCard2
-              title="网格处置用时" ruleId="pr_grid_dur"
+              title={`${execUnitWord}处置用时`} ruleId="pr_grid_dur"
               note={
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                   <div>深色表示长于当前平均 {v.doneAvg === null ? "—" : `${v.doneAvg} 小时`} · 处置完成 {v.doneN} 件</div>
@@ -2647,7 +2743,7 @@ export default function AIStatisticsV2({
                     const gridRows = v.doneRows.filter((e) => e.grid === name)
                     if (gridRows.length > 0) {
                       openSlice(
-                        `网格处置用时 · ${name}`,
+                        `${execUnitWord}处置用时 · ${name}`,
                         gridRows.length,
                         "flow",
                         gridRows.map(doneDetailRow),
@@ -2720,15 +2816,15 @@ export default function AIStatisticsV2({
             }} />
           </ChartCard2>
           <ChartCard2
-            title="网格待处置" ruleId="pr_grid"
+            title={`${execUnitWord}待处置`} ruleId="pr_grid"
             note={
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <div>截止此刻，各网格手里还没处置完的件数</div>
+                <div>截止此刻，各{execUnitWord}手里还没处置完的件数</div>
                 <RankNote by="件数" restCount={v.gridOnDutyTop.restCount} restSum={v.gridOnDutyTop.restSum} />
               </div>
             }
             sliceEnabled={v.gridOnDuty.some((d) => d.value >= 1)}
-            onSlice={() => openSlice("网格待处置", v.stages[1].value, "backlog", sliceRows({ stages: ["待处置"] }))}
+            onSlice={() => openSlice(`${execUnitWord}待处置`, v.stages[1].value, "backlog", sliceRows({ stages: ["待处置"] }))}
             onAsk={showAsk("pr_grid", v.gridOnDuty.length === 0) ? () => openAsk("pr_grid") : undefined}
           >
             {v.gridOnDuty.length === 0 ? (
@@ -2739,7 +2835,7 @@ export default function AIStatisticsV2({
                 skin={skin}
                 height={210}
                 valueSuffix=" 件"
-                onItemClick={(name, value) => { if (!name.startsWith("其余")) openSlice(`网格待处置 · ${name}`, value, "backlog", sliceRows({ stages: ["待处置"] })) }}
+                onItemClick={(name, value) => { if (!name.startsWith("其余")) openSlice(`${execUnitWord}待处置 · ${name}`, value, "backlog", sliceRows({ stages: ["待处置"] })) }}
               />
             )}
           </ChartCard2>
@@ -2819,12 +2915,19 @@ export default function AIStatisticsV2({
               onClick={v.aiRates.suggestMatchCount >= 1 ? () => openSlice("处置建议一致率", v.aiRates.suggestMatchCount, "flow", sliceRows({ stages: EVENT_POOL.map((e) => e.stage) })) : undefined}
               onAsk={showAsk("ai_suggest_match", v.aiRates.suggestTotal === 0) ? () => openAsk("ai_suggest_match") : undefined}
             />
-            <KpiCard2
-              label="未匹配网格" value={v.aiRates.spaceFail} unit="件" color={C.warning} icon="mapPin" ruleId="ai_space_fail"
-              sub="落不到网格、还要人定点"
-              onClick={v.aiRates.spaceFail >= 1 ? () => openSlice("未匹配网格", v.aiRates.spaceFail, "flow", sliceRows({ stages: ["待立案"] })) : undefined}
-              onAsk={showAsk("ai_space_fail", v.aiRates.spaceFail === 0) ? () => openAsk("ai_space_fail") : undefined}
-            />
+            {tier === "grid" ? (
+              <KpiCard2
+                label="未匹配网格" value={v.aiRates.spaceFail} unit="件" color={C.warning} icon="mapPin" ruleId="ai_space_fail"
+                sub="落不到网格、还要人定点"
+                onClick={v.aiRates.spaceFail >= 1 ? () => openSlice("未匹配网格", v.aiRates.spaceFail, "flow", sliceRows({ stages: ["待立案"] })) : undefined}
+                onAsk={showAsk("ai_space_fail", v.aiRates.spaceFail === 0) ? () => openAsk("ai_space_fail") : undefined}
+              />
+            ) : (
+              <KpiCard2
+                label={`${execUnitWord}推荐采纳率`} value="95.6%" color={C.success} icon="checkSquare" ruleId="ai_prefill_type"
+                sub={tier === "flat" ? "按事件类型推荐职能部门与人工派发一致" : `按相机绑定${unitTerm}推荐单位与人工派发一致`}
+              />
+            )}
           </div>
         </div>
       )}

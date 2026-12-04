@@ -99,10 +99,10 @@ export function matchDispatchRule(
   const hits: { r: Rule; score: number; matchedRef?: EventRef }[] = []
   for (const r of t.rules) {
     if (r.source !== source && r.source !== "不限来源") continue
-    if (!(r.area === "不限" || r.area === spatialUnit || r.area === t.meta.rootArea)) continue
+    if (t.meta.hasSubArea !== false && !(r.area === "不限" || r.area === spatialUnit || r.area === t.meta.rootArea)) continue
     const em = ruleEventMatchPriority(r, type)
     if (!em.hit) continue
-    const score = em.priority * 10 + areaPriority(r.area, t.meta.rootArea)
+    const score = em.priority * 10 + (t.meta.hasSubArea === false ? 1 : areaPriority(r.area, t.meta.rootArea))
     hits.push({ r, score, matchedRef: em.matchedRef })
   }
   if (hits.length === 0) {
@@ -149,6 +149,7 @@ export function postCoversEvent(p: Post, type?: { category: string; major: strin
 
 /** 岗位是否覆盖某空间单元 */
 export function postCoversArea(t: TenantState, p: Post, spatialUnit?: string): boolean {
+  if (t.meta.hasSubArea === false) return true
   if (!spatialUnit || p.areas.length === 0) return true
   return p.areas.includes("不限") || p.areas.includes(t.meta.rootArea) || p.areas.includes(spatialUnit)
 }
@@ -188,6 +189,7 @@ function postEventScore(p: Post, type?: { category: string; major: string; minor
 }
 
 function postAreaScore(t: TenantState, p: Post, spatialUnit?: string): { ok: boolean; score: number } {
+  if (t.meta.hasSubArea === false) return { ok: true, score: 15 }
   if (!spatialUnit || p.areas.length === 0) return { ok: true, score: 10 }
   if (p.areas.includes(spatialUnit)) return { ok: true, score: 20 }
   if (p.areas.includes(t.meta.rootArea) || p.areas.includes("不限")) return { ok: true, score: 10 }

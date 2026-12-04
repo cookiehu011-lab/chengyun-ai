@@ -10,7 +10,7 @@ import {
 import { SAMPLE_IMGS } from "../seed"
 import { assetUrl, handleImgError, fmtTime } from "../ui"
 import { eventImage } from "../native"
-import type { CaseRec } from "../types"
+import { spatialTierOf, type CaseRec } from "../types"
 
 type TabKey = "overview" | "task" | "home" | "warn" | "chat" | "stats" | "mine"
 type TaskFilter = "all" | "dispose" | "verify" | "closed"
@@ -1317,7 +1317,7 @@ export default function GovernanceAppSimulator() {
                     📍 {c.locationDesc}
                   </div>
                   <div style={{ fontSize: 10.5, color: "#94A3B8", marginTop: 3 }}>
-                    {c.spatialUnit} · {fmtTime(c.createdAt)}
+                    {spatialTierOf(t.meta) === "flat" ? (c.camera || c.source) : c.spatialUnit} · {fmtTime(c.createdAt)}
                   </div>
                 </div>
               </div>
@@ -1328,9 +1328,11 @@ export default function GovernanceAppSimulator() {
     )
   }
 
-  /* ── 5 Tab Chat✦（还原真机图 9：SeeTime✦ 事件日报生成） ── */
+  /* ── 5 Tab Chat✦（还原真机图 9：SeeTime✦ 事件日报生成，随三档空间底座动态适配） ── */
   const renderChat = () => {
     const areaTitle = t.meta.rootArea
+    const appTier = spatialTierOf(t.meta)
+    const appUnitTerm = t.meta.unitTerm ?? "街道"
     return (
       <div style={{ flex: 1, display: "flex", flexDirection: "column", backgroundColor: "#F6F7FB", overflow: "hidden", minHeight: 0 }}>
         <div style={{ height: 40, padding: "0 14px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #EEF2F6" }}>
@@ -1351,14 +1353,35 @@ export default function GovernanceAppSimulator() {
               <div style={{ fontSize: 11, color: "#64748B" }}>✦ 分析结束（用时 12 秒）</div>
               <div style={{ backgroundColor: "#EEF1F8", borderRadius: 14, padding: 12, fontSize: 12, color: "#1E293B", lineHeight: 1.65 }}>
                 {qText.includes("报告") ? (
-                  <>
-                    <div>已生成<b>{areaTitle}今日治理事件日报</b>，覆盖全量问题类型：</div>
-                    <div style={{ marginTop: 4 }}><b>整体情况：</b>全天 AI 发现问题 <b>302</b> 起，较前一日下降 <b>7.0%</b>。</div>
-                    <div style={{ marginTop: 4 }}><b>问题结构：</b><b>垃圾满溢 / 生活垃圾</b> 为主要高发项（占 68.5%），其次为店外经营与违停占道。</div>
-                    <div style={{ marginTop: 4 }}><b>时段特征：</b>峰值出现在 <b>17:00</b>，低点为 <b>04:00</b>；重点关注永外及周边商业街区。</div>
-                  </>
+                  appTier === "flat" ? (
+                    <>
+                      <div>已生成<b>{areaTitle}今日治理事件日报</b>（全景区无片区/无网格模式）：</div>
+                      <div style={{ marginTop: 4 }}><b>整体情况：</b>全天 AI 发现问题 <b>64</b> 起，闭环率 <b>93.8%</b>。</div>
+                      <div style={{ marginTop: 4 }}><b>问题结构：</b><b>垃圾满溢、店外经营</b> 为主要高发项（占 74.2%）。</div>
+                      <div style={{ marginTop: 4 }}><b>高发对象：</b>高频告警相机以 <b>祇园寺入口-01</b>（19起）、<b>化城广场东侧-02</b>（15起）居首；承接负荷集中于 <b>环卫保洁部</b> 与 <b>旅游秩序部</b>。</div>
+                    </>
+                  ) : appTier === "subarea" ? (
+                    <>
+                      <div>已生成<b>{areaTitle}今日治理事件日报</b>（行政{appUnitTerm}+采集相机模式）：</div>
+                      <div style={{ marginTop: 4 }}><b>整体情况：</b>全天 AI 发现问题 <b>138</b> 起，较前一日下降 <b>5.2%</b>。</div>
+                      <div style={{ marginTop: 4 }}><b>高发对象：</b>{appUnitTerm}以 <b>秣陵{appUnitTerm}</b>（58起）、<b>东山{appUnitTerm}</b>（50起）居首；高频告警相机以 <b>双龙大道-北-08</b>（24起）、<b>金箔路-南-03</b>（19起）最高。</div>
+                    </>
+                  ) : (
+                    <>
+                      <div>已生成<b>{areaTitle}今日治理事件日报</b>，覆盖全量问题类型：</div>
+                      <div style={{ marginTop: 4 }}><b>整体情况：</b>全天 AI 发现问题 <b>302</b> 起，较前一日下降 <b>7.0%</b>。</div>
+                      <div style={{ marginTop: 4 }}><b>问题结构：</b><b>垃圾满溢 / 生活垃圾</b> 为主要高发项（占 68.5%），其次为店外经营与违停占道。</div>
+                      <div style={{ marginTop: 4 }}><b>高发对象：</b>街道以 <b>安定门街道</b> 居首；街巷以 <b>崇文门东大街</b> 最高；网格以 <b>永外-01网格</b> 最高。</div>
+                    </>
+                  )
+                ) : (appTier !== "grid" && /网格|街巷/.test(qText)) || (appTier === "flat" && /街道|片区/.test(qText)) ? (
+                  <div>
+                    {appTier === "flat"
+                      ? `当前景区未划分地理片区与责任网格，已按「高频告警相机 + 职能部门」统计：祇园寺入口-01 相机（19起）最高，在途 ${t.cases.filter(x => x.status !== "ENDED" && !x.mergedInto).length} 件由环卫保洁部等部门跟进中。`
+                      : `当前租户未接入网格与街巷图层（最小粒度至${appUnitTerm}），已按「${appUnitTerm} + 采集相机」汇总：秣陵${appUnitTerm}与双龙大道-北-08 相机居首。`}
+                  </div>
                 ) : (
-                  <div>已检索「{qText}」实时台账：当前辖区在途 {t.cases.filter(x => x.status !== "ENDED" && !x.mergedInto).length} 件，整体处置及时率 96.4%，无重大积压风险。</div>
+                  <div>已检索「{qText}」实时台账：当前范围内在途 {t.cases.filter(x => x.status !== "ENDED" && !x.mergedInto).length} 件，整体处置及时率 96.4%，无重大积压风险。</div>
                 )}
               </div>
               {qText.includes("报告") && (
@@ -1412,9 +1435,25 @@ export default function GovernanceAppSimulator() {
             <div onClick={e => e.stopPropagation()} style={{ backgroundColor: "#fff", borderRadius: 16, padding: 16, width: "100%" }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: "#111827" }}>{areaTitle}智能治理日报</div>
               <div style={{ fontSize: 11.5, color: "#475569", lineHeight: 1.7, marginTop: 8 }}>
-                1. 全域自动巡检 302 起，闭环率 96.4%；<br />
-                2. Agent 坐席认领平均响应 4.2 分钟，超时自动回收重分 0 积压；<br />
-                3. 建议明日 16:00-19:00 加密重点街巷垃圾清运频次。
+                {appTier === "flat" ? (
+                  <>
+                    1. 全景区自动巡检 64 起，闭环率 93.8%（未划分地理片区与网格）；<br />
+                    2. 高频告警探头：祇园寺入口-01（19起）、化城广场东侧-02（15起）；<br />
+                    3. 建议明日 10:00-15:00 游览高峰由环卫保洁部与旅游秩序部驻点巡查。
+                  </>
+                ) : appTier === "subarea" ? (
+                  <>
+                    1. 全区自动巡检 138 起，闭环率 95.1%（最小粒度至{appUnitTerm}）；<br />
+                    2. 高发{appUnitTerm}为秣陵{appUnitTerm}、东山{appUnitTerm}，高频相机为双龙大道-北-08；<br />
+                    3. 建议明日早晚高峰针对高频相机点位加密清运巡查。
+                  </>
+                ) : (
+                  <>
+                    1. 全域自动巡检 302 起，闭环率 96.4%；<br />
+                    2. Agent 坐席认领平均响应 4.2 分钟，超时自动回收重分 0 积压；<br />
+                    3. 建议明日 16:00-19:00 加密重点街巷与责任网格垃圾清运频次。
+                  </>
+                )}
               </div>
               <button type="button" onClick={() => setReportModalOpen(false)} style={{ marginTop: 12, width: "100%", padding: "8px 0", borderRadius: 8, border: "none", backgroundColor: "#4F6BFF", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
                 关闭预览

@@ -1,6 +1,6 @@
 // V2.0 待作废审核一屏裁定详情页（移除冗余流转留痕 · 含临期60s续期守护 · 队列进度与切单回执 · 多租户兼容地图）
 import { useEffect, useState, type CSSProperties } from "react"
-import type { CaseRec } from "../types"
+import { spatialTierOf, type CaseRec } from "../types"
 import { useV20 } from "../store"
 import { T, withAlpha, Card, SectionLabel, ImageGallery, AgentJudgment, eventImage } from "../native"
 import { fmtTime } from "../ui"
@@ -181,7 +181,11 @@ export default function VoidDetail({
                     color: mediaMode === "map" ? "#fff" : T.textSub,
                   }}
                 >
-                  📍 {t.meta.hasGridMap ? `网格边界核实（${c.gridName || "责任网格"}）` : `位置边界核实（${c.spatialUnit}）`}
+                  📍 {c.hasCoords === false
+                    ? "无经纬度坐标"
+                    : spatialTierOf(t.meta) === "grid"
+                      ? `网格边界核实（${c.gridName || "责任网格"}）`
+                      : `相机坐标地图${c.camera ? `（${c.camera}）` : ""}`}
                 </button>
               </div>
               <span style={{ fontSize: 11, color: T.textMuted }}>

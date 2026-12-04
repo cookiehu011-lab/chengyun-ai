@@ -1220,7 +1220,7 @@ function blankCase(
     id,
     sources: [{ source, sourceNo: `SRC-${String(Math.floor(Math.random() * 900) + 100)}`, imgs, at: Date.now() }],
     source, type, level, locationDesc, spatialUnit,
-    gridName: t.meta.hasGridMap ? `${stem}-01网格` : undefined,
+    gridName: t.meta.hasSubArea !== false && t.meta.hasGridMap ? `${stem}-01网格` : undefined,
     path: m.status === "MATCHED" ? m.path : "大循环",
     status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL",
     createdAt: Date.now(),
@@ -1261,7 +1261,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_store_rev4"
+export const STORE_KEY = "seetime_v20_store_rev5"
 
 function loadInitial(): V20State {
   try {

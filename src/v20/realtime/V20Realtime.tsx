@@ -1,6 +1,6 @@
 // AI 实时治理：右侧推出式「全量识别」审核抽屉 + 页签内黄金位「领取待办」发牌/回收动效 + ≤60秒临期告警 + 切单回执闭环
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { Account, ActionCode, CaseRec, ClueRec, TenantState } from "../types"
+import { spatialTierOf, type Account, type ActionCode, type CaseRec, type ClueRec, type TenantState } from "../types"
 import { useV20 } from "../store"
 import { matchDispatchRule } from "../matching"
 import { T, withAlpha, eventImage, Card, ImageGallery, AgentJudgment } from "../native"
@@ -421,10 +421,19 @@ function ClueRightDrawer({
               {clue.camera || `${clue.source ?? "人工上报"}${clue.sourceNo ? ` (${clue.sourceNo})` : ""}`}
             </div>
           </div>
-          <div>
-            <div style={{ fontSize: 10.5, color: T.textMuted }}>所属区域</div>
-            <div style={{ fontWeight: 600, color: T.text, marginTop: 2 }}>{clue.spatialUnit}</div>
-          </div>
+          {spatialTierOf(t.meta) !== "flat" ? (
+            <div>
+              <div style={{ fontSize: 10.5, color: T.textMuted }}>
+                {spatialTierOf(t.meta) === "grid" ? "所属街道" : `所属${t.meta.unitTerm ?? "街道"}`}
+              </div>
+              <div style={{ fontWeight: 600, color: T.text, marginTop: 2 }}>{clue.spatialUnit}</div>
+            </div>
+          ) : (
+            <div>
+              <div style={{ fontSize: 10.5, color: T.textMuted }}>空间模式</div>
+              <div style={{ fontWeight: 600, color: T.textSub, marginTop: 2 }}>全景区直管（无片区）</div>
+            </div>
+          )}
           <div>
             <div style={{ fontSize: 10.5, color: T.textMuted }}>识别/上报时间</div>
             <div style={{ fontWeight: 600, color: T.text, fontFamily: T.mono, marginTop: 2 }}>{fmtTime(clue.at)}</div>
@@ -948,7 +957,15 @@ export default function V20Realtime() {
             <span>现场图</span>
             <span>事件类型（大类/小类）</span>
             <span>等级</span>
-            {!compactMode && <span>所属区域</span>}
+            {!compactMode && (
+              <span>
+                {spatialTierOf(t.meta) === "grid"
+                  ? "街道·网格"
+                  : spatialTierOf(t.meta) === "subarea"
+                    ? `所属${t.meta.unitTerm ?? "街道"}`
+                    : "采集相机/来源"}
+              </span>
+            )}
             <span>承办单位</span>
             <span>当前经办</span>
             <span>{showClaimCol ? "认领保护倒计时" : "处置轮次"}</span>
@@ -997,7 +1014,11 @@ export default function V20Realtime() {
                 <div><LevelTag level={c.level} /></div>
                 {!compactMode && (
                   <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {c.gridName ? `${c.spatialUnit}·${c.gridName}` : c.spatialUnit}
+                    {spatialTierOf(t.meta) === "grid"
+                      ? (c.gridName ? `${c.spatialUnit}·${c.gridName}` : c.spatialUnit)
+                      : spatialTierOf(t.meta) === "subarea"
+                        ? c.spatialUnit
+                        : (c.camera || c.source)}
                   </span>
                 )}
                 <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{orgName(t, c.orgId)}</span>
@@ -1130,7 +1151,11 @@ export default function V20Realtime() {
             <span>事件类型</span>
             <span>现场图</span>
             <span>{narrow ? "发生位置" : "AI 提示"}</span>
-            {!narrow && <span>所属区域</span>}
+            {!narrow && (
+              <span>
+                {spatialTierOf(t.meta) === "flat" ? "上报渠道" : `所属${t.meta.unitTerm ?? "街道"}`}
+              </span>
+            )}
             {!narrow && <span>位置</span>}
             <span>判定状态</span>
             <span style={{ textAlign: "center" }}>操作</span>
@@ -1163,9 +1188,13 @@ export default function V20Realtime() {
                   title={narrow ? cl.locationDesc : cl.aiHint}
                   style={{ fontSize: 11.5, color: narrow ? T.textSub : T.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
                 >
-                  {narrow ? `${cl.spatialUnit} · ${cl.locationDesc}` : cl.aiHint}
+                  {narrow ? (spatialTierOf(t.meta) === "flat" ? cl.locationDesc : `${cl.spatialUnit} · ${cl.locationDesc}`) : cl.aiHint}
                 </span>
-                {!narrow && <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.spatialUnit}</span>}
+                {!narrow && (
+                  <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {spatialTierOf(t.meta) === "flat" ? (cl.source || "摄像头识别") : cl.spatialUnit}
+                  </span>
+                )}
                 {!narrow && <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.locationDesc}</span>}
                 {cl.status === "待审核"
                   ? <div><Pill color={T.primary} label="待审核" dot /></div>

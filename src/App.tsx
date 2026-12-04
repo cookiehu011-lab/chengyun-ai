@@ -7,6 +7,7 @@ import AIStatisticsV2 from "./modules/AIStatisticsV2"
 import GovernanceConfigNative from "./modules/gc/GovernanceConfigNative"
 import { GcProvider, useGc } from "./modules/gc/store"
 import { V20Provider, useV20, agentPool, isOrgWide, can as v20Can, caseVisibleTo as v20Visible } from "./v20/store"
+import { spatialTierOf } from "./v20/types"
 import V20GovernanceApp from "./v20/mobile/GovernanceAppSimulator"
 import V20Config from "./v20/config"
 import V20Realtime from "./v20/realtime"
@@ -384,15 +385,19 @@ function KpiStrip({
   predict?: boolean
   activeDistrict: string | null
 }) {
+    const v20Ctx = useV20()
+    const tier = spatialTierOf(v20Ctx.t?.meta)
+    const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
+    const isScenicTpl = v20Ctx.t?.meta.template === "scenic"
     const isScoped = Boolean(activeDistrict)
-    const targetTotal = isScoped ? 46 : 282
+    const targetTotal = tier === "flat" ? 64 : tier === "subarea" ? (isScoped ? 32 : 138) : (isScoped ? 46 : 282)
     // hooks 一律顶部无条件调用（预测/实况两种渲染分支的 hook 数量必须一致）
     const confidence = useCountUp(isScoped ? 85 : 82)
     const total = useCountUp(targetTotal)
-    // ── 预测模式：与左列预测面板同构，遵守"不输出预测数量"口径 ──
+    // ── 预测模式：随空间档位（有网格 / 无网格到街道 / 无片区景区）自适应 ──
     if (predict) {
       const street = activeDistrict ? streetByName(activeDistrict) : null
-      const streetNames = ["朝阳门", "东直门", "安定门"]
+      const streetNames = tier === "subarea" ? ["东山", "秣陵", "麒麟"] : ["朝阳门", "东直门", "安定门"]
       const streetGrids = street
         ? GRIDS.filter((g) => g.streetId === street.id)
             .sort((a, b) => b.events - a.events)
@@ -411,31 +416,47 @@ function KpiStrip({
       <KpiCell
         key="peak"
         label="峰值时段"
-        value="08–10 · 17–19"
+        value={isScenicTpl || tier === "flat" ? "10–12 · 14–16" : "08–10 · 17–19"}
         plain
-        title="早晚双峰；夜间 22:00–06:00 低位运行"
+        title={isScenicTpl || tier === "flat" ? "游览客流高峰时段" : "早晚双峰；夜间 22:00–06:00 低位运行"}
       />,
-      activeDistrict ? (
+      tier === "flat" ? (
         <KpiCell
-          key="grids"
-          label="辖区重点网格"
-          value={`${streetGrids.length} 个`}
-          title={streetGrids.map((g) => g.name).join("、")}
+          key="cams"
+          label="重点关注相机"
+          value="4 路"
+          title="祇园寺入口-01、化城广场东侧-02、百岁宫索道下站-03、天台栈道转折点-04"
         />
+      ) : activeDistrict ? (
+        tier === "grid" ? (
+          <KpiCell
+            key="grids"
+            label="辖区重点网格"
+            value={`${streetGrids.length} 个`}
+            title={streetGrids.map((g) => g.name).join("、")}
+          />
+        ) : (
+          <KpiCell
+            key="cams-sub"
+            label="重点关注相机"
+            value="3 路"
+            title={`${activeDistrict}高频告警相机探头`}
+          />
+        )
       ) : (
         <KpiCell
           key="streets"
-          label="高发街道"
+          label={`高发${unitTerm}`}
           value={streetNames.join(" · ")}
           plain
-          title="预测明日高发街道"
+          title={`预测明日高发${unitTerm}`}
         />
       ),
       <KpiCell
         key="forces"
-        label="预置兵力"
-        value={isScoped ? "1 组" : `${FORECAST_SUGGESTIONS.length} 组`}
-        title={FORECAST_SUGGESTIONS.join("；")}
+        label={tier === "flat" ? "预置部门班组" : "预置兵力"}
+        value={isScoped ? "1 组" : "3 组"}
+        title={tier === "flat" ? "环卫保洁部、旅游秩序部高峰驻点巡检" : FORECAST_SUGGESTIONS.join("；")}
       />,
     ]
     return (
@@ -1488,33 +1509,52 @@ function ForecastSection({
 }
 
 function TomorrowForecast({ activeDistrict }: { activeDistrict: string | null }) {
+  const v20Ctx = useV20()
+  const tier = spatialTierOf(v20Ctx.t?.meta)
+  const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
   const street = activeDistrict ? streetByName(activeDistrict) : null
-  // 01 高发网格：全域取 TOP_GRIDS 前四，街道取该街道事件基数前三
+  // 01 高发网格（有网格模式）或 预测高频告警相机（无网格 / 无片区模式）
   const hotGrids: Array<{
     id: string
     name: string
     sub: string
     tag: string
-  }> = street
-    ? GRIDS.filter((g) => g.streetId === street.id)
-        .sort((a, b) => b.events - a.events)
-        .slice(0, 3)
-        .map((g) => ({
-          id: g.id,
-          name: g.name,
-          sub: `主发类型 ${g.type}`,
-          tag: g.watch ? "重点关注" : "持续关注",
-        }))
-    : TOP_GRIDS.slice(0, 4).map((g) => ({
-        id: g.grid,
-        name: g.name,
-        sub: streetById(g.streetId)?.name ?? "",
-        tag: g.tag,
-      }))
-  // 02 高发类型：街道视图收敛前三
-  const types = activeDistrict
-    ? FORECAST_TYPE_NAMES.slice(0, 3)
-    : FORECAST_TYPE_NAMES
+  }> = tier === "flat"
+    ? [
+        { id: "cam-j1", name: "祇园寺入口-01 相机", sub: "环卫保洁部 · 垃圾满溢高发", tag: "重点关注" },
+        { id: "cam-j2", name: "化城广场东侧-02 相机", sub: "环卫保洁部 · 游览高峰易满溢", tag: "重点关注" },
+        { id: "cam-j3", name: "百岁宫索道下站-03 相机", sub: "旅游秩序部 · 商铺外摆高发", tag: "持续关注" },
+        { id: "cam-j4", name: "天台栈道转折点-04 相机", sub: "工程设施部 · 护栏巡检点", tag: "持续关注" },
+      ]
+    : tier === "subarea"
+      ? [
+          { id: "cam-n1", name: "双龙大道-北-08 相机", sub: activeDistrict || "秣陵街道", tag: "重点关注" },
+          { id: "cam-n2", name: "金箔路-南-03 相机", sub: activeDistrict || "东山街道", tag: "重点关注" },
+          { id: "cam-n3", name: "胜太路商业街-05 相机", sub: activeDistrict || "秣陵街道", tag: "持续关注" },
+          { id: "cam-n4", name: "东山北路点位-01 相机", sub: activeDistrict || "东山街道", tag: "持续关注" },
+        ]
+      : street
+        ? GRIDS.filter((g) => g.streetId === street.id)
+            .sort((a, b) => b.events - a.events)
+            .slice(0, 3)
+            .map((g) => ({
+              id: g.id,
+              name: g.name,
+              sub: `主发类型 ${g.type}`,
+              tag: g.watch ? "重点关注" : "持续关注",
+            }))
+        : TOP_GRIDS.slice(0, 4).map((g) => ({
+            id: g.grid,
+            name: g.name,
+            sub: streetById(g.streetId)?.name ?? "",
+            tag: g.tag,
+          }))
+  // 02 高发类型
+  const types = tier === "flat"
+    ? ["垃圾满溢", "店外经营", "枯枝落叶堆积", "栈道护栏破损"]
+    : activeDistrict
+      ? FORECAST_TYPE_NAMES.slice(0, 3)
+      : FORECAST_TYPE_NAMES
   // 04 24h 趋势：全域全局曲线，街道按 0.34 缩放并注入街道种子
   const hourly = hourlyForecast(
     activeDistrict ?? "dongcheng-global",
@@ -1526,10 +1566,16 @@ function TomorrowForecast({ activeDistrict }: { activeDistrict: string | null })
   return (
     <>
       <div style={{ flex: 1, overflowY: "auto", padding: "10px 12px 4px" }}>
-        {/* 01 预测高发网格 */}
+        {/* 01 预测高发网格 / 预测高频告警相机 */}
         <ForecastSection
           no="01"
-          title={street ? "该街道预测高发网格" : "预测高发网格"}
+          title={
+            tier === "grid"
+              ? (street ? `该${unitTerm}预测高发网格` : "预测高发网格")
+              : tier === "subarea"
+                ? (activeDistrict ? `该${unitTerm}预测高频告警相机` : "预测高频告警相机")
+                : "明日重点关注相机（全景区）"
+          }
           first
         >
           <div style={{ display: "flex", flexDirection: "column" }}>
@@ -2172,6 +2218,208 @@ function EventCard({
   )
 }
 
+function CameraCoordHeatmapCanvas({
+  tier,
+  isScenic,
+  unitTerm,
+  subAreas,
+  activeDistrict,
+  activeCameraId,
+  onSelectDistrict,
+  onSelectCamera,
+}: {
+  tier: "subarea" | "flat"
+  isScenic: boolean
+  unitTerm: string
+  subAreas: string[]
+  activeDistrict: string | null
+  activeCameraId: string | null
+  onSelectDistrict: (d: string | null) => void
+  onSelectCamera: (id: string | null) => void
+}) {
+  const cams = isScenic || tier === "flat"
+    ? [
+        { id: "cam-j1", name: "祇园寺入口-01 相机", sub: "环卫保洁部", loc: "祇园寺山门广场东侧", count: 19, x: 252, y: 158, coord: "117.8042, 30.4815" },
+        { id: "cam-j2", name: "化城广场东侧-02 相机", sub: "环卫保洁部", loc: "化城广场观景平台", count: 15, x: 356, y: 124, coord: "117.8086, 30.4839" },
+        { id: "cam-j3", name: "百岁宫索道下站-03 相机", sub: "旅游秩序部", loc: "百岁宫索道下站步道口", count: 12, x: 468, y: 176, coord: "117.8131, 30.4792" },
+        { id: "cam-j4", name: "天台栈道转折点-04 相机", sub: "工程设施部", loc: "天台栈道观音峰段", count: 9, x: 562, y: 98, coord: "117.8210, 30.4688" },
+        { id: "cam-j5", name: "肉身宝殿北石阶-05 相机", sub: "旅游秩序部", loc: "肉身宝殿北侧石阶", count: 7, x: 186, y: 214, coord: "117.8018, 30.4774" },
+      ]
+    : [
+        { id: "cam-n1", name: "双龙大道-北-08 相机", sub: "秣陵街道", loc: "双龙大道 1599 号西门", count: 24, x: 248, y: 188, coord: "118.8214, 31.9326" },
+        { id: "cam-n2", name: "金箔路-南-03 相机", sub: "东山街道", loc: "东山街道金箔路 26 号", count: 19, x: 432, y: 122, coord: "118.8435, 31.9531" },
+        { id: "cam-n3", name: "胜太路商业街-05 相机", sub: "秣陵街道", loc: "胜太路地铁口南侧", count: 15, x: 298, y: 134, coord: "118.8260, 31.9442" },
+        { id: "cam-n4", name: "东山北路点位-01 相机", sub: "东山街道", loc: "东山北路地铁口通道", count: 12, x: 478, y: 168, coord: "118.8488, 31.9480" },
+        { id: "cam-n5", name: "麒麟科创园口-06 相机", sub: "麒麟街道", loc: "麒麟街道智汇路北口", count: 9, x: 566, y: 92, coord: "118.9022, 32.0114" },
+      ]
+
+  const visibleCams = tier === "subarea" && activeDistrict
+    ? cams.filter(c => c.sub === activeDistrict)
+    : cams
+  const selectedCam = cams.find(c => c.id === activeCameraId) ?? null
+
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", backgroundColor: isScenic ? "#E8F2EC" : "#EBF1F8" }}>
+      {/* 若启用一级行政街道（档位2），右上角提供轻量街道筛选胶囊；无片区景区（档位3）彻底隐藏地理分区胶囊 */}
+      {tier === "subarea" && subAreas.length > 0 && (
+        <div
+          style={{
+            position: "absolute", top: 14, right: 56, zIndex: 15,
+            display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 8px", borderRadius: 999,
+            backgroundColor: "var(--glass-bg-strong)", border: "1px solid var(--glass-border)", backdropFilter: "blur(10px)",
+          }}
+        >
+          <span style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 600 }}>绑定{unitTerm}：</span>
+          <button
+            type="button"
+            onClick={() => onSelectDistrict(null)}
+            style={{
+              padding: "2px 8px", borderRadius: 999, border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer",
+              backgroundColor: !activeDistrict ? T.primary : "transparent",
+              color: !activeDistrict ? "#fff" : T.textSub,
+            }}
+          >
+            全部
+          </button>
+          {subAreas.map(sa => (
+            <button
+              key={sa}
+              type="button"
+              onClick={() => onSelectDistrict(activeDistrict === sa ? null : sa)}
+              style={{
+                padding: "2px 8px", borderRadius: 999, border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer",
+                backgroundColor: activeDistrict === sa ? T.primary : "transparent",
+                color: activeDistrict === sa ? "#fff" : T.textSub,
+              }}
+            >
+              {sa}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" style={{ width: "100%", height: "100%", display: "block" }}>
+        <defs>
+          <pattern id="stdTileGrid" width="36" height="36" patternUnits="userSpaceOnUse">
+            <path d="M 36 0 L 0 0 0 36" fill="none" stroke="rgba(100,116,139,0.09)" strokeWidth="1" />
+          </pattern>
+          <radialGradient id="kdeHotRed" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="rgba(239,68,68,0.52)" />
+            <stop offset="45%" stopColor="rgba(245,158,11,0.28)" />
+            <stop offset="100%" stopColor="rgba(59,130,246,0)" />
+          </radialGradient>
+          <radialGradient id="kdeHotAmber" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="rgba(245,158,11,0.44)" />
+            <stop offset="55%" stopColor="rgba(50,109,255,0.18)" />
+            <stop offset="100%" stopColor="rgba(50,109,255,0)" />
+          </radialGradient>
+        </defs>
+
+        <rect width="800" height="500" fill={isScenic ? "#E5F0EA" : "#EBF1F8"} />
+        <rect width="800" height="500" fill="url(#stdTileGrid)" />
+
+        {/* 标准电子地图地形水系与路网瓦片示意（无任何网格多边形、无相机朝向扇形） */}
+        {isScenic ? (
+          <>
+            <path d="M 0 90 Q 220 150 440 86 T 800 130 L 800 0 L 0 0 Z" fill="#CFE6D8" opacity="0.72" />
+            <path d="M 60 500 Q 300 350 540 410 T 800 340 L 800 500 Z" fill="#CFE6D8" opacity="0.68" />
+            <path d="M 140 0 Q 250 230 190 500" fill="none" stroke="#B7DFF5" strokeWidth="16" />
+            <path d="M 90 360 Q 260 220 420 150 T 680 96" fill="none" stroke="#FFFFFF" strokeWidth="9" strokeLinecap="round" />
+            <path d="M 180 120 Q 350 165 530 220 T 730 290" fill="none" stroke="#FFFFFF" strokeWidth="7" strokeLinecap="round" opacity="0.85" />
+          </>
+        ) : (
+          <>
+            <path d="M 0 410 Q 300 385 560 415 T 800 395" fill="none" stroke="#B8DCF2" strokeWidth="18" />
+            <g stroke="#FFFFFF" strokeLinecap="round">
+              <path d="M 0 215 L 800 205" strokeWidth="13" />
+              <path d="M 275 0 L 292 500" strokeWidth="12" />
+              <path d="M 510 0 L 525 500" strokeWidth="11" />
+              <path d="M 40 105 L 760 95" strokeWidth="7" opacity="0.85" />
+              <path d="M 50 325 L 750 320" strokeWidth="7" opacity="0.85" />
+            </g>
+          </>
+        )}
+
+        {/* 纯相机经纬度核密度热力云（由相机坐标与告警频次直接生成，不依赖网格边界） */}
+        {visibleCams.map((cm, idx) => {
+          const r = 56 + cm.count * 2.8
+          return (
+            <circle
+              key={`heat-${cm.id}`}
+              cx={cm.x}
+              cy={cm.y}
+              r={r}
+              fill={idx < 2 ? "url(#kdeHotRed)" : "url(#kdeHotAmber)"}
+            />
+          )
+        })}
+
+        {/* 采集相机真实坐标点 Pin 针 */}
+        {visibleCams.map((cm, idx) => {
+          const isSel = activeCameraId === cm.id
+          return (
+            <g
+              key={cm.id}
+              onClick={() => onSelectCamera(isSel ? null : cm.id)}
+              style={{ cursor: "pointer" }}
+            >
+              {isSel && <circle cx={cm.x} cy={cm.y} r="24" fill="rgba(50,109,255,0.22)" stroke="#326DFF" strokeWidth="1.8" />}
+              <circle
+                cx={cm.x}
+                cy={cm.y}
+                r={isSel ? 11 : 8.5}
+                fill={idx === 0 ? "#EF4444" : idx === 1 ? "#F59E0B" : "#326DFF"}
+                stroke="#FFFFFF"
+                strokeWidth="2.4"
+              />
+              <rect
+                x={cm.x - 68}
+                y={cm.y - 31}
+                width="136"
+                height="19"
+                rx="5"
+                fill={isSel ? "#1E293B" : "rgba(255,255,255,0.92)"}
+                stroke={isSel ? "#326DFF" : "rgba(148,163,184,0.45)"}
+              />
+              <text
+                x={cm.x}
+                y={cm.y - 18}
+                textAnchor="middle"
+                fontSize="10"
+                fontWeight="700"
+                fill={isSel ? "#FFFFFF" : "#1E293B"}
+              >
+                📹 {cm.name.replace(" 相机", "")} ({cm.count})
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+
+      {selectedCam && (
+        <div
+          style={{
+            position: "absolute", right: 16, bottom: 72, zIndex: 18, width: 268,
+            padding: "10px 12px", borderRadius: 10, backgroundColor: "var(--glass-bg-strong)",
+            border: `1px solid ${T.primary}`, boxShadow: "0 8px 24px rgba(15,23,42,0.14)",
+            backdropFilter: "blur(12px)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 800, color: T.primary }}>📹 {selectedCam.name}</span>
+            <button type="button" onClick={() => onSelectCamera(null)} style={{ border: "none", background: "transparent", cursor: "pointer", color: T.textMuted, fontSize: 12 }}>✕</button>
+          </div>
+          <div style={{ fontSize: 11, color: T.text, lineHeight: 1.6 }}>
+            <div>安装位置：{selectedCam.loc}</div>
+            <div>经纬度点：<span style={{ fontFamily: T.mono }}>{selectedCam.coord}</span></div>
+            <div>{tier === "flat" ? `归属承接：${selectedCam.sub}` : `绑定${unitTerm}：${selectedCam.sub}`} · 累计告警 <b>{selectedCam.count}</b> 起</div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function GovernanceDashboard({
   presentationMode,
   setPresentationMode,
@@ -2181,14 +2429,23 @@ function GovernanceDashboard({
   setPresentationMode: (v: boolean) => void
   lockedDistrict?: string | null
 }) {
+  const v20Ctx = useV20()
+  const curTenant = v20Ctx.t
+  const tier = spatialTierOf(curTenant?.meta)
+  const unitTerm = curTenant?.meta.unitTerm ?? "街道"
+  const isScenicTenant = curTenant?.meta.template === "scenic"
+  const tenantSubAreas = useMemo(
+    () => (curTenant ? curTenant.orgs.filter(o => o.type === "街道" || o.type === "游览片区").map(o => o.name) : []),
+    [curTenant],
+  )
   const [activeLifecycle, setActiveLifecycle] = useState<string | null>(null)
-  const [activeDistrict, setActiveDistrict] = useState<string | null>(lockedDistrict ?? null)
+  const [activeDistrict, setActiveDistrict] = useState<string | null>(tier === "flat" ? null : (lockedDistrict ?? null))
   const [hoveredDistrict, setHoveredDistrict] = useState<string | null>(null)
   const [activeGridId, setActiveGridId] = useState<string | null>(null)
   useEffect(() => {
-    setActiveDistrict(lockedDistrict ?? null)
+    setActiveDistrict(tier === "flat" ? null : (lockedDistrict ?? null))
     setActiveGridId(null)
-  }, [lockedDistrict])
+  }, [lockedDistrict, tier, curTenant?.meta.id])
   const [dayIndex, setDayIndex] = useState(13)
   const [playing, setPlaying] = useState(false)
   const [mapFullscreen, setMapFullscreen] = useState(false)
@@ -2301,28 +2558,100 @@ function GovernanceDashboard({
             lifecycleToEventStatus(activeLifecycle).includes(e.status)),
       )
     : []
-  const carouselEvents = [...liveVisible, ...baseCarouselEvents].slice(0, 8)
+  const carouselEvents = tier === "grid"
+    ? [...liveVisible, ...baseCarouselEvents].slice(0, 8)
+    : (curTenant?.cases ?? [])
+        .filter(c => !c.mergedInto && (!activeDistrict || c.spatialUnit === activeDistrict))
+        .slice(0, 6)
+        .map(c => ({
+          id: c.id,
+          type: c.type.minor,
+          level: c.level,
+          location: c.locationDesc,
+          street: tier === "flat" ? (c.camera || c.source) : c.spatialUnit,
+          gridId: c.camera || c.id,
+          gridName: c.camera || "",
+          date: DAYS[13],
+          time: "实时在途",
+          status: c.status === "PENDING_ACCEPT" ? "待立案" : c.status === "PENDING_DISPOSE" ? "待处置" : c.status === "PENDING_VERIFY" ? "待核查" : "已结案",
+          imgUrl: assetUrl(c.sources[0]?.imgs[0] || "/event-images/trash-during.png"),
+          desc: tier === "flat"
+            ? `${c.locationDesc}${c.camera ? `（${c.camera}）` : ""} · 拟由职能部门闭环处置`
+            : `${c.spatialUnit} · ${c.locationDesc}${c.camera ? `（${c.camera}）` : ""}`,
+        }))
 
-  // 脉冲五格与 TOP 5 按账号数据范围计算（街道/片区账号仅统计本辖区）
-  const scopedLifecycle = lockedDistrict
+  // 脉冲五格与 TOP 5（有网格排高发网格，无网格/无片区排高频告警相机！）
+  const scopedLifecycle = lockedDistrict && tier !== "flat"
     ? lifecycleData.map((item) => ({
         ...item,
         count: Math.max(1, Math.round(item.count * 0.18)),
       }))
     : lifecycleData
   const maxPulseCount = Math.max(10, ...scopedLifecycle.map((x) => x.count))
-  const filteredTopGrids = lockedDistrict
-    ? TOP_GRIDS.slice(0, 5).map((g, idx) => {
-        const stem = lockedDistrict.replace(/(街道|片区)$/, "")
-        return {
-          ...g,
-          id: `${stem}-0${idx + 1}`,
-          name: `${stem}-0${idx + 1}网格`,
-          street: lockedDistrict,
-          events: Math.max(2, Math.round(g.events * (0.48 - idx * 0.06))),
+  const filteredTopGrids: Array<{ grid: string; name: string; streetId: string; subLabel?: string; count: number; trend: string }> =
+    tier === "grid"
+      ? (lockedDistrict
+          ? TOP_GRIDS.slice(0, 5).map((g, idx) => {
+              const stem = lockedDistrict.replace(/(街道|片区)$/, "")
+              return {
+                grid: `${stem}-0${idx + 1}`,
+                name: `${stem}-0${idx + 1}网格`,
+                streetId: g.streetId,
+                count: Math.max(2, Math.round(g.events * (0.48 - idx * 0.06))),
+                trend: g.trend,
+              }
+            })
+          : TOP_GRIDS.slice(0, 5).map(g => ({
+              grid: g.grid,
+              name: g.name,
+              streetId: g.streetId,
+              count: g.count,
+              trend: g.trend,
+            })))
+      : tier === "flat" || isScenicTenant
+        ? [
+            { grid: "cam-j1", name: "祇园寺入口-01 相机", streetId: "", subLabel: "环卫保洁部", count: 19, trend: "+4" },
+            { grid: "cam-j2", name: "化城广场东侧-02 相机", streetId: "", subLabel: "环卫保洁部", count: 15, trend: "+2" },
+            { grid: "cam-j3", name: "百岁宫索道下站-03 相机", streetId: "", subLabel: "旅游秩序部", count: 12, trend: "+3" },
+            { grid: "cam-j4", name: "天台栈道转折点-04 相机", streetId: "", subLabel: "工程设施部", count: 9, trend: "0" },
+            { grid: "cam-j5", name: "肉身宝殿北石阶-05 相机", streetId: "", subLabel: "旅游秩序部", count: 7, trend: "-1" },
+          ]
+        : [
+            { grid: "cam-n1", name: "双龙大道-北-08 相机", streetId: "秣陵街道", subLabel: "秣陵街道", count: 24, trend: "+5" },
+            { grid: "cam-n2", name: "金箔路-南-03 相机", streetId: "东山街道", subLabel: "东山街道", count: 19, trend: "+2" },
+            { grid: "cam-n3", name: "胜太路商业街-05 相机", streetId: "秣陵街道", subLabel: "秣陵街道", count: 15, trend: "+3" },
+            { grid: "cam-n4", name: "东山北路点位-01 相机", streetId: "东山街道", subLabel: "东山街道", count: 12, trend: "-1" },
+            { grid: "cam-n5", name: "麒麟科创园口-06 相机", streetId: "麒麟街道", subLabel: "麒麟街道", count: 9, trend: "0" },
+          ].filter(r => !activeDistrict || r.streetId === activeDistrict)
+
+  const nonGridConclusion = useMemo(() => {
+    if (tier === "grid") return null
+    const isPredict = dayIndex >= PREDICT_INDEX
+    if (tier === "flat") {
+      return isPredict
+        ? {
+            title: "全景区明日态势预测",
+            body: `九华山全山AI预测明日游览高峰为 10:00–12:00、14:00–16:00，预计以垃圾满溢、店外经营为主，重点关注祇园寺入口-01、化城广场东侧-02、百岁宫索道下站-03等前端相机；建议环卫保洁部与旅游秩序部提前驻点巡检。`,
+            meta: "统计条件：全景区直管（未划分地理片区与网格） | 预测维度 高峰时段·重点关注相机·高发类型·职能部门班组",
+          }
+        : {
+            title: "全景区实时态势诊断",
+            body: `当前全景区AI识别问题 64 件，未划分地理片区与网格；前端高频告警集中于祇园寺入口-01（19起）、化城广场东侧-02（15起）等相机点位，主要承接负荷为环卫保洁部与旅游秩序部。`,
+            meta: "统计条件：全景区直管模式 | 空间底座 采集相机经纬度点 + 职能承办部门（无片区/无网格图层）",
+          }
+    }
+    return isPredict
+      ? {
+          title: activeDistrict ? `${activeDistrict}明日预测` : `全区明日预测`,
+          body: `${activeDistrict || curTenant?.meta.rootArea || "全区"}AI预测明日早晚高峰以垃圾满溢、消防通道堵塞为主${activeDistrict ? "" : `，高发${unitTerm}集中在东山、秣陵`}，重点关注双龙大道-北-08、金箔路-南-03等高频相机。`,
+          meta: `统计条件：相机绑定行政区划至${unitTerm}（无网格图层） | 预测维度 高峰时段·高发${unitTerm}·高频相机`,
         }
-      })
-    : TOP_GRIDS.slice(0, 5)
+      : {
+          title: activeDistrict ? `${activeDistrict}事件态势诊断` : "全域事件态势诊断",
+          body: `${activeDistrict || curTenant?.meta.rootArea || "全区"}今日发现问题 ${activeDistrict ? 32 : 138} 件；问题以垃圾满溢、店外经营为主，${activeDistrict ? "高频告警集中在辖区主干道相机点位" : `热点集中在秣陵${unitTerm}、东山${unitTerm}及双龙大道-北-08等采集相机`}。`,
+          meta: `统计条件：最小空间粒度至${unitTerm} + 采集相机坐标（无网格与街巷图层）`,
+        }
+  }, [tier, dayIndex, activeDistrict, curTenant?.meta.rootArea, unitTerm])
 
   const goAll = () => {
     setActiveDistrict(lockedDistrict ?? null)
@@ -2353,6 +2682,7 @@ function GovernanceDashboard({
           metric={metric}
           dayIndex={dayIndex}
           events={aiAttentionEvents}
+          overrideConclusion={nonGridConclusion}
           presentationMode={presentationMode}
           setPresentationMode={setPresentationMode}
           ruleChipNode={
@@ -2610,7 +2940,7 @@ function GovernanceDashboard({
                       letterSpacing: "0.02em",
                     }}
                   >
-                    高发网格 TOP 5
+                    {tier === "grid" ? "高发网格 TOP 5" : "高频告警相机 TOP 5"}
                   </span>
                   <RuleChip id="top5" />
                 </div>
@@ -2630,8 +2960,13 @@ function GovernanceDashboard({
                         key={row.name}
                         type="button"
                         onClick={() => {
-                          setActiveDistrict(streetById(row.streetId)?.name ?? null)
-                          setActiveGridId(row.grid)
+                          if (tier === "grid") {
+                            setActiveDistrict(streetById(row.streetId)?.name ?? null)
+                            setActiveGridId(row.grid)
+                          } else {
+                            if (tier === "subarea" && row.streetId) setActiveDistrict(row.streetId)
+                            setActiveGridId(activeGridId === row.grid ? null : row.grid)
+                          }
                         }}
                         style={{
                           width: "100%",
@@ -2691,17 +3026,25 @@ function GovernanceDashboard({
                         >
                           {i + 1}
                         </span>
-                        <span style={{ flex: 1 }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>
                           <span
                             style={{
                               display: "block",
                               fontSize: 12,
                               color: T.text,
                               fontWeight: 600,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
                             }}
                           >
                             {row.name}
                           </span>
+                          {row.subLabel && (
+                            <span style={{ display: "block", fontSize: 10, color: T.textMuted, marginTop: 1 }}>
+                              {row.subLabel}
+                            </span>
+                          )}
                         </span>
                         <span
                           style={{
@@ -2739,7 +3082,7 @@ function GovernanceDashboard({
                     color: T.textMuted,
                   }}
                 >
-                  该街道暂无高发网格数据
+                  {tier === "grid" ? "该街道暂无高发网格数据" : "当前范围内暂无高频告警相机数据"}
                 </div>
               )}
             </Card>
@@ -2830,41 +3173,57 @@ function GovernanceDashboard({
                     fontSize: 11,
                   }}
                 >
-                  东城区
+                  {curTenant?.meta.rootArea || "东城区"}
                 </button>
-                {street && (
+                {tier === "grid" ? (
                   <>
-                    <span style={{ margin: "0 4px", color: T.textMuted }}>
-                      /
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveGridId(null)}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: activeGridId ? T.primary : T.text,
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        padding: 0,
-                        fontSize: 11,
-                      }}
-                    >
-                      {street.name.replace("街道", "")}
-                    </button>
+                    {street && (
+                      <>
+                        <span style={{ margin: "0 4px", color: T.textMuted }}>/</span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveGridId(null)}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            color: activeGridId ? T.primary : T.text,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            padding: 0,
+                            fontSize: 11,
+                          }}
+                        >
+                          {street.name.replace("街道", "")}
+                        </button>
+                      </>
+                    )}
+                    {grid && (
+                      <>
+                        <span style={{ margin: "0 4px", color: T.textMuted }}>/</span>
+                        <span style={{ fontWeight: 800 }}>{grid.name}</span>
+                      </>
+                    )}
+                    {!street && (
+                      <span style={{ marginLeft: 6, color: T.textMuted }}>
+                        · 17街道 + 责任网格热力
+                      </span>
+                    )}
                   </>
-                )}
-                {grid && (
+                ) : tier === "subarea" ? (
                   <>
-                    <span style={{ margin: "0 4px", color: T.textMuted }}>
-                      /
+                    {activeDistrict && (
+                      <>
+                        <span style={{ margin: "0 4px", color: T.textMuted }}>/</span>
+                        <span style={{ fontWeight: 700, color: T.text }}>{activeDistrict}</span>
+                      </>
+                    )}
+                    <span style={{ marginLeft: 6, color: T.textMuted }}>
+                      · 相机绑定{unitTerm} + 纯相机坐标热力（无网格图层）
                     </span>
-                    <span style={{ fontWeight: 800 }}>{grid.name}</span>
                   </>
-                )}
-                {!street && (
+                ) : (
                   <span style={{ marginLeft: 6, color: T.textMuted }}>
-                    · 17街道事件热力
+                    · 全景区直管 · 纯相机经纬度热力（未划分片区与网格）
                   </span>
                 )}
               </div>
@@ -2955,23 +3314,39 @@ function GovernanceDashboard({
             )}
           </button>
 
-          {/* Real map with heatmap layer（ErrorBoundary 兜底：无 WebGL2/渲染异常时降级静态示意，绝不白屏） */}
-          <MapErrorBoundary>
-            <DongchengHeatmapMap
+          {/* Real map with heatmap layer：有网格租户渲染网格边界WebGL图，无网格/无片区租户渲染纯相机经纬度热力云与散点底图 */}
+          {tier === "grid" ? (
+            <MapErrorBoundary>
+              <DongchengHeatmapMap
+                activeDistrict={activeDistrict}
+                hoveredDistrict={hoveredDistrict}
+                activeGridId={activeGridId}
+                metric={metric}
+                dayIndex={dayIndex}
+                lifecycle={activeLifecycle}
+                onDistrictClick={(name) => {
+                  setActiveDistrict(name)
+                  setActiveGridId(null)
+                }}
+                onDistrictHover={setHoveredDistrict}
+                onGridClick={setActiveGridId}
+              />
+            </MapErrorBoundary>
+          ) : (
+            <CameraCoordHeatmapCanvas
+              tier={tier}
+              isScenic={isScenicTenant}
+              unitTerm={unitTerm}
+              subAreas={tenantSubAreas}
               activeDistrict={activeDistrict}
-              hoveredDistrict={hoveredDistrict}
-              activeGridId={activeGridId}
-              metric={metric}
-              dayIndex={dayIndex}
-              lifecycle={activeLifecycle}
-              onDistrictClick={(name) => {
-                setActiveDistrict(name)
+              activeCameraId={activeGridId}
+              onSelectDistrict={(d) => {
+                setActiveDistrict(d)
                 setActiveGridId(null)
               }}
-              onDistrictHover={setHoveredDistrict}
-              onGridClick={setActiveGridId}
+              onSelectCamera={(id) => setActiveGridId(id)}
             />
-          </MapErrorBoundary>
+          )}
 
           {/* Playback + hover tooltip：宽度撑满地图，左右各留 12px 等距 */}
           <div
@@ -15861,6 +16236,32 @@ function wbDetailBlocks(no: string): WbBlock[] {
 }
 
 function AIWorkbench() {
+  const wbV20 = useV20()
+  const wbTenant = wbV20.t
+  const wbTier = spatialTierOf(wbTenant?.meta)
+  const wbUnitTerm = wbTenant?.meta.unitTerm ?? "街道"
+  const wbRootName = wbTenant?.meta.rootArea ?? "东城区"
+  const wbOrgTitle = wbTenant?.meta.name ?? "东城区城运中心"
+  const wbQaChips: { key: string; q: string }[] = useMemo(() => {
+    if (wbTier === "flat") {
+      return [
+        { key: "list", q: "环卫保洁部现在还有哪些待核查事件？" },
+        { key: "space", q: "近 7 日哪几路采集相机告警最频繁？" },
+        { key: "pie", q: "近 7 日各类型事件占比多少？" },
+        { key: "trend", q: "近 7 日每天新发现事件数怎么变？" },
+      ]
+    }
+    if (wbTier === "subarea") {
+      return [
+        { key: "list", q: `东山${wbUnitTerm}现在还有哪些待核查事件？` },
+        { key: "space", q: `近 7 日垃圾满溢集中在哪些${wbUnitTerm}与相机？` },
+        { key: "pie", q: "近 7 日各类型事件占比多少？" },
+        { key: "trend", q: "近 7 日每天新发现事件数怎么变？" },
+      ]
+    }
+    return QA_CHIPS
+  }, [wbTier, wbUnitTerm])
+
   const [activeTab, setActiveTab] = useState<WbTab>("dialogs")
   const [dialogs, setDialogs] = useState<WbDialog[]>(initialWbDialogs)
   const [files, setFiles] = useState<WbFile[]>(initialWbFiles)
@@ -15884,24 +16285,56 @@ function AIWorkbench() {
 
   // ── 推荐芯片：点击即提交，助手给完整结构化答案（静态演示） ──
   function answerPreset(dialogId: string, key: string) {
-    const chip = QA_CHIPS.find((c) => c.key === key)
+    const chip = wbQaChips.find((c) => c.key === key) || QA_CHIPS.find((c) => c.key === key)
     const q = chip ? chip.q : QA_CHIP_REPORT
     let msg: WbMsg
     if (key === "list")
-      msg = {
-        role: "ai",
-        content: "东华门当前待核查 8 件（示例）；先展示 5 件。",
-        blocks: [
-          { kind: "condbar", text: WB_COND_DHD },
-          {
-            kind: "thumbList",
-            title: "事件列表 · 按发现时间倒序",
-            rows: WB_LIST_ROWS,
-            more: "查看更多（还有 3 件）",
-          },
-          { kind: "note", text: "实际条件：东华门街道 · 状态=待核查 · 不限发现日 · 数据截至 2026-10-15 14:00 · 来源：网格巡查 + AI 识别（示例）。点击任一行可在本会话展开详情。" },
-        ],
-      }
+      msg = wbTier === "flat"
+        ? {
+            role: "ai",
+            content: "环卫保洁部当前待核查 2 件（全景区无片区划分，按职能部门与采集相机归集）：",
+            blocks: [
+              { kind: "condbar", text: `实际条件：${wbRootName}（全景区直管）· 承办部门=环卫保洁部 · 状态=待核查` },
+              {
+                kind: "bars",
+                items: [
+                  { name: "化城广场东侧-02 相机（垃圾满溢）", n: 1 },
+                  { name: "祇园寺入口-01 相机（枯枝落叶）", n: 1 },
+                ],
+              },
+              { kind: "note", text: "口径说明：当前景区未划分地理片区与责任网格，案件按职能承办部门与采集相机归集。" },
+            ],
+          }
+        : wbTier === "subarea"
+          ? {
+              role: "ai",
+              content: `东山${wbUnitTerm}当前待核查 3 件（相机绑定行政区划至${wbUnitTerm}，无网格图层）：`,
+              blocks: [
+                { kind: "condbar", text: `实际条件：东山${wbUnitTerm} · 状态=待核查 · 无网格图层` },
+                {
+                  kind: "bars",
+                  items: [
+                    { name: "金箔路-南-03 相机（垃圾满溢）", n: 2 },
+                    { name: "东山北路点位-01 相机（消防通道）", n: 1 },
+                  ],
+                },
+                { kind: "note", text: `口径说明：最小空间粒度至${wbUnitTerm} + 采集相机坐标点。` },
+              ],
+            }
+          : {
+              role: "ai",
+              content: "东华门当前待核查 8 件（示例）；先展示 5 件。",
+              blocks: [
+                { kind: "condbar", text: WB_COND_DHD },
+                {
+                  kind: "thumbList",
+                  title: "事件列表 · 按发现时间倒序",
+                  rows: WB_LIST_ROWS,
+                  more: "查看更多（还有 3 件）",
+                },
+                { kind: "note", text: "实际条件：东华门街道 · 状态=待核查 · 不限发现日 · 数据截至 2026-10-15 14:00 · 来源：网格巡查 + AI 识别（示例）。点击任一行可在本会话展开详情。" },
+              ],
+            }
     else if (key === "detail")
       msg = {
         role: "ai",
@@ -15952,25 +16385,61 @@ function AIWorkbench() {
         ],
       }
     else if (key === "space")
-      msg = {
-        role: "ai",
-        content: "近7日施工占道 12 件，主要在朝阳门、东四、北新桥（示例）。",
-        blocks: [
-          { kind: "condbar", text: "实际条件：近7日 · 全区 · 类型=施工占道 · 按发现时间 · 数据截至 2026-10-15 14:00" },
-          {
-            kind: "bars",
-            items: [
-              { name: "朝阳门街道", n: 4 },
-              { name: "东四街道", n: 3 },
-              { name: "北新桥街道", n: 2 },
-              { name: "安定门街道", n: 2 },
-              { name: "其他街道", n: 1 },
+      msg = wbTier === "flat"
+        ? {
+            role: "ai",
+            content: "近 7 日全景区发现 62 件，未划分地理片区与网格；按前端采集相机告警频次 Top 5 如下：",
+            blocks: [
+              { kind: "condbar", text: `实际条件：近7日 · ${wbRootName}（全景区直管）· 按采集相机聚合` },
+              {
+                kind: "bars",
+                items: [
+                  { name: "祇园寺入口-01 相机", n: 19 },
+                  { name: "化城广场东侧-02 相机", n: 15 },
+                  { name: "百岁宫索道下站-03 相机", n: 12 },
+                  { name: "天台栈道转折点-04 相机", n: 9 },
+                  { name: "肉身宝殿北石阶-05 相机", n: 7 },
+                ],
+              },
+              { kind: "note", text: "口径说明：当前景区无片区与网格图层，微观热点直接按采集相机统计，责任归口对应环卫保洁部、旅游秩序部与工程设施部。" },
             ],
-          },
-          { kind: "mapStub", text: "底图示意（非真实地图）· 12 件中 10 件已落点，2 件无位置未落点" },
-          { kind: "note", text: "实际条件：近7日 · 全区 · 类型=施工占道 · 数据截至 2026-10-15 14:00 · 来源：相机识别 + 网格巡查（去重）（示例）。" },
-        ],
-      }
+          }
+        : wbTier === "subarea"
+          ? {
+              role: "ai",
+              content: `近 7 日垃圾满溢主要集中在秣陵${wbUnitTerm}、东山${wbUnitTerm}，高频相机为双龙大道-北-08、金箔路-南-03：`,
+              blocks: [
+                { kind: "condbar", text: `实际条件：近7日 · ${wbRootName} · 最小空间粒度至${wbUnitTerm}（无网格与街巷图层）` },
+                {
+                  kind: "bars",
+                  items: [
+                    { name: "秣陵街道（双龙大道-北-08等）", n: 18 },
+                    { name: "东山街道（金箔路-南-03等）", n: 14 },
+                    { name: "麒麟街道（麒麟科创园口-06等）", n: 8 },
+                  ],
+                },
+                { kind: "note", text: `口径说明：相机绑定标准行政区划至${wbUnitTerm}，未接入责任网格与街巷图层。` },
+              ],
+            }
+          : {
+              role: "ai",
+              content: "近7日施工占道 12 件，主要在朝阳门、东四、北新桥（示例）。",
+              blocks: [
+                { kind: "condbar", text: "实际条件：近7日 · 全区 · 类型=施工占道 · 按发现时间 · 数据截至 2026-10-15 14:00" },
+                {
+                  kind: "bars",
+                  items: [
+                    { name: "朝阳门街道", n: 4 },
+                    { name: "东四街道", n: 3 },
+                    { name: "北新桥街道", n: 2 },
+                    { name: "安定门街道", n: 2 },
+                    { name: "其他街道", n: 1 },
+                  ],
+                },
+                { kind: "mapStub", text: "底图示意（非真实地图）· 12 件中 10 件已落点，2 件无位置未落点" },
+                { kind: "note", text: "实际条件：近7日 · 全区 · 类型=施工占道 · 数据截至 2026-10-15 14:00 · 来源：相机识别 + 网格巡查（去重）（示例）。" },
+              ],
+            }
     else
       msg = {
         role: "ai",
@@ -16284,9 +16753,15 @@ function AIWorkbench() {
     ])
     // 本期边界：对话不做改状态 / 派发类业务操作，统一说明
     const isOp = text.includes("派发") || text.includes("激活") || text.includes("改状态") || text.includes("操作")
+    const askGridOrLane = wbTier !== "grid" && /网格|街巷|胡同/.test(text)
+    const askSubAreaInFlat = wbTier === "flat" && /街道|片区|乡镇/.test(text)
     const ans = isOp
       ? "本期不能在对话里改事件状态或派发。"
-      : QA_ANSWERS[wbQaSeq++ % QA_ANSWERS.length]
+      : (askGridOrLane || askSubAreaInFlat)
+        ? wbTier === "flat"
+          ? `当前空间（${wbRootName}）采用「全景区直管 + 职能部门分工」模式，未划分地理片区、责任网格与街巷。\n\n已为您自动切换为真实可用维度汇总：\n• 高频告警相机 Top 3：祇园寺入口-01 相机（19起）、化城广场东侧-02 相机（15起）、百岁宫索道下站-03 相机（12起）\n• 职能承办部门分布：环卫保洁部（48%）、旅游秩序部（32%）、工程设施部（20%）`
+          : `当前空间（${wbRootName}）相机绑定行政区划最小粒度至「${wbUnitTerm}」，未接入责任网格与街巷图层。\n\n已为您按「${wbUnitTerm} + 高频告警相机」汇总：\n• 高发${wbUnitTerm}：秣陵${wbUnitTerm}（42%）、东山${wbUnitTerm}（36%）、麒麟${wbUnitTerm}（22%）\n• 高频告警相机：双龙大道-北-08 相机（24起）、金箔路-南-03 相机（19起）`
+        : QA_ANSWERS[wbQaSeq++ % QA_ANSWERS.length]
     runAgentFlow(
       dialogId,
       isOp
@@ -16381,7 +16856,12 @@ function AIWorkbench() {
             },
         {
           role: "ai",
-          content: `《${title}》已生成。\n\n主要发现：\n• 本周发现事件 312 件，较上周增加 12%\n• 闭环 265 件，闭环率 85%，处置时长 2.4h\n• 朝阳门、东直门街道为高发区域\n\n文件已保存，可点击下方卡片预览。`,
+          content:
+            wbTier === "flat"
+              ? `《${title}》已生成（全景区无片区/无网格适配模板）。\n\n主要发现：\n• 本周全景区发现事件 62 件，闭环率 91.9%，平均处置时长 1.8h\n• 高频告警相机集中于祇园寺入口-01（19起）、化城广场东侧-02（15起）、百岁宫索道下站-03（12起）\n• 职能部门承接：环卫保洁部 30 件、旅游秩序部 20 件、工程设施部 12 件\n\n文件已保存，可点击下方卡片预览。`
+              : wbTier === "subarea"
+                ? `《${title}》已生成（行政${wbUnitTerm}+采集相机适配模板）。\n\n主要发现：\n• 本周全区发现事件 138 件，闭环率 89.1%，平均处置时长 2.1h\n• 高发${wbUnitTerm}为秣陵${wbUnitTerm}、东山${wbUnitTerm}；高频告警相机为双龙大道-北-08、金箔路-南-03\n\n文件已保存，可点击下方卡片预览。`
+                : `《${title}》已生成。\n\n主要发现：\n• 本周发现事件 312 件，较上周增加 12%\n• 闭环 265 件，闭环率 85%，处置时长 2.4h\n• 朝阳门、东直门街道为高发区域\n\n文件已保存，可点击下方卡片预览。`,
           fileCard: { fileId },
         }
       )
@@ -17513,19 +17993,19 @@ function AIWorkbench() {
             >
               {(activeDialog?.type === "report"
                 ? [
-                    "生成上周东城治理周报",
-                    "生成暴露垃圾专题报告",
+                    wbTier === "flat" ? "生成本周景区治理周报" : `生成上周${wbRootName}治理周报`,
+                    "生成垃圾满溢专题报告",
                     "这个数怎么来的？",
                     "环比变化是多少？",
                   ]
                 : [
-                    ...QA_CHIPS.map((c) => c.q),
+                    ...wbQaChips.map((c) => c.q),
                     ...(conversations[activeDialogId]?.some((m) => m.role === "ai" && m.blocks && m.blocks.length > 0)
                       ? [QA_CHIP_REPORT]
                       : []),
                   ]
               ).map((q) => {
-                  const chip = QA_CHIPS.find((c) => c.q === q)
+                  const chip = wbQaChips.find((c) => c.q === q) || QA_CHIPS.find((c) => c.q === q)
                   return (
                   <button
                     key={q}
@@ -18075,14 +18555,29 @@ function AIWorkbench() {
                     {wbPreviewFile.name.replace(/\.pdf$/i, "")}
                   </div>
                   <div style={{ fontSize: 10, color: T.textMuted, textAlign: "center", marginTop: 4, paddingBottom: 12, borderBottom: `2px solid ${T.primary}` }}>
-                    东城区城运中心 · {wbPreviewFile.created} · 数据范围：{wbPreviewFile.scope || "全区"}
+                    {wbOrgTitle} · {wbPreviewFile.created} · 数据范围：{wbRootName}{wbTier === "flat" ? "（全景区直管·无片区/网格）" : wbTier === "subarea" ? `（最小粒度至${wbUnitTerm}·无网格）` : ""}
                   </div>
-                  {[
-                    { sec: "一、综合态势", body: "本周全区发现事件 312 件，环比 +12%；存续事件 15 件，其中严重 7 件。待立案 7 件为当前主要积压环节。" },
-                    { sec: "二、事件发生", body: "暴露垃圾、共享单车占道、施工占道为前三类型，合计占 61%。朝阳门、东直门、北新桥为高发街道；08–09 时为高发时段。" },
-                    { sec: "三、流程运行", body: "本周闭环 265 件，闭环率 85%；核查退回 2 件。责任网格在办以 A11、C07 为前二。" },
-                    { sec: "四、下周建议", body: "建议早高峰对高发两类、三个街道加密巡检；优先扩充立案审核力量消化待立案积压。" },
-                  ].map((b) => (
+                  {(wbTier === "flat"
+                    ? [
+                        { sec: "一、综合态势", body: `本周${wbRootName}发现事件 62 件，闭环 57 件（闭环率 91.9%），存续在办 5 件，平均处置用时 1.8 小时。` },
+                        { sec: "二、前端高发相机与问题结构", body: "景区未划分地理片区与网格；垃圾满溢、店外经营为前二高发类型（占 74%）。前端高频告警集中于祇园寺入口-01 相机（19起）、化城广场东侧-02 相机（15起）、百岁宫索道下站-03 相机（12起）；10:00–15:00 游览高峰为集中发生时段。" },
+                        { sec: "三、职能部门流程运行", body: "按承办部门统计：环卫保洁部受理 30 件（在办待处置 2 件，平均用时 1.5h）、旅游秩序部受理 20 件（平均用时 1.9h）、工程设施部受理 12 件（平均用时 2.4h）。" },
+                        { sec: "四、下周调度建议", body: "建议游览高峰时段（10:00–15:00）在祇园寺入口与化城广场东侧两路高频告警探头点位预置环卫保洁与秩序劝导力量。" },
+                      ]
+                    : wbTier === "subarea"
+                      ? [
+                          { sec: "一、综合态势", body: `本周${wbRootName}发现事件 138 件，闭环 123 件（闭环率 89.1%），存续在办 15 件。` },
+                          { sec: "二、行政辖区与高频相机分布", body: `垃圾满溢、店外经营、消防通道堵塞为前三类型。按相机绑定${wbUnitTerm}统计，秣陵${wbUnitTerm}（58起）、东山${wbUnitTerm}（50起）居前二；高频告警集中于双龙大道-北-08 相机（24起）、金箔路-南-03 相机（19起）。` },
+                          { sec: "三、承办单位流程运行", body: `各承办单位平均处置用时 2.1 小时；当前待处置负荷集中在东山${wbUnitTerm}与秣陵${wbUnitTerm}（本租户未接入网格与街巷图层，按承办单位考核）。` },
+                          { sec: "四、下周建议", body: `建议早晚高峰针对双龙大道-北-08、金箔路-南-03 等高频告警相机所属${wbUnitTerm}加密巡检清运。` },
+                        ]
+                      : [
+                          { sec: "一、综合态势", body: "本周全区发现事件 312 件，环比 +12%；存续事件 15 件，其中严重 7 件。待立案 7 件为当前主要积压环节。" },
+                          { sec: "二、事件发生", body: "暴露垃圾、共享单车占道、施工占道为前三类型，合计占 61%。朝阳门、东直门、北新桥为高发街道；08–09 时为高发时段。" },
+                          { sec: "三、流程运行", body: "本周闭环 265 件，闭环率 85%；核查退回 2 件。责任网格在办以 A11、C07 为前二。" },
+                          { sec: "四、下周建议", body: "建议早高峰对高发两类、三个街道加密巡检；优先扩充立案审核力量消化待立案积压。" },
+                        ]
+                  ).map((b) => (
                     <div key={b.sec} style={{ marginTop: 14 }}>
                       <div style={{ fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 5 }}>{b.sec}</div>
                       <div style={{ fontSize: 11, color: T.textSub, lineHeight: 1.8 }}>{b.body}</div>

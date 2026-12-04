@@ -1,6 +1,6 @@
 // V2.0 待立案一屏详情页（无冗余流转留痕 · 承接岗位三级规则回显与防呆 · 转值班长复核内联确认 · 切单去向回执 · 临期60s续期守护）
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
-import type { CaseRec } from "../types"
+import { spatialTierOf, type CaseRec } from "../types"
 import { useV20 } from "../store"
 import { matchDispatchRule, resolveReceivingPosts } from "../matching"
 import {
@@ -304,14 +304,22 @@ export default function AcceptDetail({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMediaMode("map")}
+                  disabled={c.hasCoords === false}
+                  onClick={() => c.hasCoords !== false && setMediaMode("map")}
+                  title={c.hasCoords === false ? "该人工上报未携带经纬度坐标" : undefined}
                   style={{
-                    padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                    padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700,
+                    cursor: c.hasCoords === false ? "not-allowed" : "pointer",
+                    opacity: c.hasCoords === false ? 0.45 : 1,
                     backgroundColor: mediaMode === "map" ? T.primary : "transparent",
                     color: mediaMode === "map" ? "#fff" : T.textSub,
                   }}
                 >
-                  📍 {t.meta.hasGridMap ? `网格定位地图（${c.gridName || "责任网格"}）` : `位置电子地图（${c.spatialUnit}）`}
+                  📍 {c.hasCoords === false
+                    ? "无经纬度坐标"
+                    : spatialTierOf(t.meta) === "grid"
+                      ? `网格定位地图（${c.gridName || "责任网格"}）`
+                      : `相机坐标地图${c.camera ? `（${c.camera}）` : ""}`}
                 </button>
               </div>
 
@@ -605,7 +613,14 @@ export default function AcceptDetail({
                 : "建议核实现场情况后，人工指定承办单位立案派发"
             }
             basis={[
-              { text: `AI 预填要素：${effectiveType.major}/${updMinor} · ${updLevel} · ${c.spatialUnit}${c.gridName ? ` (${c.gridName})` : ""}` },
+              {
+                text:
+                  spatialTierOf(t.meta) === "grid"
+                    ? `AI 预填要素：${effectiveType.major}/${updMinor} · ${updLevel} · ${c.spatialUnit}${c.gridName ? ` (${c.gridName})` : ""}`
+                    : spatialTierOf(t.meta) === "subarea"
+                      ? `AI 预填要素：${effectiveType.major}/${updMinor} · ${updLevel} · 所属${t.meta.unitTerm ?? "街道"}：${c.spatialUnit}`
+                      : `AI 预填要素：${effectiveType.major}/${updMinor} · ${updLevel}${c.camera ? ` · 采集设备：${c.camera}` : ""}`,
+              },
               { text: m.ruleSummary, warn: m.status !== "MATCHED" },
               { text: `处置时限账本：${sla.label}` },
             ]}
@@ -722,14 +737,25 @@ export default function AcceptDetail({
 
                 <div>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>事件发生位置</span>
-                    <button
-                      type="button"
-                      onClick={() => setMediaMode(mediaMode === "map" ? "photo" : "map")}
-                      style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0 }}
-                    >
-                      {mediaMode === "map" ? "切回现场照片" : "📍 在地图核对落点"}
-                    </button>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>
+                      事件发生位置
+                      {spatialTierOf(t.meta) === "grid"
+                        ? `（${c.spatialUnit}${c.gridName ? ` · ${c.gridName}` : ""}）`
+                        : spatialTierOf(t.meta) === "subarea"
+                          ? `（相机绑定${t.meta.unitTerm ?? "街道"}：${c.spatialUnit}）`
+                          : ""}
+                    </span>
+                    {c.hasCoords !== false ? (
+                      <button
+                        type="button"
+                        onClick={() => setMediaMode(mediaMode === "map" ? "photo" : "map")}
+                        style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0 }}
+                      >
+                        {mediaMode === "map" ? "切回现场照片" : "📍 查看相机坐标"}
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 10.5, color: T.textMuted }}>无GPS坐标（纯文字地址）</span>
+                    )}
                   </div>
                   <input value={updLoc} onChange={e => setUpdLoc(e.target.value)} style={inputStyle} />
                 </div>

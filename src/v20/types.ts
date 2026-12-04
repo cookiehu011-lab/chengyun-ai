@@ -15,8 +15,22 @@ export interface TenantMeta {
   spatialLabel: string
   /** 结果「街道闭环」在景区下自适应显示为「属地闭环」 */
   localClosedLabel: string
-  /** 是否具备责任网格边界地图（如东城区有网格地图，景区/轻量客户兼容通用点位地图） */
+  /** 是否启用一级地理管理辖区划分（城区为标准行政街道/乡镇，景区为游览片区；无片区景区设为 false，按全域+职能部门运行） */
+  hasSubArea?: boolean
+  /** 一级管理辖区称谓（如 "街道" | "片区"） */
+  unitTerm?: string
+  /** 是否具备责任网格与街巷 GIS 图层（仅 hasSubArea !== false 时有效，如东城区为 true） */
   hasGridMap?: boolean
+}
+
+export type SpatialTier = "grid" | "subarea" | "flat"
+
+/** 解析租户当前所处的空间能力档位：grid(有网格+街道) | subarea(仅到街道/片区) | flat(无片区无网格·仅相机+承办部门) */
+export function spatialTierOf(meta?: TenantMeta): SpatialTier {
+  if (!meta) return "grid"
+  if (meta.hasSubArea === false) return "flat"
+  if (meta.hasGridMap) return "grid"
+  return "subarea"
 }
 
 /* ───────────────────────── 三层解耦配置 ───────────────────────── */
@@ -399,6 +413,8 @@ export interface CaseRec {
   specialTask?: { name: string; points: string; scope: string }
   /** 绑定相机名称 */
   camera?: string
+  /** 是否具备经纬度点坐标（AI 相机默认具备；人工上报无定位纯文字地址时为 false，地图按钮置灰提示） */
+  hasCoords?: boolean
   /** 结案细分 */
   closeKind?: "核查结案" | "自然消散"
   /** 重复立案作废时关联的保留主案号 */

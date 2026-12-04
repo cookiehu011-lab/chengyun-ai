@@ -1,7 +1,7 @@
 // V2.0 待核查详情页（对齐测试环境同机位卷帘滑块对比 + 人工/AI双源自适应 + 多轮打回与外场核查胶囊收纳 + 无冗余流转留痕）
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { CaseRec } from "../types"
-import { SUBSTAGE_LABEL, RESULT_LABEL } from "../types"
+import { SUBSTAGE_LABEL, RESULT_LABEL, spatialTierOf } from "../types"
 import { useV20 } from "../store"
 import { SAMPLE_IMGS } from "../seed"
 import { fmtTime, assetUrl, handleImgError } from "../ui"
@@ -674,18 +674,28 @@ export default function VerifyDetail({
           <span>事件等级 <b style={{ color: lvC }}>{cur.level}</b></span>
           <span>
             位置描述 <b style={{ color: T.text }}>{cur.locationDesc}</b>{" "}
-            <button
-              type="button"
-              onClick={() => setMapModalOpen(true)}
-              style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: "0 2px" }}
-            >
-              [📍查看地图]
-            </button>
+            {cur.hasCoords !== false ? (
+              <button
+                type="button"
+                onClick={() => setMapModalOpen(true)}
+                style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: "0 2px" }}
+              >
+                [📍查看地图]
+              </button>
+            ) : (
+              <span style={{ fontSize: 10.5, color: T.textMuted }}>[无经纬度坐标]</span>
+            )}
           </span>
-          <span>
-            {t.meta.hasGridMap ? "所属网格 " : "所属区域 "}
-            <b style={{ color: T.text }}>{t.meta.hasGridMap ? (cur.gridName || cur.spatialUnit) : cur.spatialUnit}</b>
-          </span>
+          {spatialTierOf(t.meta) === "grid" && (
+            <span>
+              所属网格 <b style={{ color: T.text }}>{cur.gridName || cur.spatialUnit}</b>
+            </span>
+          )}
+          {spatialTierOf(t.meta) === "subarea" && (
+            <span>
+              所属{t.meta.unitTerm ?? "街道"} <b style={{ color: T.text }}>{cur.spatialUnit}</b>
+            </span>
+          )}
           <span>发现时间 <b style={{ color: T.text, fontFamily: T.mono }}>{fmtTime(occur?.at ?? cur.createdAt)}</b></span>
           <span>
             {hasCamera ? (

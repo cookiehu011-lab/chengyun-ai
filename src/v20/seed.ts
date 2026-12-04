@@ -561,14 +561,14 @@ export function seedDC(): TenantState {
   ]
 
   return {
-    meta: { id: "dc", name: "东城区城市管理指挥中心", template: "city", rootArea: "东城区", spatialLabel: "负责的行政区", localClosedLabel: "街道闭环", hasGridMap: true },
+    meta: { id: "dc", name: "东城区城市管理指挥中心", template: "city", rootArea: "东城区", spatialLabel: "负责的行政区", localClosedLabel: "街道闭环", hasSubArea: true, unitTerm: "街道", hasGridMap: true },
     orgs, roles, posts, accounts, rules, slas,
     defaultSla: { enabled: false, disposal: "24", check: "12" },
     claims, stds, cases, clues, seq: 8016,
   }
 }
 
-/* ═════════════════════ 2. 九华山风景区管委会（无网格通用点位地图） ═════════════════════ */
+/* ═════════════════════ 2. 九华山风景区管委会（档位3：无片区信息、无网格、无街巷，全山直管 + 职能部门 + 采集相机） ═════════════════════ */
 
 function mkCase(c: Partial<CaseRec> & Pick<CaseRec, "id" | "sources" | "source" | "type" | "level" | "locationDesc" | "spatialUnit" | "path" | "status" | "subStage" | "createdAt">): CaseRec {
   return { disposeRounds: 0, returnedCount: 0, rounds: [], fieldReturns: [], verifyLogs: [], timeline: [], coordNotes: [], sla: [], ...c }
@@ -576,43 +576,47 @@ function mkCase(c: Partial<CaseRec> & Pick<CaseRec, "id" | "sources" | "source" 
 
 export function seedJHS(): TenantState {
   const roles: RoleDef[] = [
-    { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.rt, M.arch], liveTabs: ["recognition"], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
-    { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度片区", menus: [M.rt, M.arch], liveTabs: ["accept", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
-    { id: "r-j-unit", name: "班组一线处置人", desc: "景区保洁/维修班组：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"] },
-    { id: "r-j-leader", name: "片区主管", desc: "游览片区负责人：片区态势监控与属地闭环核查", menus: [M.dash, M.rt, M.arch, M.stat], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate"] },
-    { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.rt, M.arch], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
+    { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
+    { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
+    { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"] },
+    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate"] },
+    { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
     { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场实勘核查上报", menus: [M.rt, M.arch], liveTabs: ["verify"], appModules: APP_TASK_ONLY, configPages: [], actions: ["verify:field_feedback"] },
-    { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "eval"], actions: [] },
+    { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "space", "eval"], actions: [] },
   ]
   const orgs: OrgNode[] = [
     { id: "o-j-root", name: "九华山风景区管委会", type: "运营中心", parentId: null },
-    { id: "o-j-jh", name: "九华街片区", type: "游览片区", parentId: "o-j-root" },
-    { id: "o-j-tt", name: "天台片区", type: "游览片区", parentId: "o-j-root" },
-    { id: "o-j-team", name: "九华街保洁班组", type: "一线班组", parentId: "o-j-jh" },
-    { id: "o-j-ttm", name: "天台管理处", type: "一线班组", parentId: "o-j-tt" },
+    { id: "o-j-hw", name: "环卫保洁部", type: "专业部门", parentId: "o-j-root" },
+    { id: "o-j-zx", name: "旅游秩序部", type: "专业部门", parentId: "o-j-root" },
+    { id: "o-j-gc", name: "工程设施部", type: "专业部门", parentId: "o-j-root" },
   ]
   const posts: Post[] = [
     { id: "p-j-clue", name: "监控调度岗", orgId: "o-j-root", roleId: "r-j-clue", events: [{ level: "all" }], areas: ["九华山全山"] },
     { id: "p-j-acc", name: "中心调度岗", orgId: "o-j-root", roleId: "r-j-acceptor", events: [{ level: "all" }], areas: ["九华山全山"] },
-    { id: "p-j-team", name: "保洁处置岗", orgId: "o-j-team", roleId: "r-j-unit", events: [{ level: "all" }], areas: ["九华街片区"] },
-    { id: "p-j-ttm", name: "天台处置岗", orgId: "o-j-ttm", roleId: "r-j-unit", events: [{ level: "all" }], areas: ["天台片区"] },
-    { id: "p-j-leader", name: "片区主管岗", orgId: "o-j-jh", roleId: "r-j-leader", events: [{ level: "all" }], areas: ["九华街片区"] },
+    { id: "p-j-hw", name: "环卫清运处置岗", orgId: "o-j-hw", roleId: "r-j-unit", events: [{ level: "major", value: "景区环卫" }], areas: ["九华山全山"] },
+    { id: "p-j-zx", name: "秩序巡查处置岗", orgId: "o-j-zx", roleId: "r-j-unit", events: [{ level: "major", value: "游览秩序" }], areas: ["九华山全山"] },
+    { id: "p-j-gc", name: "设施抢修处置岗", orgId: "o-j-gc", roleId: "r-j-unit", events: [{ level: "major", value: "设施安全" }], areas: ["九华山全山"] },
+    { id: "p-j-leader", name: "环卫部主管岗", orgId: "o-j-hw", roleId: "r-j-leader", events: [{ level: "major", value: "景区环卫" }], areas: ["九华山全山"] },
     { id: "p-j-fin", name: "中心终审岗", orgId: "o-j-root", roleId: "r-j-final", events: [{ level: "all" }], areas: ["九华山全山"] },
     { id: "p-j-fld", name: "安全巡检岗", orgId: "o-j-root", roleId: "r-j-field", events: [{ level: "all" }], areas: ["九华山全山"] },
+    { id: "p-j-adm", name: "景区管理员岗", orgId: "o-j-root", roleId: "r-j-admin", events: [{ level: "all" }], areas: ["九华山全山"] },
   ]
   const accounts: Account[] = [
-    { id: "u-j-shentao", name: "沈涛", phone: "13901000001", orgId: "o-j-root", postId: "p-j-clue", status: "启用" },
     { id: "u-j-wugang", name: "吴刚", phone: "13901000002", orgId: "o-j-root", postId: "p-j-acc", status: "启用" },
-    { id: "u-j-chengmin", name: "程敏", phone: "13901000003", orgId: "o-j-jh", postId: "p-j-leader", status: "启用" },
-    { id: "u-j-hefang", name: "何芳", phone: "13901000004", orgId: "o-j-team", postId: "p-j-team", status: "启用" },
-    { id: "u-j-xuqiang", name: "许强", phone: "13901000005", orgId: "o-j-ttm", postId: "p-j-ttm", status: "启用" },
+    { id: "u-j-zhoutao", name: "周涛", phone: "13901000000", orgId: "o-j-root", postId: "p-j-adm", status: "启用" },
+    { id: "u-j-shentao", name: "沈涛", phone: "13901000001", orgId: "o-j-root", postId: "p-j-clue", status: "启用" },
+    { id: "u-j-chengmin", name: "程敏", phone: "13901000003", orgId: "o-j-hw", postId: "p-j-leader", status: "启用" },
+    { id: "u-j-hefang", name: "何芳", phone: "13901000004", orgId: "o-j-hw", postId: "p-j-hw", status: "启用" },
+    { id: "u-j-xuqiang", name: "许强", phone: "13901000005", orgId: "o-j-gc", postId: "p-j-gc", status: "启用" },
+    { id: "u-j-linan", name: "李楠", phone: "13901000007", orgId: "o-j-zx", postId: "p-j-zx", status: "启用" },
+    { id: "u-j-hanlei", name: "韩磊", phone: "13901000008", orgId: "o-j-root", postId: "p-j-fin", status: "启用" },
     { id: "u-j-zhengkai", name: "郑凯", phone: "13901000006", orgId: "o-j-root", postId: "p-j-fld", status: "启用" },
   ]
   const rules: Rule[] = [
-    { id: "rl-j-1", source: "摄像头识别", event: { level: "minor", value: "垃圾满溢" }, events: [{ level: "minor", value: "垃圾满溢" }], area: "九华街片区", path: "大循环", org: "o-j-team" },
-    { id: "rl-j-2", source: "摄像头识别", event: { level: "major", value: "游览秩序" }, events: [{ level: "major", value: "游览秩序" }], area: "九华街片区", path: "小循环", org: "o-j-team" },
-    { id: "rl-j-3", source: "游客投诉上报", event: { level: "all" }, events: [{ level: "all" }], area: "天台片区", path: "大循环", org: "o-j-ttm" },
-    { id: "rl-j-4", source: "片区日常巡检", event: { level: "minor", value: "枯枝落叶堆积" }, events: [{ level: "minor", value: "枯枝落叶堆积" }], area: "九华街片区", path: "小循环", org: "o-j-team" },
+    { id: "rl-j-1", source: "摄像头识别", event: { level: "major", value: "景区环卫" }, events: [{ level: "major", value: "景区环卫" }], area: "九华山全山", path: "大循环", org: "o-j-hw" },
+    { id: "rl-j-2", source: "摄像头识别", event: { level: "major", value: "游览秩序" }, events: [{ level: "major", value: "游览秩序" }], area: "九华山全山", path: "大循环", org: "o-j-zx" },
+    { id: "rl-j-3", source: "游客投诉上报", event: { level: "major", value: "设施安全" }, events: [{ level: "major", value: "设施安全" }], area: "九华山全山", path: "大循环", org: "o-j-gc" },
+    { id: "rl-j-4", source: "片区日常巡检", event: { level: "minor", value: "枯枝落叶堆积" }, events: [{ level: "minor", value: "枯枝落叶堆积" }], area: "九华山全山", path: "小循环", org: "o-j-hw" },
   ]
   const slas: SlaRow[] = [
     { id: "sl-j-1", events: [{ level: "minor", value: "垃圾满溢" }], disposal: "3", check: "1.5" },
@@ -633,93 +637,130 @@ export function seedJHS(): TenantState {
   ])
   const cases: CaseRec[] = [
     mkCase({
-      id: "JHS-2026-1000", sources: [src("游客投诉上报", "SRC-B199", [img("work-before")], hAgo(1.1), "游客 138****6012", "肉身宝殿北侧石阶护栏松动，游客通行存在隐患")],
+      id: "JHS-2026-1000", sources: [src("摄像头识别", "SRC-B198", [img("trash-during"), img("trash-before")], hAgo(0.8))],
+      source: "摄像头识别", type: { category: "景区环卫", major: "景区环卫", minor: "垃圾满溢" },
+      level: "较重", locationDesc: "祇园寺山门广场东侧垃圾收集点", spatialUnit: "九华山全山", path: "大循环",
+      camera: "祇园寺入口-01 相机", hasCoords: true,
+      ruleNote: "命中规则：摄像头识别 × 大类·景区环卫 → 默认承办：环卫保洁部（无片区直管）",
+      status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: hAgo(0.8),
+      sla: [seg("处置", "处置轮次1", hAgo(0.8), null)],
+      timeline: [trace(hAgo(0.8), "sys", "AI 相机", "识别上报入池", "祇园寺入口-01 相机")],
+    }),
+    mkCase({
+      id: "JHS-2026-1004", sources: [src("游客投诉上报", "SRC-B199", [img("work-before")], hAgo(1.1), "游客 138****6012", "肉身宝殿北侧石阶护栏松动（纯电话口述地址，无GPS经纬度）")],
       source: "游客投诉上报", type: { category: "设施安全", major: "设施安全", minor: "栈道护栏破损" },
-      level: "较重", locationDesc: "九华街肉身宝殿北侧石阶步道", spatialUnit: "九华街片区", path: "大循环",
+      level: "较重", locationDesc: "肉身宝殿北侧石阶步道中段", spatialUnit: "九华山全山", path: "大循环",
+      hasCoords: false,
+      ruleNote: "命中规则：游客投诉上报 × 大类·设施安全 → 默认承办：工程设施部",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: hAgo(1.1),
       sla: [seg("处置", "处置轮次1", hAgo(1.1), null)],
-      timeline: [trace(hAgo(1.1), "sys", "游客服务热线", "案件接入 Agent 待受理池", "SRC-B199")],
+      timeline: [trace(hAgo(1.1), "sys", "游客服务热线", "案件接入 Agent 待受理池", "SRC-B199 · 无经纬度口述上报")],
     }),
     mkCase({
-      id: "JHS-2026-1001", sources: [src("摄像头识别", "SRC-B201", [img("trash-before")], hAgo(3))],
+      id: "JHS-2026-1001", sources: [src("摄像头识别", "SRC-B201", [img("trash-during"), img("trash-before")], hAgo(3))],
       source: "摄像头识别", type: { category: "景区环卫", major: "景区环卫", minor: "垃圾满溢" },
-      level: "一般", locationDesc: "九华街化城广场东侧桶站", spatialUnit: "九华街片区", path: "小循环",
-      status: "PENDING_VERIFY", subStage: "VERIFY_LOCAL_LOOP", createdAt: hAgo(3),
-      orgId: "o-j-team", postId: "p-j-team", handlerId: "u-j-hefang",
-      camera: "化城广场-东-02 相机",
+      level: "一般", locationDesc: "化城广场东侧观景平台桶站", spatialUnit: "九华山全山", path: "大循环",
+      status: "PENDING_VERIFY", subStage: "VERIFY_DISTRICT_CLOSE", createdAt: hAgo(3),
+      acceptorId: "u-j-wugang", orgId: "o-j-hw", postId: "p-j-hw", handlerId: "u-j-hefang",
+      camera: "化城广场东侧-02 相机", hasCoords: true,
       disposeRounds: 1,
-      rounds: [{ round: 1, handlerId: "u-j-hefang", at: hAgo(2.5), note: "已清运满溢垃圾并更换桶袋，冲洗地面油污。", imgs: [img("trash-after")], aiDrafted: true }],
-      sla: [seg("处置", "处置轮次1", hAgo(2.8), hAgo(2.5))],
+      rounds: [{ round: 1, handlerId: "u-j-hefang", at: hAgo(1.6), note: "已清运满溢垃圾并更换桶袋，冲洗地面油污。", imgs: [img("trash-after2")], aiDrafted: true }],
+      aiVerdict: { text: "同机位比对：化城广场东侧桶站满溢物已清运干净，地面无残留。", suggestion: "建议确认完成并结案", at: hAgo(1.5) },
+      sla: [seg("处置", "处置轮次1", hAgo(2.8), hAgo(1.6)), seg("核查", "结案审核", hAgo(1.5), null)],
       timeline: [
-        trace(hAgo(3), "sys", "AI 相机", "识别上报", "命中片区小循环规则"),
-        trace(hAgo(2.5), "u-j-hefang", "何芳", "App 提交处置结果", "直达片区主管核查"),
+        trace(hAgo(3), "sys", "AI 相机", "识别上报", "化城广场东侧-02 相机"),
+        trace(hAgo(2.8), "u-j-wugang", "吴刚", "受理派发", "派发 环卫保洁部"),
+        trace(hAgo(1.6), "u-j-hefang", "何芳", "App 提交处置结果", "进入中心待核查池"),
       ],
     }),
     mkCase({
-      id: "JHS-2026-1002", sources: [src("游客投诉上报", "SRC-B204", [img("work-before")], hAgo(1.5), "游客 136****7788", "天台栈道转折处护栏立柱松动倾斜")],
-      source: "游客投诉上报", type: { category: "设施安全", major: "设施安全", minor: "栈道护栏破损" },
-      level: "严重", locationDesc: "天台栈道观音峰段转折平台", spatialUnit: "天台片区", path: "大循环",
+      id: "JHS-2026-1002", sources: [src("摄像头识别", "SRC-B204", [img("work-before")], hAgo(1.5))],
+      source: "摄像头识别", type: { category: "设施安全", major: "设施安全", minor: "栈道护栏破损" },
+      level: "严重", locationDesc: "天台栈道观音峰段转折平台", spatialUnit: "九华山全山", path: "大循环",
+      camera: "天台栈道转折点-04 相机", hasCoords: true,
       status: "PENDING_DISPOSE", subStage: "DISPOSE_WAIT_CLAIM", createdAt: hAgo(1.5),
-      orgId: "o-j-ttm", postId: "p-j-ttm",
+      orgId: "o-j-gc", postId: "p-j-gc",
       sla: [seg("处置", "处置轮次1", hAgo(1.2), null)],
       timeline: [
-        trace(hAgo(1.5), "sys", "游客热线", "案件接入", ""),
-        trace(hAgo(1.2), "u-j-wugang", "吴刚", "受理派发", "命中规则 → 天台管理处"),
+        trace(hAgo(1.5), "sys", "AI 相机", "识别上报", ""),
+        trace(hAgo(1.2), "u-j-wugang", "吴刚", "受理派发", "命中规则 → 工程设施部"),
       ],
     }),
     mkCase({
-      id: "JHS-2026-1003", sources: [src("片区日常巡检", "SRC-B207", [img("work-after2")], hAgo(5))],
-      source: "片区日常巡检", type: { category: "景区环卫", major: "景区环卫", minor: "枯枝落叶堆积" },
-      level: "较重", locationDesc: "九华街至百岁宫步道中段", spatialUnit: "九华街片区", path: "小循环",
+      id: "JHS-2026-1003", sources: [src("摄像头识别", "SRC-B207", [img("stall-during")], hAgo(5))],
+      source: "摄像头识别", type: { category: "游览秩序", major: "游览秩序", minor: "店外经营" },
+      level: "较重", locationDesc: "百岁宫索道下站商业步道口", spatialUnit: "九华山全山", path: "大循环",
+      camera: "百岁宫索道下站-03 相机", hasCoords: true,
       status: "PENDING_DISPOSE", subStage: "DISPOSE_DOING", createdAt: hAgo(5),
-      orgId: "o-j-team", postId: "p-j-team", handlerId: "u-j-hefang",
-      coordNotes: [{ id: nid("cn"), by: "u-j-chengmin", org: "九华街片区", note: "枯枝直径过大，班组工具不足，已报片区协调吊装设备。", at: hAgo(4.2) }],
+      orgId: "o-j-zx", postId: "p-j-zx", handlerId: "u-j-linan",
       disposeRounds: 0,
       sla: [seg("处置", "处置轮次1", hAgo(4.5), null)],
       timeline: [
-        trace(hAgo(5), "sys", "片区巡检", "案件接入", "命中小循环规则"),
-        trace(hAgo(4.5), "u-j-hefang", "何芳", "认领处置", "处置中"),
+        trace(hAgo(5), "sys", "AI 相机", "识别上报", "百岁宫索道下站-03 相机"),
+        trace(hAgo(4.5), "u-j-linan", "李楠", "认领处置", "处置中"),
       ],
+    }),
+    mkCase({
+      id: "JHS-2026-0998", sources: [src("摄像头识别", "SRC-B180", [img("trash-before")], hAgo(22))],
+      source: "摄像头识别", type: { category: "景区环卫", major: "景区环卫", minor: "垃圾满溢" },
+      level: "一般", locationDesc: "祇园寺山门广场西侧桶站", spatialUnit: "九华山全山", path: "大循环",
+      camera: "祇园寺入口-01 相机", hasCoords: true,
+      status: "ENDED", subStage: "ENDED_ARCHIVE", result: "CLOSED", closeKind: "核查结案",
+      createdAt: hAgo(22), endedAt: hAgo(19.5), endedById: "u-j-hanlei",
+      acceptorId: "u-j-wugang", orgId: "o-j-hw", postId: "p-j-hw", handlerId: "u-j-hefang", verifyReviewerId: "u-j-hanlei",
+      disposeRounds: 1,
+      rounds: [{ round: 1, handlerId: "u-j-hefang", at: hAgo(20.2), note: "清运完毕并更换垃圾袋。", imgs: [img("trash-after")], aiDrafted: true }],
+      sla: [seg("处置", "处置轮次1", hAgo(21.6), hAgo(20.2)), seg("核查", "结案审核", hAgo(20.2), hAgo(19.5))],
+      timeline: [trace(hAgo(22), "sys", "AI 相机", "识别上报", ""), trace(hAgo(19.5), "u-j-hanlei", "韩磊", "结案归档", "")],
     }),
   ]
   const clues: ClueRec[] = [
-    { id: "CL-J201", camera: "九华街牌坊广场-01 相机", minor: "店外经营", major: "游览秩序", category: "游览秩序", locationDesc: "九华街牌坊广场商铺门前", spatialUnit: "九华街片区", at: hAgo(0.8), imgs: [img("stall-before")], aiHint: "商铺外摆超出经营线", status: "待审核" },
-    { id: "CL-J202", camera: "天台索道下站-02 相机", minor: "垃圾满溢", major: "景区环卫", category: "景区环卫", locationDesc: "天台索道下站广场桶站", spatialUnit: "天台片区", at: hAgo(0.4), imgs: [img("trash-during")], aiHint: "桶站满溢且散落", status: "待审核" },
+    { id: "CL-J201", camera: "祇园寺入口-01 相机", minor: "店外经营", major: "游览秩序", category: "游览秩序", locationDesc: "祇园寺入口香烛商铺门前", spatialUnit: "九华山全山", at: hAgo(0.8), imgs: [img("stall-before")], aiHint: "商铺外摆超出经营线", status: "待审核" },
+    { id: "CL-J202", camera: "百岁宫索道下站-03 相机", minor: "垃圾满溢", major: "景区环卫", category: "景区环卫", locationDesc: "百岁宫索道下站排队区桶站", spatialUnit: "九华山全山", at: hAgo(0.4), imgs: [img("trash-during")], aiHint: "桶站满溢且散落", status: "待审核" },
   ]
   return {
-    meta: { id: "jhs", name: "九华山风景区管委会", template: "scenic", rootArea: "九华山全山", spatialLabel: "负责的片区", localClosedLabel: "属地闭环", hasGridMap: false },
+    meta: { id: "jhs", name: "九华山风景区管委会", template: "scenic", rootArea: "九华山全山", spatialLabel: "负责范围", localClosedLabel: "部门自闭环", hasSubArea: false, unitTerm: "片区", hasGridMap: false },
     orgs, roles, posts, accounts, rules, slas,
     defaultSla: { enabled: false, disposal: "12", check: "6" },
-    claims, stds, cases, clues, seq: 1004,
+    claims, stds, cases, clues, seq: 1005,
   }
 }
 
-/* ═════════════════════ 3. 江宁区政务服务数据管理局（轻量直派·无网格通用点位地图） ═════════════════════ */
+/* ═════════════════════ 3. 江宁区政务服务数据管理局（档位2：相机绑行政区划到街道，无网格、无街巷） ═════════════════════ */
 
 export function seedJN(): TenantState {
   const roles: RoleDef[] = [
-    { id: "r-n-acceptor", name: "中心受理员", desc: "向 Agent 认领待受理件并直派责任人", menus: [M.rt, M.arch], liveTabs: ["accept"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:void_apply"] },
-    { id: "r-n-unit", name: "直派责任人", desc: "App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:supplement"] },
-    { id: "r-n-final", name: "区核查终审员", desc: "向 Agent 认领待核查与作废审核件", menus: [M.rt, M.arch], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
-    { id: "r-n-admin", name: "客户管理员", desc: "租户配置管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "eval"], actions: [] },
+    { id: "r-n-acceptor", name: "中心受理员", desc: "向 Agent 认领待受理件，按相机所属行政街道派发责任单位（无网格图层）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:void_apply"] },
+    { id: "r-n-unit", name: "街道综合处置员", desc: "街道外勤处置：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:supplement"] },
+    { id: "r-n-final", name: "区核查终审员", desc: "向 Agent 认领待核查与作废审核件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
+    { id: "r-n-admin", name: "客户管理员", desc: "租户配置管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "space", "eval"], actions: [] },
   ]
   const orgs: OrgNode[] = [
     { id: "o-n-root", name: "江宁区政务服务数据管理局", type: "区", parentId: null },
-    { id: "o-n-center", name: "江宁城运中心", type: "直属单位", parentId: "o-n-root" },
+    { id: "o-n-ds", name: "东山街道", type: "街道", parentId: "o-n-root" },
+    { id: "o-n-ml", name: "秣陵街道", type: "街道", parentId: "o-n-root" },
+    { id: "o-n-ql", name: "麒麟街道", type: "街道", parentId: "o-n-root" },
+    { id: "o-n-hw", name: "江宁环卫集团", type: "委办局", parentId: "o-n-root" },
   ]
   const posts: Post[] = [
-    { id: "p-n-acc", name: "受理岗", orgId: "o-n-center", roleId: "r-n-acceptor", events: [{ level: "all" }], areas: ["江宁区"] },
-    { id: "p-n-unit", name: "直派责任人岗", orgId: "o-n-center", roleId: "r-n-unit", events: [{ level: "all" }], areas: ["江宁区"] },
-    { id: "p-n-fin", name: "核查终审岗", orgId: "o-n-center", roleId: "r-n-final", events: [{ level: "all" }], areas: ["江宁区"] },
+    { id: "p-n-acc", name: "区受理岗", orgId: "o-n-root", roleId: "r-n-acceptor", events: [{ level: "all" }], areas: ["江宁区"] },
+    { id: "p-n-ds", name: "东山综合处置岗", orgId: "o-n-ds", roleId: "r-n-unit", events: [{ level: "all" }], areas: ["东山街道"] },
+    { id: "p-n-ml", name: "秣陵综合处置岗", orgId: "o-n-ml", roleId: "r-n-unit", events: [{ level: "all" }], areas: ["秣陵街道"] },
+    { id: "p-n-ql", name: "麒麟综合处置岗", orgId: "o-n-ql", roleId: "r-n-unit", events: [{ level: "all" }], areas: ["麒麟街道"] },
+    { id: "p-n-hw", name: "环卫直属清运岗", orgId: "o-n-hw", roleId: "r-n-unit", events: [{ level: "major", value: "市容环境" }], areas: ["江宁区"] },
+    { id: "p-n-fin", name: "区核查终审岗", orgId: "o-n-root", roleId: "r-n-final", events: [{ level: "all" }], areas: ["江宁区"] },
+    { id: "p-n-adm", name: "区管理员岗", orgId: "o-n-root", roleId: "r-n-admin", events: [{ level: "all" }], areas: ["江宁区"] },
   ]
   const accounts: Account[] = [
-    { id: "u-n-liufang", name: "刘芳", phone: "13701000001", orgId: "o-n-center", postId: "p-n-acc", status: "启用" },
-    { id: "u-n-liujun", name: "刘俊", phone: "13701000002", orgId: "o-n-center", postId: "p-n-unit", status: "启用" },
-    { id: "u-n-zhaogang", name: "赵刚", phone: "13701000003", orgId: "o-n-center", postId: "p-n-fin", status: "启用" },
+    { id: "u-n-liufang", name: "刘芳", phone: "13701000001", orgId: "o-n-root", postId: "p-n-acc", status: "启用" },
+    { id: "u-n-sunlin", name: "孙琳", phone: "13701000000", orgId: "o-n-root", postId: "p-n-adm", status: "启用" },
+    { id: "u-n-liujun", name: "刘俊", phone: "13701000002", orgId: "o-n-ds", postId: "p-n-ds", status: "启用" },
+    { id: "u-n-zhangwei", name: "张伟", phone: "13701000004", orgId: "o-n-ml", postId: "p-n-ml", status: "启用" },
+    { id: "u-n-zhaogang", name: "赵刚", phone: "13701000003", orgId: "o-n-root", postId: "p-n-fin", status: "启用" },
   ]
   const rules: Rule[] = [
-    { id: "rl-n-1", source: "摄像头识别", event: { level: "minor", value: "垃圾满溢" }, events: [{ level: "minor", value: "垃圾满溢" }], area: "江宁区", path: "大循环", org: "o-n-center" },
-    { id: "rl-n-2", source: "消防上报", event: { level: "all" }, events: [{ level: "all" }], area: "江宁区", path: "大循环", org: "manual" },
+    { id: "rl-n-1", source: "摄像头识别", event: { level: "all" }, events: [{ level: "all" }], area: "不限", path: "大循环", org: "auto_spatial" },
+    { id: "rl-n-2", source: "消防上报", event: { level: "all" }, events: [{ level: "all" }], area: "江宁区", path: "大循环", org: "auto_spatial" },
   ]
   const slas: SlaRow[] = [
     { id: "sl-n-1", events: [{ level: "minor", value: "垃圾满溢" }], disposal: "4", check: "2" },
@@ -732,44 +773,66 @@ export function seedJN(): TenantState {
   ]
   const stds = stdRows([
     ["市容环境", "垃圾满溢", "收集点垃圾满溢外溢未及时清运", "清运前、清运后照片"],
+    ["街面秩序", "店外经营", "沿街店铺跨门占道外摆经营", "整改前、整改后照片"],
     ["道路与安全", "消防通道堵塞", "消防通道被车辆或杂物阻断", "清理前、清理后照片"],
   ])
   const cases: CaseRec[] = [
     mkCase({
-      id: "JN-2026-3001", sources: [src("摄像头识别", "SRC-C401", [img("trash-before")], hAgo(1))],
+      id: "JN-2026-3001", sources: [src("摄像头识别", "SRC-C401", [img("trash-during"), img("trash-before")], hAgo(1))],
       source: "摄像头识别", type: { category: "市容环境", major: "市容环境", minor: "垃圾满溢" },
-      level: "一般", locationDesc: "双龙大道 1599 号小区收集点", spatialUnit: "江宁区", path: "大循环",
+      level: "一般", locationDesc: "双龙大道 1599 号小区西门收集点", spatialUnit: "秣陵街道", path: "大循环",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: hAgo(1),
-      camera: "双龙大道-北-08 相机",
-      ruleNote: "命中规则：摄像头识别 × 垃圾满溢 × 江宁区 → 江宁城运中心",
+      camera: "双龙大道-北-08 相机", hasCoords: true,
+      ruleNote: "相机绑定行政区划：秣陵街道 → 自动预填承办：秣陵街道（无网格图层）",
       sla: [seg("处置", "处置轮次1", hAgo(1), null)],
-      timeline: [trace(hAgo(1), "sys", "AI 相机", "识别上报入池", "")],
+      timeline: [trace(hAgo(1), "sys", "AI 相机", "识别上报入池", "相机归属：秣陵街道")],
     }),
     mkCase({
-      id: "JN-2026-3002", sources: [src("摄像头识别", "SRC-C404", [img("stall-before")], hAgo(3))],
+      id: "JN-2026-3003", sources: [src("摄像头识别", "SRC-C402", [img("work-before")], hAgo(0.7))],
+      source: "摄像头识别", type: { category: "道路与安全", major: "道路与安全", minor: "消防通道堵塞" },
+      level: "较重", locationDesc: "金箔路 188 号消防登高面通道", spatialUnit: "东山街道", path: "大循环",
+      status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: hAgo(0.7),
+      camera: "金箔路-南-03 相机", hasCoords: true,
+      ruleNote: "相机绑定行政区划：东山街道 → 自动预填承办：东山街道",
+      sla: [seg("处置", "处置轮次1", hAgo(0.7), null)],
+      timeline: [trace(hAgo(0.7), "sys", "AI 相机", "识别上报入池", "相机归属：东山街道")],
+    }),
+    mkCase({
+      id: "JN-2026-3002", sources: [src("摄像头识别", "SRC-C404", [img("trash-during"), img("trash-before")], hAgo(3))],
       source: "摄像头识别", type: { category: "市容环境", major: "市容环境", minor: "垃圾满溢" },
-      level: "一般", locationDesc: "东山街道金箔路 26 号商铺门前", spatialUnit: "江宁区", path: "大循环",
+      level: "一般", locationDesc: "东山街道金箔路 26 号商铺门前", spatialUnit: "东山街道", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_DISTRICT_CLOSE", createdAt: hAgo(3),
-      orgId: "o-n-center", postId: "p-n-unit", handlerId: "u-n-liujun",
-      camera: "金箔路-南-03 相机",
+      acceptorId: "u-n-liufang", orgId: "o-n-ds", postId: "p-n-ds", handlerId: "u-n-liujun",
+      camera: "金箔路-南-03 相机", hasCoords: true,
       disposeRounds: 1,
-      rounds: [{ round: 1, handlerId: "u-n-liujun", at: hAgo(1.5), note: "已安排环卫清运完毕，门前恢复整洁。", imgs: [img("trash-after")], aiDrafted: true }],
+      rounds: [{ round: 1, handlerId: "u-n-liujun", at: hAgo(1.5), note: "已安排环卫清运完毕，门前恢复整洁。", imgs: [img("trash-after2")], aiDrafted: true }],
+      aiVerdict: { text: "同机位实时比对：金箔路 26 号门前垃圾已清离干净。", suggestion: "建议确认完成并结案", at: hAgo(1.4) },
       sla: [seg("处置", "处置轮次1", hAgo(2.5), hAgo(1.5)), seg("核查", "结案审核", hAgo(1.5), null)],
       timeline: [
         trace(hAgo(3), "sys", "AI 相机", "识别上报", ""),
-        trace(hAgo(2.5), "u-n-liufang", "刘芳", "直派责任人", "刘俊"),
+        trace(hAgo(2.5), "u-n-liufang", "刘芳", "受理派发", "东山街道"),
         trace(hAgo(1.5), "u-n-liujun", "刘俊", "App 提交处置结果", "进入 Agent 待核查池"),
       ],
     }),
+    mkCase({
+      id: "JN-2026-3004", sources: [src("摄像头识别", "SRC-C409", [img("stall-during")], hAgo(2.2))],
+      source: "摄像头识别", type: { category: "街面秩序", major: "街面秩序", minor: "店外经营" },
+      level: "一般", locationDesc: "胜太路地铁口商业街南侧", spatialUnit: "秣陵街道", path: "大循环",
+      status: "PENDING_DISPOSE", subStage: "DISPOSE_DOING", createdAt: hAgo(2.2),
+      acceptorId: "u-n-liufang", orgId: "o-n-ml", postId: "p-n-ml", handlerId: "u-n-zhangwei",
+      camera: "胜太路商业街-05 相机", hasCoords: true,
+      sla: [seg("处置", "处置轮次1", hAgo(1.8), null)],
+      timeline: [trace(hAgo(2.2), "sys", "AI 相机", "识别上报", ""), trace(hAgo(1.8), "u-n-liufang", "刘芳", "受理派发", "秣陵街道")],
+    }),
   ]
   const clues: ClueRec[] = [
-    { id: "CL-N401", camera: "东山北路点位-01 相机", minor: "消防通道堵塞", major: "道路与安全", category: "道路与安全", locationDesc: "东山北路地铁口消防通道", spatialUnit: "江宁区", at: hAgo(0.5), imgs: [img("work-before")], aiHint: "社会车辆违停阻断消防通道", status: "待审核" },
+    { id: "CL-N401", camera: "东山北路点位-01 相机", minor: "消防通道堵塞", major: "道路与安全", category: "道路与安全", locationDesc: "东山北路地铁口消防通道", spatialUnit: "东山街道", at: hAgo(0.5), imgs: [img("work-before")], aiHint: "社会车辆违停阻断消防通道（相机绑定：东山街道）", status: "待审核" },
   ]
   return {
-    meta: { id: "jn", name: "江宁区政务服务数据管理局", template: "light", rootArea: "江宁区", spatialLabel: "负责的行政区", localClosedLabel: "属地闭环", hasGridMap: false },
+    meta: { id: "jn", name: "江宁区政务服务数据管理局", template: "city", rootArea: "江宁区", spatialLabel: "负责的行政区", localClosedLabel: "街道闭环", hasSubArea: true, unitTerm: "街道", hasGridMap: false },
     orgs, roles, posts, accounts, rules, slas,
     defaultSla: { enabled: false, disposal: "24", check: "12" },
-    claims, stds, cases, clues, seq: 3003,
+    claims, stds, cases, clues, seq: 3005,
   }
 }
 

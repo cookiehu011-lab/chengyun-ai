@@ -37,6 +37,8 @@ interface AIConclusionProps {
   kpiSlot?: ReactNode
   /** 卡片右上扩展（如「本页口径」悬停浮层圆标），渲染于汇报按钮左侧 */
   ruleChipNode?: ReactNode
+  /** 多租户无网格/无片区模式自定义诊断文案覆盖 */
+  overrideConclusion?: { title: string; body: string; meta: string } | null
 }
 
 const levelOrder: Record<string, number> = { 严重: 3, 较重: 2, 一般: 1 }
@@ -210,11 +212,13 @@ export default function AIConclusion({
   setPresentationMode,
   kpiSlot,
   ruleChipNode,
+  overrideConclusion,
 }: AIConclusionProps) {
-  const { title, body, meta } = useMemo(
+  const computed = useMemo(
     () => computeConclusion(activeDistrict, metric, dayIndex, events),
     [activeDistrict, metric, dayIndex, events],
   )
+  const { title, body, meta } = overrideConclusion ?? computed
 
   const { displayed } = useTypewriter(body, 28)
 

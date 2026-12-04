@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react"
 import { useV20, refCheck } from "../store"
-import { ACTION_DEFS, FIELD_LOCKED_ACTIONS } from "../types"
+import { ACTION_DEFS, FIELD_LOCKED_ACTIONS, spatialTierOf } from "../types"
 import type {
   ActionCode,
   AppModuleId,
@@ -387,6 +387,7 @@ function EventTreeMultiPicker({
 }
 
 function tenantSpatialOptions(t: TenantState): string[] {
+  if (t.meta.hasSubArea === false) return [t.meta.rootArea]
   const subUnits = t.orgs
     .filter((o) => o.type === "街道" || o.type === "游览片区" || o.type === "社区")
     .map((o) => o.name)
@@ -404,6 +405,23 @@ function SpatialMultiPicker({
 }) {
   const options = useMemo(() => tenantSpatialOptions(t), [t])
   const root = t.meta.rootArea
+  if (t.meta.hasSubArea === false) {
+    return (
+      <div
+        style={{
+          border: "1px solid var(--border)",
+          borderRadius: "9px",
+          backgroundColor: "var(--card-2)",
+          padding: "10px 12px",
+          fontSize: "12px",
+          color: "var(--muted-foreground)",
+        }}
+      >
+        <strong style={{ color: "var(--foreground)" }}>全域通用：{root}</strong>
+        <span style={{ marginLeft: 8 }}>（当前租户未划分地理片区，岗位职责直接按「所属部门 + 负责事件」分工）</span>
+      </div>
+    )
+  }
   const isRootChecked = selected.includes(root)
   const subOptions = options.filter((x) => x !== root)
 
@@ -2231,19 +2249,27 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
               ))}
             </CfgSelect>
           </Field>
-          <Field label="适用空间单元">
-            <CfgSelect value={area} onChange={(e) => { setArea(e.target.value); setErr("") }}>
-              <option value="不限">不限（全域通配）</option>
-              <option value={t.meta.rootArea}>{t.meta.rootArea}</option>
-              {tenantSpatialOptions(t)
-                .filter((x) => x !== t.meta.rootArea)
-                .map((x) => (
-                  <option key={x} value={x}>
-                    {x}
-                  </option>
-                ))}
-            </CfgSelect>
-          </Field>
+          {t.meta.hasSubArea !== false ? (
+            <Field label="适用空间单元">
+              <CfgSelect value={area} onChange={(e) => { setArea(e.target.value); setErr("") }}>
+                <option value="不限">不限（全域通配）</option>
+                <option value={t.meta.rootArea}>{t.meta.rootArea}</option>
+                {tenantSpatialOptions(t)
+                  .filter((x) => x !== t.meta.rootArea)
+                  .map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+              </CfgSelect>
+            </Field>
+          ) : (
+            <Field label="适用范围（未划分片区）">
+              <div style={{ ...S.input, display: "flex", alignItems: "center", color: "var(--muted-foreground)", backgroundColor: "var(--card-2)" }}>
+                {t.meta.rootArea}（全域直管）
+              </div>
+            </Field>
+          )}
         </div>
 
         <Field label="适用事件类型（支持多选大类 / 小类）" hint="同来源+同空间已配置的小类自动标灰防冲突">
@@ -2306,14 +2332,14 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
         <Field label="默认承办单位（派发目标）" hint="决定命中规则后推荐或直派给哪个责任单位" err={err}>
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             <CfgSelect
-              value={orgMode}
+              value={t.meta.hasSubArea === false && orgMode === "auto_spatial" ? "fixed" : orgMode}
               onChange={(e) => {
                 setOrgMode(e.target.value as "auto_spatial" | "fixed" | "manual")
                 setErr("")
               }}
             >
-              <option value="auto_spatial">按事件发生地自动匹配属地街道/片区</option>
-              <option value="fixed">指定固定责任部门 / 单位（如专业委办局）</option>
+              {t.meta.hasSubArea !== false && <option value="auto_spatial">按事件发生地自动匹配属地街道/片区</option>}
+              <option value="fixed">指定固定责任部门 / 单位（如职能部门或委办局）</option>
               {path === "大循环" && <option value="manual">不预设（交由中心受理员人工研判指定）</option>}
             </CfgSelect>
             {orgMode === "fixed" && (
@@ -3326,6 +3352,204 @@ function EvalPage() {
   )
 }
 
+/* ───────────────────────── 空间与地图模式（三档空间能力自适应总开关） ───────────────────────── */
+
+function SpaceModePage() {
+  const { t, act } = useV20()
+  const tier = spatialTierOf(t.meta)
+  const hasSubArea = t.meta.hasSubArea !== false
+  const hasGridMap = !!t.meta.hasGridMap && hasSubArea
+  const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+
+  const applyTier = (nextTier: "grid" | "subarea" | "flat") => {
+    act.editConfig((tt) => {
+      if (nextTier === "grid") {
+        tt.meta.hasSubArea = true
+        tt.meta.hasGridMap = true
+        if (!tt.meta.unitTerm) tt.meta.unitTerm = "街道"
+      } else if (nextTier === "subarea") {
+        tt.meta.hasSubArea = true
+        tt.meta.hasGridMap = false
+      } else {
+        tt.meta.hasSubArea = false
+        tt.meta.hasGridMap = false
+      }
+    })
+  }
+
+  const cards: { k: "grid" | "subarea" | "flat"; badge: string; title: string; scene: string; desc: string }[] = [
+    {
+      k: "grid",
+      badge: "档位 1 · 高精 GIS 网格底座",
+      title: `有${unitTerm} + 有责任网格 + 有街巷`,
+      scene: "代表客户：东城区城指",
+      desc: "具备区/街道边界、责任网格多边形与街巷图层；大屏展示高发网格，待立案叠加网格边界核验，统计与报告输出街道/街巷/网格三级剖析。",
+    },
+    {
+      k: "subarea",
+      badge: "档位 2 · 标准行政区划底座",
+      title: `有${unitTerm}（相机绑定） + 无网格无街巷`,
+      scene: "代表客户：江宁政数局 / 新建区县",
+      desc: `相机绑定行政区划最小粒度至「${unitTerm}」；地图仅展示真实相机经纬度点，大屏与统计移除网格/街巷，降维至「${unitTerm} + 高频告警相机 + 承办单位」。`,
+    },
+    {
+      k: "flat",
+      badge: "档位 3 · 全域直管无片区底座",
+      title: "无地理片区 + 无网格（仅相机坐标 + 职能部门）",
+      scene: "代表客户：九华山景区（无片区模式）",
+      desc: "相机直接挂全景区根节点，不划分地理片区；全平台隐藏片区与网格字段，派发按「事件类型→职能部门」，大屏/统计/问答/日报统一聚焦「高频告警相机 + 承办部门」。",
+    },
+  ]
+
+  const previewRows = [
+    {
+      mod: "治理大屏",
+      val:
+        tier === "grid"
+          ? `高发${unitTerm} + 高发网格 TOP 5 + 网格矢量面热力`
+          : tier === "subarea"
+            ? `高发${unitTerm} + 高频告警相机 TOP 5 + 纯相机坐标热力云`
+            : "全景区态势（隐藏地理片区筛选）+ 高频告警相机 TOP 5 + 纯相机坐标热力云",
+    },
+    {
+      mod: "待立案与地图",
+      val:
+        tier === "grid"
+          ? `地图叠加${unitTerm}/网格多边形；表单展示所属${unitTerm} + 所属网格`
+          : tier === "subarea"
+            ? `纯相机经纬度 Pin 针地图（无朝向扇形/无网格开关）；表单仅展示所属${unitTerm}（隐藏网格）`
+            : "纯相机经纬度 Pin 针地图（无朝向扇形/无片区网格）；表单同时隐藏片区与网格，直接按事件匹配职能部门",
+    },
+    {
+      mod: "AI 统计",
+      val:
+        tier === "grid"
+          ? `分布：[${unitTerm} | 网格 | 街巷] · 效率：网格处置用时/待处置 · 质效：未匹配网格`
+          : tier === "subarea"
+            ? `分布：[按${unitTerm} | 按采集相机]（移除网格与街巷）· 效率：承办单位用时/待处置 · 质效：单位推荐采纳率`
+            : "分布：[按采集相机 | 按承办部门]（防单柱退化）· 效率：承办部门用时/待处置 · 质效：部门推荐采纳率",
+    },
+    {
+      mod: "AI 工作台问答与报告",
+      val:
+        tier === "grid"
+          ? `支持${unitTerm}/网格/街巷问数；日报输出「${unitTerm} + 街巷 + 网格」三级高发剖析`
+          : tier === "subarea"
+            ? `问及网格/街巷时自动降级说明；日报输出「高发${unitTerm} Top3 + 高频告警相机 Top5 + 承办单位负荷」`
+            : "问及片区/街道/网格时说明全域直管模式；日报输出「高频告警相机 Top5 + 职能承办部门受理与积压对比」",
+    },
+  ]
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={S.card}>
+        <div style={S.cardHead}>
+          <div>
+            <div style={S.cardTitle}>空间与地图兼容模式（当前租户：{t.meta.name}）</div>
+            <div style={S.cardNote}>决定全平台大屏、待立案地图、AI统计、AI工作台问答与报告的空间维度策略，点击可实时切换体验</div>
+          </div>
+          {chipOf(
+            tier === "grid" ? "当前：有网格城区" : tier === "subarea" ? `当前：到${unitTerm}·无网格` : "当前：无片区·无网格",
+            "var(--primary)",
+            "rgba(50,109,255,0.12)",
+          )}
+        </div>
+
+        <div style={{ padding: "16px 18px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+          {cards.map((c) => {
+            const active = tier === c.k
+            return (
+              <div
+                key={c.k}
+                onClick={() => applyTier(c.k)}
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: 10,
+                  cursor: "pointer",
+                  border: active ? "2px solid var(--primary)" : "1px solid var(--border)",
+                  backgroundColor: active ? "rgba(50,109,255,0.07)" : "var(--card-2)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  transition: "all 0.16s ease",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: active ? "var(--primary)" : "var(--muted-foreground)" }}>{c.badge}</span>
+                  <span
+                    style={{
+                      width: 15,
+                      height: 15,
+                      borderRadius: "50%",
+                      border: active ? "4.5px solid var(--primary)" : "1.5px solid var(--border-strong)",
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--foreground)" }}>{c.title}</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: "#0B9289" }}>{c.scene}</div>
+                <div style={{ fontSize: 11.5, color: "var(--muted-foreground)", lineHeight: 1.55 }}>{c.desc}</div>
+              </div>
+            )
+          })}
+        </div>
+
+        <div style={{ padding: "0 18px 16px", display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+            <span style={{ color: "var(--muted-foreground)" }}>一级辖区称谓：</span>
+            {(["街道", "片区"] as const).map((term) => (
+              <button
+                key={term}
+                type="button"
+                disabled={!hasSubArea}
+                onClick={() => act.editConfig((tt) => { tt.meta.unitTerm = term })}
+                style={{
+                  padding: "3px 10px",
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: unitTerm === term ? 700 : 500,
+                  cursor: hasSubArea ? "pointer" : "not-allowed",
+                  opacity: hasSubArea ? 1 : 0.45,
+                  border: unitTerm === term ? "1px solid var(--primary)" : "1px solid var(--border)",
+                  backgroundColor: unitTerm === term ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
+                  color: unitTerm === term ? "var(--primary)" : "var(--foreground)",
+                }}
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+          <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>
+            状态摘要：一级分区 {hasSubArea ? `已启用（按${unitTerm}）` : "未启用（全域直管）"} · 网格/街巷图层 {hasGridMap ? "已接入" : "未接入（仅相机经纬度点）"}
+          </span>
+        </div>
+      </div>
+
+      <div style={S.card}>
+        <div style={S.cardHead}>
+          <div style={S.cardTitle}>当前模式下全平台自适应联动表现</div>
+          <div style={S.cardNote}>切换上方模式或切换顶栏租户后，以下五大模块实时按此规格渲染</div>
+        </div>
+        <table style={S.table}>
+          <thead>
+            <tr>
+              <th style={{ ...S.th, width: 170 }}>功能模块</th>
+              <th style={S.th}>当前生效展示与交互规则</th>
+            </tr>
+          </thead>
+          <tbody>
+            {previewRows.map((r) => (
+              <tr key={r.mod}>
+                <td style={{ ...S.td, ...S.tdName }}>{r.mod}</td>
+                <td style={S.td}>{r.val}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 /* ═════════════════════ 默认导出：V20Config ═════════════════════ */
 
 export default function V20Config() {
@@ -3351,8 +3575,11 @@ export default function V20Config() {
       ],
     },
     {
-      title: "标准字典",
-      items: [{ k: "std", label: "事件标准", count: t.stds.length }],
+      title: "标准与空间底座",
+      items: [
+        { k: "std", label: "事件标准", count: t.stds.length },
+        { k: "space", label: "空间与地图模式" },
+      ],
     },
   ]
   if (isSuper) {
@@ -3378,6 +3605,7 @@ export default function V20Config() {
         {cur === "sla" ? <SlaPage /> : null}
         {cur === "claim" ? <ClaimPage /> : null}
         {cur === "std" ? <StdPage /> : null}
+        {cur === "space" ? <SpaceModePage /> : null}
         {cur === "customers" ? <CustomersPage /> : null}
         {cur === "eval" ? <EvalPage /> : null}
       </div>
