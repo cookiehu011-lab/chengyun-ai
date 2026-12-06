@@ -419,17 +419,19 @@ export default function AcceptDetail({
                   >
                     {c.source}（{occur?.sourceNo ?? "—"}） · 📍 {updLoc}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setMediaMode("map")}
-                    style={{
-                      padding: "4px 11px", borderRadius: 7, border: "1px solid rgba(255,255,255,0.35)",
-                      backgroundColor: "rgba(15,23,42,0.75)", color: "#fff", fontSize: 11, fontWeight: 700,
-                      cursor: "pointer", flexShrink: 0, backdropFilter: "blur(4px)",
-                    }}
-                  >
-                    📍 查看地图落点 ›
-                  </button>
+                  {c.hasCoords !== false && Boolean(updLoc?.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => setMediaMode("map")}
+                      style={{
+                        padding: "4px 11px", borderRadius: 7, border: "1px solid rgba(255,255,255,0.35)",
+                        backgroundColor: "rgba(15,23,42,0.75)", color: "#fff", fontSize: 11, fontWeight: 700,
+                        cursor: "pointer", flexShrink: 0, backdropFilter: "blur(4px)",
+                      }}
+                    >
+                      📍 查看地图落点 ›
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
@@ -442,7 +444,7 @@ export default function AcceptDetail({
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: T.textSub }}>本案为人工上报点位，无绑定监控相机实时流</div>
                   <div style={{ fontSize: 11.5, color: T.textMuted, marginTop: 6 }}>
-                    请依据「发生中（抓拍）」现场照片核实，或点击「位置电子地图」核对所属辖区边界。
+                    请切换至「发生中（抓拍）」查看现场上报照片进行核实。
                   </div>
                 </div>
               </div>

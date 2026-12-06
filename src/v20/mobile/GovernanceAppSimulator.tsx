@@ -527,7 +527,7 @@ function AppWarnDetail({
   const canWarnDispatch = can(t, meId, "app:warn_dispatch")
   const subtreeOrgs = useMemo(() => {
     if (!appMe) return new Set<string>()
-    return isOrgWide(t, appMe.orgId) ? new Set(t.orgs.map(o => o.id)) : orgSubtree(t, appMe.orgId)
+    return isOrgWide(t, appMe.orgId) ? new Set(t.orgs.map(o => o.id)) : orgSubtree(t.orgs, appMe.orgId)
   }, [t, appMe])
 
   const candidatePosts = useMemo(() => {
@@ -1467,7 +1467,7 @@ export default function GovernanceAppSimulator() {
           minor: cl.minor,
           locationDesc: cl.locationDesc,
           spatialUnit: cl.spatialUnit,
-          createdAt: cl.createdAt,
+          createdAt: cl.at,
           duringImg: cl.imgs[0] ?? eventImage(cl.minor, "during"),
           beforeImg: cl.imgs[1] ?? eventImage(cl.minor, "before"),
           sceneState,
