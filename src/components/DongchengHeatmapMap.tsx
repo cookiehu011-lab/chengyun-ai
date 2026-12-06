@@ -98,6 +98,110 @@ const pointInRing = (lng: number, lat: number, ring: [number, number][]) => {
 const streetAt = (lng: number, lat: number) =>
   STREETS.find((s) => pointInRing(lng, lat, s.ring)) ?? null
 
+type SpatialTier = "grid" | "subarea" | "flat"
+
+interface TenantMapPreset {
+  center: [number, number]
+  zoom: number
+  minZoom: number
+  anchors: Array<{
+    id: string
+    name: string
+    subArea?: string
+    lng: number
+    lat: number
+    weight: number
+    spread: number
+    count: number
+  }>
+}
+
+const TENANT_MAP_PRESETS: Record<string, TenantMapPreset> = {
+  jhs: {
+    center: [117.8095, 30.4795],
+    zoom: 13.5,
+    minZoom: 11.5,
+    anchors: [
+      { id: "cam-j1", name: "祇园寺入口-01 相机", lng: 117.8042, lat: 30.4815, weight: 0.96, spread: 0.0032, count: 28 },
+      { id: "cam-j2", name: "化城广场东侧-02 相机", lng: 117.8086, lat: 30.4839, weight: 0.86, spread: 0.0028, count: 22 },
+      { id: "cam-j3", name: "百岁宫索道下站-03 相机", lng: 117.8131, lat: 30.4792, weight: 0.76, spread: 0.0030, count: 18 },
+      { id: "cam-j5", name: "肉身宝殿北石阶-05 相机", lng: 117.8018, lat: 30.4774, weight: 0.68, spread: 0.0026, count: 14 },
+      { id: "cam-j4", name: "天台栈道转折点-04 相机", lng: 117.8210, lat: 30.4688, weight: 0.58, spread: 0.0034, count: 12 },
+    ],
+  },
+  jn: {
+    center: [118.842, 31.948],
+    zoom: 12.2,
+    minZoom: 10.5,
+    anchors: [
+      { id: "cam-n1", name: "双龙大道-北-08 相机", subArea: "秣陵街道", lng: 118.8214, lat: 31.9326, weight: 0.96, spread: 0.0085, count: 30 },
+      { id: "cam-n2", name: "金箔路-南-03 相机", subArea: "东山街道", lng: 118.8435, lat: 31.9531, weight: 0.88, spread: 0.0078, count: 26 },
+      { id: "cam-n3", name: "胜太路商业街-05 相机", subArea: "秣陵街道", lng: 118.8260, lat: 31.9442, weight: 0.78, spread: 0.0072, count: 20 },
+      { id: "cam-n4", name: "东山北路点位-01 相机", subArea: "东山街道", lng: 118.8488, lat: 31.9480, weight: 0.68, spread: 0.0068, count: 16 },
+      { id: "cam-n5", name: "麒麟科创园口-06 相机", subArea: "麒麟街道", lng: 118.8860, lat: 31.9840, weight: 0.58, spread: 0.0085, count: 14 },
+    ],
+  },
+}
+
+function buildTenantHeatPoints(
+  tenantId: string,
+  isPredict: boolean,
+  activeDistrict: string | null,
+  hourScale = 1,
+): ReturnType<typeof generateHeatPoints> {
+  const preset = TENANT_MAP_PRESETS[tenantId]
+  if (!preset) {
+    const base = isPredict ? generateForecastPoints() : generateHeatPoints()
+    if (hourScale === 1) return base
+    return {
+      ...base,
+      features: base.features.map((f) => ({
+        ...f,
+        properties: {
+          ...f.properties,
+          weightSevere: Math.min(1, Number(f.properties?.weightSevere ?? 0.45) * hourScale),
+          weightRepeat: Math.min(1, Number(f.properties?.weightRepeat ?? 0.45) * hourScale),
+        },
+      })),
+    }
+  }
+
+  const features: ReturnType<typeof generateHeatPoints>["features"] = []
+  const filteredAnchors = activeDistrict
+    ? preset.anchors.filter((a) => !a.subArea || a.subArea === activeDistrict)
+    : preset.anchors
+  const useAnchors = filteredAnchors.length > 0 ? filteredAnchors : preset.anchors
+
+  useAnchors.forEach((anchor, ai) => {
+    const n = isPredict ? Math.round(anchor.count * 1.12) : anchor.count
+    for (let k = 0; k < n; k++) {
+      const angle = ((ai * 13 + k * 47) % 360) * (Math.PI / 180)
+      const distRatio = ((k * 29 + ai * 7) % 100) / 100
+      const r = anchor.spread * (isPredict ? 0.82 : 1) * Math.sqrt(distRatio)
+      const lng = anchor.lng + Math.cos(angle) * r * 1.18
+      const lat = anchor.lat + Math.sin(angle) * r * 0.88
+      const decay = 1 - distRatio * 0.48
+      const w = Math.min(1, anchor.weight * decay * hourScale)
+      features.push({
+        type: "Feature",
+        properties: {
+          id: `${anchor.id}-${k}`,
+          street: anchor.subArea ?? anchor.name,
+          weight: w,
+          weightSevere: w,
+          weightRepeat: Math.min(1, w * 0.92),
+        },
+        geometry: {
+          type: "Point",
+          coordinates: [lng, lat],
+        },
+      })
+    }
+  })
+
+  return { type: "FeatureCollection", features }
+}
+
 interface DongchengHeatmapMapProps {
   activeDistrict: string | null // street name
   hoveredDistrict: string | null
@@ -105,6 +209,11 @@ interface DongchengHeatmapMapProps {
   metric: HeatMetric
   dayIndex: number
   lifecycle: string | null
+  tenantId?: string
+  tier?: SpatialTier
+  subAreas?: string[]
+  unitTerm?: string
+  forecastHour?: number | null
   onDistrictClick: (name: string | null) => void
   onDistrictHover: (name: string | null) => void
   onGridClick: (id: string | null) => void
@@ -118,6 +227,11 @@ export default function DongchengHeatmapMap({
   metric,
   dayIndex,
   lifecycle,
+  tenantId = "dc",
+  tier = "grid",
+  subAreas = [],
+  unitTerm = "街道",
+  forecastHour = null,
   onDistrictClick,
   onDistrictHover,
   onGridClick,
@@ -157,8 +271,29 @@ export default function DongchengHeatmapMap({
   activeDistrictRef.current = activeDistrict
   const activeGridIdRef = useRef(activeGridId)
   activeGridIdRef.current = activeGridId
+  const tierRef = useRef<SpatialTier>(tier)
+  tierRef.current = tier
+  const tenantIdRef = useRef(tenantId)
+  tenantIdRef.current = tenantId
   const cbRef = useRef({ onDistrictClick, onDistrictHover, onGridClick })
   cbRef.current = { onDistrictClick, onDistrictHover, onGridClick }
+
+  // 小时级预测热力权重调制因子（00:00-23:00）
+  const hourFactor = useMemo(() => {
+    if (dayIndex < PREDICT_INDEX || forecastHour === null) return 1
+    if (tenantId === "jhs") {
+      // 景区：10-16 时客流高峰，夜间低位
+      if (forecastHour >= 10 && forecastHour <= 15) return 1.15
+      if (forecastHour >= 8 && forecastHour <= 17) return 0.88
+      return 0.45
+    }
+    // 城市：07-10 早高峰、17-19 晚高峰
+    if (forecastHour === 7 || forecastHour === 8) return 1.18
+    if ((forecastHour >= 9 && forecastHour <= 11) || (forecastHour >= 17 && forecastHour <= 19)) return 0.96
+    if (forecastHour >= 12 && forecastHour <= 16) return 0.78
+    if (forecastHour >= 20 && forecastHour <= 22) return 0.62
+    return 0.42
+  }, [dayIndex, forecastHour, tenantId])
 
   useEffect(() => {
     const el = document.documentElement
@@ -178,6 +313,7 @@ export default function DongchengHeatmapMap({
     // WebGL 上下文创建可能同步抛错（无 GPU/驱动禁用/浏览器策略），
     // 必须就地捕获降级，否则异常会冲垮 React 渲染树导致整页白屏
     let map: Map | null = null
+    const initPreset = TENANT_MAP_PRESETS[tenantIdRef.current]
     try {
       map = new Map({
         container: mapContainer.current,
@@ -186,9 +322,9 @@ export default function DongchengHeatmapMap({
           sources: {},
           layers: [],
         },
-        center: [116.415, 39.915],
-        zoom: 12.4,
-        minZoom: 11,
+        center: initPreset ? initPreset.center : [116.415, 39.915],
+        zoom: initPreset ? initPreset.zoom : 12.4,
+        minZoom: initPreset ? initPreset.minZoom : 10.5,
         maxZoom: 16,
         pitch: 0,
         bearing: 0,
@@ -336,9 +472,15 @@ export default function DongchengHeatmapMap({
         })
 
         // 4. Heatmap cloud layer
+        const initPts = buildTenantHeatPoints(
+          tenantIdRef.current,
+          dayIndex >= PREDICT_INDEX,
+          activeDistrictRef.current,
+          hourFactor,
+        )
         map.addSource("events", {
           type: "geojson",
-          data: generateHeatPoints(),
+          data: initPts,
         })
 
         map.addLayer({
@@ -370,17 +512,23 @@ export default function DongchengHeatmapMap({
           },
         })
 
+        // 非网格租户（如九华山景区、江宁无网格模式）隐藏东城街道与网格矢量边界，纯享电子底图+热力峰
+        if (tierRef.current !== "grid") {
+          for (const lid of ["street-fills", "street-lines", "street-hover", "grid-fills", "grid-lines", "grid-hover"]) {
+            if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", "none")
+          }
+        }
+
         // 5. Gaussian 3D peaks：真实三角网格钟形曲面（自定义 WebGL 图层），
         //    与 events 源同一份点位（密度严格一致），平滑无台阶
         const mesh = createGaussianPeaksLayer()
         map.addLayer(mesh.layer)
         mesh.setSkin(skinRef.current)
         mesh.setVisible(heatModeRef.current === "gaussian")
-        mesh.setData(extractPoints(generateHeatPoints(), metric))
+        mesh.setData(extractPoints(initPts, metric))
         meshRef.current = mesh
 
-        // 街道/网格点击与悬停：手动几何命中（射线法），不依赖 queryRenderedFeatures
-        // （该 API 在 MapLibre v6 + 自定义 3D 图层环境下恒返回空，图层委托事件永不触发）
+        // 街道/网格点击与悬停：仅在 grid 档位下启用东城多边形命中
         const canvas = map.getCanvas()
         let hoverName: string | null = null
         let hoverCursor = ""
@@ -390,6 +538,7 @@ export default function DongchengHeatmapMap({
         const applyHover = () => {
           moveRaf = 0
           if (!pending) return
+          if (tierRef.current !== "grid") return
           const { lng, lat } = pending
           const street = streetAt(lng, lat)
           const over = street !== null
@@ -429,9 +578,8 @@ export default function DongchengHeatmapMap({
         })
 
         map.on("click", (e) => {
+          if (tierRef.current !== "grid") return
           const { lng, lat } = e.lngLat
-          // 点击街道即只选中街道（网格不再通过地图点击选中，
-          // 网格聚焦仅由事件轮播/外部联动触发）；同一街道再次点击取消
           const street = streetAt(lng, lat)
           if (street) {
             cbRef.current.onDistrictClick(
@@ -650,110 +798,89 @@ export default function DongchengHeatmapMap({
     }
   }, [activeDistrict, activeGridId])
 
-  // Sync metric weight
+  // 租户/空间模式切换联动：切换中心经纬度、多边形图层显隐与热力数据源
   useEffect(() => {
     const map = mapRef.current
-    // 不依赖 isStyleLoaded：底图瓦片挂起时 styleLoaded 长期 false，
-    // setPaintProperty 在图层存在后即生效，守卫会导致指标切换丢失
+    if (!map) return
+    const showPolys = tier === "grid"
+    try {
+      for (const lid of ["street-fills", "street-lines", "street-hover", "grid-fills", "grid-lines", "grid-hover"]) {
+        if (map.getLayer(lid)) {
+          map.setLayoutProperty(lid, "visibility", showPolys ? "visible" : "none")
+        }
+      }
+    } catch {
+      // ignore if layers not ready yet
+    }
+    const preset = TENANT_MAP_PRESETS[tenantId]
+    const targetCenter: [number, number] = preset ? preset.center : [116.415, 39.915]
+    const targetZoom = preset ? preset.zoom : 12.4
+    map.jumpTo({
+      center: targetCenter,
+      zoom: targetZoom,
+      pitch: pitched ? 55 : 0,
+      bearing: 0,
+    })
+  }, [tenantId, tier, layersReady])
+
+  // Sync metric weight + playback day + tenant + hourly forecast factor
+  useEffect(() => {
+    const map = mapRef.current
     if (!map) return
 
+    const isPredict = dayIndex >= PREDICT_INDEX
+    const pts = buildTenantHeatPoints(tenantId, isPredict, activeDistrict, hourFactor)
     try {
+      const dayFactor = ((isPredict ? PLAY_HEAT : DAY_HEAT)[dayIndex] ?? 1) * hourFactor
       map.setPaintProperty("heatmap", "heatmap-weight", [
         "coalesce",
         ["get", metric === "severe" ? "weightSevere" : "weightRepeat"],
         0.35,
       ])
-      // 高斯网格峰按当前指标重建（高度/半径跟随 severe/repeat 权重）
-      meshRef.current?.setData(
-        extractPoints(
-          dayIndex >= PREDICT_INDEX
-            ? generateForecastPoints()
-            : generateHeatPoints(),
-          metric,
-        ),
-      )
-    } catch {
-      // ignore
-    }
-  }, [metric, dayIndex, layersReady])
-
-  // Sync playback day (changes heat intensity, color ramp AND the point set:
-  // 预测日整组点位切换为"明日预测分布"，让热力图真正呈现预测的热点)
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map) return // 不依赖 isStyleLoaded（底图瓦片挂起时长期 false，守卫会丢日切换）
-
-    const isPredict = dayIndex >= PREDICT_INDEX
-    try {
-      const dayFactor = (isPredict ? PLAY_HEAT : DAY_HEAT)[dayIndex] ?? 1
       map.setPaintProperty(
         "heatmap",
         "heatmap-intensity",
-        0.65 + dayFactor * 0.35,
+        Math.max(0.45, 0.65 + dayFactor * 0.35),
       )
-      map.setPaintProperty("heatmap", "heatmap-opacity", 0.65 + dayFactor * 0.2)
-      // 历史/今日/预测统一使用经典热力色带，预测仅靠点位分布区分
+      map.setPaintProperty("heatmap", "heatmap-opacity", Math.min(0.92, 0.62 + dayFactor * 0.2))
       map.setPaintProperty("heatmap", "heatmap-color", CLASSIC_RAMP)
-      // 高斯网格峰数据随预测日切换（与 events 完全同源，密度一致）
-      meshRef.current?.setData(
-        extractPoints(
-          isPredict ? generateForecastPoints() : generateHeatPoints(),
-          metric,
-        ),
-      )
-      // 关键：点位数据随预测日切换——热点街道（按 STREET_FORECAST）加密收拢，
-      // 其余街道压低，地图呈现"明日的热点分布"而非沿用今日实况
-      const source = map.getSource("events") as
-        | maplibregl.GeoJSONSource
-        | undefined
-      if (source) {
-        source.setData(isPredict ? generateForecastPoints() : generateHeatPoints())
-      }
+
+      const source = map.getSource("events") as maplibregl.GeoJSONSource | undefined
+      source?.setData(pts)
+      meshRef.current?.setData(extractPoints(pts, metric))
     } catch {
       // ignore
     }
-  }, [dayIndex, layersReady])
+  }, [metric, dayIndex, lifecycle, tenantId, activeDistrict, hourFactor, layersReady])
 
-  // Sync lifecycle filter by rebuilding point weights
+  // Zoom to active street / grid / camera anchor
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return // 不依赖 isStyleLoaded（同上：守卫会丢生命周期筛选的点位重建）
-
-    try {
-      const source = map.getSource(
-        "events",
-      ) as maplibregl.GeoJSONSource | undefined
-      if (source) {
-        // 预测日下保持预测点位分布，避免被生命周期筛选还原成实况点位
-        source.setData(
-          dayIndex >= PREDICT_INDEX
-            ? generateForecastPoints()
-            : generateHeatPoints(),
-        )
-      }
-      // 网格峰同步重建（保持与 events 同点位）
-      meshRef.current?.setData(
-        extractPoints(
-          dayIndex >= PREDICT_INDEX
-            ? generateForecastPoints()
-            : generateHeatPoints(),
-          metric,
-        ),
-      )
-    } catch {
-      // ignore
-    }
-  }, [lifecycle, dayIndex, metric])
-
-  // Zoom to active street / grid：按街道/网格实际边界精确推进取景
-  useEffect(() => {
-    const map = mapRef.current
-    // 注意：这里不能加 isStyleLoaded 守卫——fitBounds/flyTo 是纯相机操作，不依赖样式；
-    // 且同一 commit 内高亮 effect 的 setPaintProperty 会让 isStyleLoaded 短暂变 false，
-    // 守卫会导致本 effect 早退后永不重跑（依赖不再变化），表现为点击街道无推进。
     if (!map) return
 
-    // 由多边形 ring 计算经纬度包围盒
+    const preset = TENANT_MAP_PRESETS[tenantId]
+    if (preset) {
+      if (activeGridId) {
+        const anchor = preset.anchors.find((a) => a.id === activeGridId)
+        if (anchor) {
+          map.flyTo({ center: [anchor.lng, anchor.lat], zoom: preset.zoom + 1.4, duration: 700, pitch: map.getPitch() })
+          return
+        }
+      }
+      if (activeDistrict) {
+        const subAnchors = preset.anchors.filter((a) => a.subArea === activeDistrict)
+        if (subAnchors.length > 0) {
+          const avgLng = subAnchors.reduce((s, a) => s + a.lng, 0) / subAnchors.length
+          const avgLat = subAnchors.reduce((s, a) => s + a.lat, 0) / subAnchors.length
+          map.flyTo({ center: [avgLng, avgLat], zoom: preset.zoom + 0.85, duration: 750, pitch: map.getPitch() })
+          return
+        }
+      }
+      map.flyTo({ center: preset.center, zoom: preset.zoom, duration: 700, pitch: map.getPitch() })
+      return
+    }
+
+    // 由多边形 ring 计算经纬度包围盒（东城网格模式）
     const boundsOf = (ring: [number, number][]) => {
       let w = 180
       let s = 90
@@ -783,7 +910,6 @@ export default function DongchengHeatmapMap({
     } else if (activeDistrict) {
       const s = STREETS.find((x) => x.name === activeDistrict)
       if (s) {
-        // 推进至街道边界（保留当前俯仰/方位，高斯 3D 下呈倾斜取景）
         map.fitBounds(boundsOf(s.ring), {
           padding: { top: 90, bottom: 110, left: 60, right: 60 },
           maxZoom: 14.8,
@@ -800,7 +926,7 @@ export default function DongchengHeatmapMap({
         pitch: map.getPitch(),
       })
     }
-  }, [activeDistrict, activeGridId])
+  }, [activeDistrict, activeGridId, tenantId])
 
   // 热力模式变化上报（供外部图例等联动）
   useEffect(() => {
@@ -934,49 +1060,64 @@ export default function DongchengHeatmapMap({
           3D 视角
         </button>
       </div>
-      {/* 预测日徽标：青色实线描边（产品 AI 语义色），与历史/今日实况区分 */}
-      {dayIndex >= PREDICT_INDEX && (
+      {/* 二级无网格行政街道快捷筛选胶囊（仅 subarea 档位展示；无片区景区 flat 完全隐藏） */}
+      {tier === "subarea" && subAreas.length > 0 && (
         <div
           style={{
             position: "absolute",
-            top: 58,
-            right: 54,
+            top: 56,
+            left: 12,
             zIndex: 12,
-            display: "flex",
+            display: "inline-flex",
             alignItems: "center",
-            gap: 6,
-            padding: "5px 10px",
+            gap: 4,
+            padding: "4px 8px",
             borderRadius: 999,
-            background:
-              document.documentElement.getAttribute("data-skin") === "tech"
-                ? "rgba(36,214,210,0.14)"
-                : "rgba(36,214,210,0.16)",
+            background: "var(--glass-bg-strong)",
+            border: "1px solid var(--glass-border)",
             backdropFilter: "blur(8px)",
             WebkitBackdropFilter: "blur(8px)",
-            border: "1px solid rgba(36,214,210,0.45)",
-            boxShadow: "0 4px 16px rgba(36,214,210,0.30)",
+            boxShadow: "0 4px 14px rgba(22,45,77,0.08)",
           }}
         >
-          <span
+          <span style={{ fontSize: 10.5, color: "var(--muted-foreground)", fontWeight: 600 }}>
+            {unitTerm}：
+          </span>
+          <button
+            type="button"
+            onClick={() => onDistrictClick(null)}
             style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              backgroundColor: "#17C9C4",
-              boxShadow: "0 0 8px rgba(36,214,210,0.9)",
-              animation: "pulse-dot 1.6s ease-in-out infinite",
-            }}
-          />
-          <span
-            style={{
+              border: "none",
+              cursor: "pointer",
+              padding: "2px 9px",
+              borderRadius: 999,
               fontSize: 11,
-              fontWeight: 800,
-              color: "var(--ai-deep)",
-              letterSpacing: "0.05em",
+              fontWeight: 700,
+              background: !activeDistrict ? "var(--primary)" : "transparent",
+              color: !activeDistrict ? "#fff" : "var(--muted-foreground)",
             }}
           >
-            AI 明日预测 · {TOMORROW_LABEL}
-          </span>
+            全部
+          </button>
+          {subAreas.map((sa) => (
+            <button
+              key={sa}
+              type="button"
+              onClick={() => onDistrictClick(activeDistrict === sa ? null : sa)}
+              style={{
+                border: "none",
+                cursor: "pointer",
+                padding: "2px 9px",
+                borderRadius: 999,
+                fontSize: 11,
+                fontWeight: 700,
+                background: activeDistrict === sa ? "var(--primary)" : "transparent",
+                color: activeDistrict === sa ? "#fff" : "var(--muted-foreground)",
+              }}
+            >
+              {sa}
+            </button>
+          ))}
         </div>
       )}
       {/* AI 扫描线：主题色横向细线，3s 一轮回自上而下扫过东城区 */}

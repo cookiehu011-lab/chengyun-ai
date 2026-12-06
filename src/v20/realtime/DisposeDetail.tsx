@@ -144,21 +144,21 @@ export default function DisposeDetail({
                 >
                   📷 现场发现影像
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setMediaMode("map")}
-                  style={{
-                    padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
-                    backgroundColor: mediaMode === "map" ? T.primary : "transparent",
-                    color: mediaMode === "map" ? "#fff" : T.textSub,
-                  }}
-                >
-                  📍 {cur.hasCoords === false
-                    ? "无经纬度坐标"
-                    : spatialTierOf(t.meta) === "grid"
+                {cur.hasCoords !== false && Boolean(cur.locationDesc?.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => setMediaMode("map")}
+                    style={{
+                      padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                      backgroundColor: mediaMode === "map" ? T.primary : "transparent",
+                      color: mediaMode === "map" ? "#fff" : T.textSub,
+                    }}
+                  >
+                    📍 {spatialTierOf(t.meta) === "grid"
                       ? `网格定位地图（${cur.gridName || "责任网格"}）`
-                      : `相机坐标地图${cur.camera ? `（${cur.camera}）` : ""}`}
-                </button>
+                      : `位置地图${cur.camera ? `（${cur.camera}）` : ""}`}
+                  </button>
+                )}
               </div>
               <span style={{ fontSize: 11, color: T.textMuted }}>
                 {cur.source} · {fmtTime(cur.sources[0]?.at ?? cur.createdAt)}

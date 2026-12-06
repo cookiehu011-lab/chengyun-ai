@@ -673,17 +673,18 @@ export default function VerifyDetail({
         <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 11.5, color: T.textMuted, flexWrap: "wrap" }}>
           <span>事件等级 <b style={{ color: lvC }}>{cur.level}</b></span>
           <span>
-            位置描述 <b style={{ color: T.text }}>{cur.locationDesc}</b>{" "}
-            {cur.hasCoords !== false ? (
-              <button
-                type="button"
-                onClick={() => setMapModalOpen(true)}
-                style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: "0 2px" }}
-              >
-                [📍查看地图]
-              </button>
-            ) : (
-              <span style={{ fontSize: 10.5, color: T.textMuted }}>[无经纬度坐标]</span>
+            位置描述 <b style={{ color: T.text }}>{cur.locationDesc || "—"}</b>
+            {cur.hasCoords !== false && Boolean(cur.locationDesc?.trim()) && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={() => setMapModalOpen(true)}
+                  style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: "0 2px" }}
+                >
+                  [📍查看地图]
+                </button>
+              </>
             )}
           </span>
           {spatialTierOf(t.meta) === "grid" && (

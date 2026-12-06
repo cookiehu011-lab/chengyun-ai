@@ -394,88 +394,61 @@ function KpiStrip({
     // hooks 一律顶部无条件调用（预测/实况两种渲染分支的 hook 数量必须一致）
     const confidence = useCountUp(isScoped ? 85 : 82)
     const total = useCountUp(targetTotal)
-    // ── 预测模式：随空间档位（有网格 / 无网格到街道 / 无片区景区）自适应 ──
+    // ── 预测模式：对齐测试环境 emcc-qa 顶栏三项核心预测指标 ──
     if (predict) {
-      const street = activeDistrict ? streetByName(activeDistrict) : null
-      const streetNames = tier === "subarea" ? ["东山", "秣陵", "麒麟"] : ["朝阳门", "东直门", "安定门"]
-      const streetGrids = street
-        ? GRIDS.filter((g) => g.streetId === street.id)
-            .sort((a, b) => b.events - a.events)
-            .slice(0, 3)
-        : activeDistrict
-          ? [1, 2, 3].map((i) => ({ name: `${activeDistrict.replace(/(街道|片区)$/, "")}-0${i}网格` }))
-          : []
+      const predTotal =
+        tier === "flat"
+          ? "86"
+          : tier === "subarea"
+            ? (activeDistrict ? "76" : "216")
+            : (activeDistrict ? "63" : "473")
+      const scopeText =
+        tier === "flat"
+          ? "全山核心区 · 24路相机"
+          : tier === "subarea"
+            ? (activeDistrict ? `${activeDistrict} · 绑定相机` : `3个授权${unitTerm}，3个可预测`)
+            : (activeDistrict ? `${activeDistrict} · 全辖区` : `14个授权${unitTerm}，14个可预测`)
       const cells = [
         <KpiCell
-          key="conf"
-          label="预测置信度"
-          value={confidence}
-          unit="%"
-          title="由近14日走势外推 · 演示口径"
-        />,
-      <KpiCell
-        key="peak"
-        label="峰值时段"
-        value={isScenicTpl || tier === "flat" ? "10–12 · 14–16" : "08–10 · 17–19"}
-        plain
-        title={isScenicTpl || tier === "flat" ? "游览客流高峰时段" : "早晚双峰；夜间 22:00–06:00 低位运行"}
-      />,
-      tier === "flat" ? (
-        <KpiCell
-          key="cams"
-          label="重点关注相机"
-          value="4 路"
-          title="祇园寺入口-01、化城广场东侧-02、百岁宫索道下站-03、天台栈道转折点-04"
-        />
-      ) : activeDistrict ? (
-        tier === "grid" ? (
-          <KpiCell
-            key="grids"
-            label="辖区重点网格"
-            value={`${streetGrids.length} 个`}
-            title={streetGrids.map((g) => g.name).join("、")}
-          />
-        ) : (
-          <KpiCell
-            key="cams-sub"
-            label="重点关注相机"
-            value="3 路"
-            title={`${activeDistrict}高频告警相机探头`}
-          />
-        )
-      ) : (
-        <KpiCell
-          key="streets"
-          label={`高发${unitTerm}`}
-          value={streetNames.join(" · ")}
+          key="pred-day"
+          label="预测日"
+          value={`${TOMORROW_LABEL} · 明日`}
           plain
-          title={`预测明日高发${unitTerm}`}
-        />
-      ),
-      <KpiCell
-        key="forces"
-        label={tier === "flat" ? "预置部门班组" : "预置兵力"}
-        value={isScoped ? "1 组" : "3 组"}
-        title={tier === "flat" ? "环卫保洁部、旅游秩序部高峰驻点巡检" : FORECAST_SUGGESTIONS.join("；")}
-      />,
-    ]
-    return (
-      <div style={{ display: "flex", alignItems: "center" }}>
-        {cells.map((c, i) => (
-          <div
-            key={i}
-            style={{
-              borderLeft: i === 0 ? "none" : "1px solid var(--row-border)",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            {c}
-          </div>
-        ))}
-      </div>
-    )
-  }
+          title="明日小时级与全天事件发生预测"
+        />,
+        <KpiCell
+          key="pred-scope"
+          label="授权范围"
+          value={scopeText}
+          plain
+          title="当前租户纳入 AI 预测模型的授权范围"
+        />,
+        <KpiCell
+          key="pred-total"
+          label="预计新增 · 全部类型"
+          value={predTotal}
+          unit="件"
+          valueColor="#10B981"
+          title="模型预测明日 00:00–24:00 全口径新增事件数"
+        />,
+      ]
+      return (
+        <div style={{ display: "flex", alignItems: "center" }}>
+          {cells.map((c, i) => (
+            <div
+              key={i}
+              style={{
+                borderLeft: i === 0 ? "none" : "1px solid var(--row-border)",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              {c}
+            </div>
+          ))}
+        </div>
+      )
+    }
   const yesterdayDemo = DAY_HEAT[12] ?? 0
   const aiCount = isScoped ? 42 : 261
   const aiShare = isScoped ? "91.3%" : "92.6%"
@@ -1508,337 +1481,335 @@ function ForecastSection({
   )
 }
 
-function TomorrowForecast({ activeDistrict }: { activeDistrict: string | null }) {
+// 24 小时标准预测小时分布（对齐 emcc-qa：早高峰 07:00-08:00 峰值 44 件，全天合计约 473 件；景区 10:00-11:00 峰值）
+const CITY_HOURLY_24 = [
+  6, 4, 3, 3, 5, 12, 26, 44, 38, 31, 27, 24,
+  21, 19, 22, 25, 29, 35, 32, 24, 19, 14, 9, 5,
+]
+const SCENIC_HOURLY_24 = [
+  1, 1, 0, 0, 1, 2, 4, 6, 9, 12, 14, 11,
+  7, 6, 5, 4, 2, 1, 0, 0, 0, 0, 0, 0,
+]
+
+function rankBadgeStyle(idx: number): CSSProperties {
+  const bg =
+    idx === 0
+      ? "#EF4444"
+      : idx === 1
+        ? "#F59E0B"
+        : idx === 2
+          ? "#3B82F6"
+          : "var(--card-2)"
+  return {
+    width: 17,
+    height: 17,
+    borderRadius: 4,
+    flexShrink: 0,
+    backgroundColor: bg,
+    color: idx < 3 ? "#FFFFFF" : T.textMuted,
+    border: idx >= 3 ? `1px solid ${T.border}` : "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 10,
+    fontWeight: 800,
+    fontFamily: T.mono,
+  }
+}
+
+function TomorrowForecast({
+  activeDistrict,
+  onSelectDistrict,
+}: {
+  activeDistrict: string | null
+  onSelectDistrict?: (d: string | null) => void
+}) {
   const v20Ctx = useV20()
   const tier = spatialTierOf(v20Ctx.t?.meta)
   const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
-  const street = activeDistrict ? streetByName(activeDistrict) : null
-  // 01 高发网格（有网格模式）或 预测高频告警相机（无网格 / 无片区模式）
-  const hotGrids: Array<{
-    id: string
-    name: string
-    sub: string
-    tag: string
-  }> = tier === "flat"
-    ? [
-        { id: "cam-j1", name: "祇园寺入口-01 相机", sub: "环卫保洁部 · 垃圾满溢高发", tag: "重点关注" },
-        { id: "cam-j2", name: "化城广场东侧-02 相机", sub: "环卫保洁部 · 游览高峰易满溢", tag: "重点关注" },
-        { id: "cam-j3", name: "百岁宫索道下站-03 相机", sub: "旅游秩序部 · 商铺外摆高发", tag: "持续关注" },
-        { id: "cam-j4", name: "天台栈道转折点-04 相机", sub: "工程设施部 · 护栏巡检点", tag: "持续关注" },
-      ]
-    : tier === "subarea"
+
+  const overview =
+    tier === "flat"
+      ? {
+          total: 86,
+          deltaText: "较近4周均值 -12件",
+          peakRange: "10:00–11:00",
+          peakCount: 14,
+          topTargetLabel: "首要高发点位",
+          topTarget: "祇园寺入口-01",
+          topShare: "28%",
+        }
+      : tier === "subarea"
+        ? activeDistrict
+          ? {
+              total: 76,
+              deltaText: "较近4周均值 -11件",
+              peakRange: "07:00–08:00",
+              peakCount: 12,
+              topTargetLabel: "首要高发点位",
+              topTarget: "双龙大道-北-08",
+              topShare: "36%",
+            }
+          : {
+              total: 216,
+              deltaText: "较近4周均值 -38件",
+              peakRange: "07:00–08:00",
+              peakCount: 24,
+              topTargetLabel: `首要高发${unitTerm}`,
+              topTarget: "秣陵街道",
+              topShare: "44%",
+            }
+        : activeDistrict
+          ? {
+              total: 63,
+              deltaText: "较近4周均值 -19件",
+              peakRange: "07:00–08:00",
+              peakCount: 9,
+              topTargetLabel: "首要高发网格",
+              topTarget: `${activeDistrict.replace("街道", "")}-01网格`,
+              topShare: "38%",
+            }
+          : {
+              total: 473,
+              deltaText: "较近4周均值 -187件",
+              peakRange: "07:00–08:00",
+              peakCount: 44,
+              topTargetLabel: "首要高发",
+              topTarget: "安定门街道",
+              topShare: "47%",
+            }
+
+  const areaTitle =
+    tier === "flat"
+      ? "重点相机预测"
+      : activeDistrict
+        ? tier === "grid"
+          ? "重点网格预测"
+          : "重点相机预测"
+        : `重点${unitTerm}预测`
+
+  const areaRows: Array<{ name: string; count: number; clickable?: boolean }> =
+    tier === "flat"
       ? [
-          { id: "cam-n1", name: "双龙大道-北-08 相机", sub: activeDistrict || "秣陵街道", tag: "重点关注" },
-          { id: "cam-n2", name: "金箔路-南-03 相机", sub: activeDistrict || "东山街道", tag: "重点关注" },
-          { id: "cam-n3", name: "胜太路商业街-05 相机", sub: activeDistrict || "秣陵街道", tag: "持续关注" },
-          { id: "cam-n4", name: "东山北路点位-01 相机", sub: activeDistrict || "东山街道", tag: "持续关注" },
+          { name: "祇园寺入口-01", count: 24 },
+          { name: "化城广场东侧-02", count: 19 },
+          { name: "百岁宫索道下站-03", count: 16 },
+          { name: "肉身宝殿北石阶-05", count: 14 },
+          { name: "天台栈道转折点-04", count: 13 },
         ]
-      : street
-        ? GRIDS.filter((g) => g.streetId === street.id)
-            .sort((a, b) => b.events - a.events)
-            .slice(0, 3)
-            .map((g) => ({
-              id: g.id,
-              name: g.name,
-              sub: `主发类型 ${g.type}`,
-              tag: g.watch ? "重点关注" : "持续关注",
-            }))
-        : TOP_GRIDS.slice(0, 4).map((g) => ({
-            id: g.grid,
-            name: g.name,
-            sub: streetById(g.streetId)?.name ?? "",
-            tag: g.tag,
-          }))
-  // 02 高发类型
-  const types = tier === "flat"
-    ? ["垃圾满溢", "店外经营", "枯枝落叶堆积", "栈道护栏破损"]
-    : activeDistrict
-      ? FORECAST_TYPE_NAMES.slice(0, 3)
-      : FORECAST_TYPE_NAMES
-  // 04 24h 趋势：全域全局曲线，街道按 0.34 缩放并注入街道种子
-  const hourly = hourlyForecast(
-    activeDistrict ?? "dongcheng-global",
-    street ? 0.34 : 1,
-  )
-  const peakVal = Math.max(...hourly)
-  const peakHour = hourly.indexOf(peakVal)
+      : tier === "subarea"
+        ? activeDistrict
+          ? [
+              { name: "双龙大道-北-08", count: 27 },
+              { name: "胜太路商业街-05", count: 21 },
+              { name: "金箔路-南-03", count: 16 },
+              { name: "东山北路点位-01", count: 12 },
+            ]
+          : [
+              { name: "秣陵街道", count: 96, clickable: true },
+              { name: "东山街道", count: 76, clickable: true },
+              { name: "麒麟街道", count: 44, clickable: true },
+            ]
+        : activeDistrict
+          ? [
+              { name: `${activeDistrict.replace("街道", "")}-01网格`, count: 24 },
+              { name: `${activeDistrict.replace("街道", "")}-02网格`, count: 18 },
+              { name: `${activeDistrict.replace("街道", "")}-03网格`, count: 12 },
+              { name: `${activeDistrict.replace("街道", "")}-04网格`, count: 9 },
+            ]
+          : [
+              { name: "安定门街道", count: 223, clickable: true },
+              { name: "体育馆路街道", count: 63, clickable: true },
+              { name: "北新桥街道", count: 38, clickable: true },
+              { name: "龙潭街道", count: 33, clickable: true },
+              { name: "朝阳门街道", count: 31, clickable: true },
+            ]
+  const maxArea = Math.max(1, ...areaRows.map((r) => r.count))
+
+  const issueRows =
+    tier === "flat"
+      ? [
+          { name: "垃圾满溢", count: 31 },
+          { name: "店外经营", count: 21 },
+          { name: "枯枝落叶堆积", count: 15 },
+          { name: "栈道护栏破损", count: 11 },
+          { name: "违规占道摆摊", count: 8 },
+        ]
+      : activeDistrict
+        ? [
+            { name: "生活垃圾", count: Math.round(overview.total * 0.36) },
+            { name: "垃圾满溢", count: Math.round(overview.total * 0.16) },
+            { name: "沿街晾挂", count: Math.round(overview.total * 0.13) },
+            { name: "乱堆物堆料", count: Math.round(overview.total * 0.11) },
+            { name: "建筑垃圾", count: Math.round(overview.total * 0.08) },
+          ]
+        : tier === "subarea"
+          ? [
+              { name: "生活垃圾", count: 78 },
+              { name: "垃圾满溢", count: 39 },
+              { name: "店外经营", count: 31 },
+              { name: "非机动车乱停", count: 26 },
+              { name: "建筑垃圾", count: 16 },
+            ]
+          : [
+              { name: "生活垃圾", count: 171 },
+              { name: "垃圾满溢", count: 65 },
+              { name: "沿街晾挂", count: 58 },
+              { name: "乱堆物堆料", count: 52 },
+              { name: "建筑垃圾", count: 28 },
+            ]
+  const maxIssue = Math.max(1, ...issueRows.map((r) => r.count))
+  const restIssueSum = Math.max(0, overview.total - issueRows.reduce((s, x) => s + x.count, 0))
 
   return (
-    <>
-      <div style={{ flex: 1, overflowY: "auto", padding: "10px 12px 4px" }}>
-        {/* 01 预测高发网格 / 预测高频告警相机 */}
-        <ForecastSection
-          no="01"
-          title={
-            tier === "grid"
-              ? (street ? `该${unitTerm}预测高发网格` : "预测高发网格")
-              : tier === "subarea"
-                ? (activeDistrict ? `该${unitTerm}预测高频告警相机` : "预测高频告警相机")
-                : "明日重点关注相机（全景区）"
-          }
-          first
-        >
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {hotGrids.map((g, i) => (
-              <div
-                key={g.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: "7px 2px",
-                  borderBottom:
-                    i < hotGrids.length - 1
-                      ? "1px solid var(--row-border)"
-                      : "none",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 800,
-                    fontFamily: T.mono,
-                    color: i === 0 ? "var(--ai-deep)" : T.textMuted,
-                    width: 16,
-                    textAlign: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  {i + 1}
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: T.text,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {g.name}
-                  </div>
-                  {g.sub && (
-                    <div
-                      style={{ fontSize: 10, color: T.textMuted, marginTop: 1 }}
-                    >
-                      {g.sub}
-                    </div>
-                  )}
-                </div>
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 700,
-                    color: "var(--ai-deep)",
-                    backgroundColor: "rgba(36,214,210,0.10)",
-                    padding: "2px 8px",
-                    borderRadius: 999,
-                    flexShrink: 0,
-                  }}
-                >
-                  {g.tag}
-                </span>
-              </div>
-            ))}
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", minHeight: 0, paddingRight: 1 }}>
+      <Card style={{ padding: "11px 13px", flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{
+              width: 8, height: 8, borderRadius: "50%", backgroundColor: "#10B981",
+              boxShadow: "0 0 10px rgba(16,185,129,0.55)",
+            }} />
+            <span style={{ fontSize: 13, fontWeight: 800, color: T.text }}>明日预测总览</span>
           </div>
-        </ForecastSection>
-
-        {/* 02 预测高发类型 */}
-        <ForecastSection no="02" title="预测高发类型">
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {types.map((t) => (
-              <span
-                key={t}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  padding: "4px 11px",
-                  borderRadius: 999,
-                  backgroundColor: "var(--row-bg)",
-                  fontSize: 11,
-                  color: T.text,
-                  fontWeight: 600,
-                }}
-              >
-                <span
-                  style={{
-                    width: 5,
-                    height: 5,
-                    borderRadius: "50%",
-                    backgroundColor: "var(--ai-deep)",
-                  }}
-                />
-                {t}
-              </span>
-            ))}
-          </div>
-        </ForecastSection>
-
-        {/* 03 预测高发时段 */}
-        <ForecastSection no="03" title="预测高发时段">
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {FORECAST_PEAKS.map((p) => (
-              <span
-                key={p.label}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "baseline",
-                  gap: 6,
-                  padding: "5px 11px",
-                  borderRadius: 8,
-                  backgroundColor: "var(--row-bg)",
-                  fontSize: 12,
-                  color: T.text,
-                  fontWeight: 700,
-                  fontFamily: T.mono,
-                }}
-              >
-                {p.range}
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 600,
-                    color: T.textMuted,
-                    fontFamily: "'Noto Sans SC', sans-serif",
-                  }}
-                >
-                  {p.label}
-                </span>
-              </span>
-            ))}
-          </div>
-          <div style={{ fontSize: 10, color: T.textMuted, marginTop: 7 }}>
-            夜间 22:00–06:00 低位运行
-          </div>
-        </ForecastSection>
-
-        {/* 04 明日24小时预测趋势 */}
-        <ForecastSection
-          no="04"
-          title={street ? "该街道明日24小时趋势" : "明日24小时趋势"}
-        >
-          <div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "baseline",
-                justifyContent: "space-between",
-                marginBottom: 7,
-              }}
-            >
-              <span style={{ fontSize: 10, color: T.textMuted }}>
-                预测事件数量（件）
-              </span>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 800,
-                  fontFamily: T.mono,
-                  color: "var(--ai-deep)",
-                }}
-              >
-                峰值 {peakVal} 件 · {String(peakHour).padStart(2, "0")} 时
-              </span>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "flex-end",
-                gap: 2,
-                height: 56,
-              }}
-            >
-              {hourly.map((v, h) => (
-                <div
-                  key={h}
-                  title={`${String(h).padStart(2, "0")}:00 约 ${v} 件`}
-                  style={{
-                    flex: 1,
-                    height: `${Math.max(6, (v / peakVal) * 100)}%`,
-                    borderRadius: 2,
-                    backgroundColor: isPeakHour(h)
-                      ? "var(--ai-deep)"
-                      : "rgba(36,214,210,0.30)",
-                    boxShadow: isPeakHour(h)
-                      ? "0 0 6px rgba(36,214,210,0.45)"
-                      : "none",
-                    transition: "height 0.3s ease",
-                  }}
-                />
-              ))}
-            </div>
-            <div style={{ display: "flex", gap: 2, marginTop: 4 }}>
-              {hourly.map((_, h) => (
-                <div
-                  key={h}
-                  style={{
-                    flex: 1,
-                    textAlign: "center",
-                    fontSize: 8,
-                    fontFamily: T.mono,
-                    color: T.textMuted,
-                  }}
-                >
-                  {h % 6 === 0 || h === 23 ? String(h).padStart(2, "0") : ""}
-                </div>
-              ))}
-            </div>
-          </div>
-        </ForecastSection>
-
-        {/* 05 预置兵力建议（仅全域） */}
-        {!activeDistrict && (
-          <ForecastSection no="05" title="预置兵力建议">
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 7,
-              }}
-            >
-              {FORECAST_SUGGESTIONS.map((s, i) => (
-                <div
-                  key={i}
-                  style={{
-                    fontSize: 12,
-                    color: T.text,
-                    lineHeight: 1.6,
-                    display: "flex",
-                    gap: 7,
-                  }}
-                >
-                  <span
-                    style={{
-                      color: "var(--ai-deep)",
-                      fontWeight: 800,
-                      fontFamily: T.mono,
-                      fontSize: 11,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  {s}
-                </div>
-              ))}
-            </div>
-          </ForecastSection>
-        )}
-        <div
-          style={{
-            marginTop: 12,
-            fontSize: 10,
-            color: T.textMuted,
-            lineHeight: 1.6,
-          }}
-        >
-          预测结果由近14日走势外推生成，仅供调度预置参考，不生成正式工单。
+          <span style={{ fontSize: 11, color: T.textMuted, fontWeight: 600 }}>{TOMORROW_LABEL}</span>
         </div>
-      </div>
-    </>
+
+        <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          <span style={{ fontSize: 26, fontWeight: 800, fontFamily: T.mono, color: "#10B981", lineHeight: 1 }}>
+            {overview.total}
+          </span>
+          <span style={{ fontSize: 11.5, color: T.textMuted, fontWeight: 600 }}>件</span>
+          <span style={{
+            fontSize: 10.5, fontWeight: 700, color: T.primary,
+            backgroundColor: "rgba(50,109,255,0.10)", borderRadius: 6, padding: "2px 7px",
+          }}>
+            {overview.deltaText}
+          </span>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div style={{ backgroundColor: "var(--row-bg)", borderRadius: 8, padding: "7px 9px" }}>
+            <div style={{ fontSize: 10, color: T.textMuted, fontWeight: 600 }}>峰值时段</div>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: T.text, fontFamily: T.mono, marginTop: 2 }}>
+              {overview.peakRange}
+            </div>
+            <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 1 }}>{overview.peakCount} 件</div>
+          </div>
+          <div style={{ backgroundColor: "var(--row-bg)", borderRadius: 8, padding: "7px 9px", minWidth: 0 }}>
+            <div style={{ fontSize: 10, color: T.textMuted, fontWeight: 600 }}>{overview.topTargetLabel}</div>
+            <div style={{
+              fontSize: 12.5, fontWeight: 800, color: T.text, marginTop: 2,
+              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+            }}>
+              {overview.topTarget}
+            </div>
+            <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 1 }}>{overview.topShare}</div>
+          </div>
+        </div>
+      </Card>
+
+      <Card style={{ padding: "11px 13px", flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{
+              width: 8, height: 8, borderRadius: "50%", backgroundColor: "#10B981",
+              boxShadow: "0 0 10px rgba(16,185,129,0.55)",
+            }} />
+            <span style={{ fontSize: 13, fontWeight: 800, color: T.text }}>{areaTitle}</span>
+          </div>
+          {activeDistrict && onSelectDistrict && (
+            <button
+              type="button"
+              onClick={() => onSelectDistrict(null)}
+              style={{
+                border: "none", background: "transparent", color: T.primary,
+                fontSize: 10.5, fontWeight: 700, cursor: "pointer", padding: 0,
+              }}
+            >
+              返回全域
+            </button>
+          )}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {areaRows.map((row, idx) => {
+            const pct = Math.max(8, Math.round((row.count / maxArea) * 100))
+            return (
+              <div
+                key={row.name}
+                onClick={() => {
+                  if (row.clickable && onSelectDistrict) {
+                    onSelectDistrict(activeDistrict === row.name ? null : row.name)
+                  }
+                }}
+                style={{ cursor: row.clickable ? "pointer" : "default" }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 4 }}>
+                  <span style={rankBadgeStyle(idx)}>{idx + 1}</span>
+                  <span style={{
+                    flex: 1, fontSize: 12, fontWeight: 600, color: T.text,
+                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                  }}>
+                    {row.name}
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 800, fontFamily: T.mono, color: T.text }}>
+                    {row.count}
+                  </span>
+                </div>
+                <div style={{ height: 4, borderRadius: 3, backgroundColor: "var(--row-bg)", overflow: "hidden", marginLeft: 24 }}>
+                  <div style={{
+                    width: `${pct}%`, height: "100%", borderRadius: 3,
+                    background: "linear-gradient(90deg, #10B981, #34D399)",
+                  }} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </Card>
+
+      <Card style={{ padding: "11px 13px", flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 9 }}>
+          <span style={{
+            width: 8, height: 8, borderRadius: "50%", backgroundColor: "#10B981",
+            boxShadow: "0 0 10px rgba(16,185,129,0.55)",
+          }} />
+          <span style={{ fontSize: 13, fontWeight: 800, color: T.text }}>主要问题预测</span>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {issueRows.map((row, idx) => {
+            const pct = Math.max(8, Math.round((row.count / maxIssue) * 100))
+            return (
+              <div key={row.name}>
+                <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 4 }}>
+                  <span style={rankBadgeStyle(idx)}>{idx + 1}</span>
+                  <span style={{
+                    flex: 1, fontSize: 12, fontWeight: 600, color: T.text,
+                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                  }}>
+                    {row.name}
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 800, fontFamily: T.mono, color: T.text }}>
+                    {row.count}
+                  </span>
+                </div>
+                <div style={{ height: 4, borderRadius: 3, backgroundColor: "var(--row-bg)", overflow: "hidden", marginLeft: 24 }}>
+                  <div style={{
+                    width: `${pct}%`, height: "100%", borderRadius: 3,
+                    background: "linear-gradient(90deg, #10B981, #34D399)",
+                  }} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        {restIssueSum > 0 && (
+          <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 9, fontWeight: 500 }}>
+            其余 10 类预计合计 {restIssueSum} 件
+          </div>
+        )}
+      </Card>
+    </div>
   )
 }
 
@@ -2448,6 +2419,8 @@ function GovernanceDashboard({
   }, [lockedDistrict, tier, curTenant?.meta.id])
   const [dayIndex, setDayIndex] = useState(13)
   const [playing, setPlaying] = useState(false)
+  const [forecastHour, setForecastHour] = useState<number>(tier === "flat" ? 10 : 7)
+  const [forecastPlaying, setForecastPlaying] = useState(false)
   const [mapFullscreen, setMapFullscreen] = useState(false)
   // 本期只有「发生数量」一个口径（复发入口按规则移除，见 DASH_RULES.heat）
   const metric: HeatMetric = "severe"
@@ -2457,11 +2430,30 @@ function GovernanceDashboard({
   )
 
   useEffect(() => {
+    setForecastHour(tier === "flat" ? 10 : 7)
+    setForecastPlaying(false)
+  }, [tier, curTenant?.meta.id])
+
+  useEffect(() => {
     if (!playing) return
     // 回放轴含明日预测槽：历史14日 → 今日 → 明日预测
     const t = setInterval(() => setDayIndex((d) => (d + 1) % PLAY_DAYS.length), 520)
     return () => clearInterval(t)
   }, [playing])
+
+  useEffect(() => {
+    if (!forecastPlaying || dayIndex < PREDICT_INDEX) return
+    const t = setInterval(() => setForecastHour((h) => (h + 1) % 24), 850)
+    return () => clearInterval(t)
+  }, [forecastPlaying, dayIndex])
+
+  const hourlyCurve = useMemo(() => {
+    if (tier === "flat") return SCENIC_HOURLY_24
+    const scale = tier === "subarea" ? (activeDistrict ? 0.27 : 0.55) : (activeDistrict ? 0.21 : 1)
+    return CITY_HOURLY_24.map((n) => Math.max(1, Math.round(n * scale)))
+  }, [tier, activeDistrict])
+  const peakForecastVal = Math.max(...hourlyCurve)
+  const peakForecastHour = hourlyCurve.indexOf(peakForecastVal)
 
   // 实况新事件接入（演示）：仅实况视图生效，每 18s 注入一条新事件到轮播，
   // 卡片红光脉冲 + NEW 徽标持续 6s；进入预测视图自动清空
@@ -2625,32 +2617,45 @@ function GovernanceDashboard({
           ].filter(r => !activeDistrict || r.streetId === activeDistrict)
 
   const nonGridConclusion = useMemo(() => {
-    if (tier === "grid") return null
     const isPredict = dayIndex >= PREDICT_INDEX
-    if (tier === "flat") {
-      return isPredict
-        ? {
-            title: "全景区明日态势预测",
-            body: `九华山全山AI预测明日游览高峰为 10:00–12:00、14:00–16:00，预计以垃圾满溢、店外经营为主，重点关注祇园寺入口-01、化城广场东侧-02、百岁宫索道下站-03等前端相机；建议环卫保洁部与旅游秩序部提前驻点巡检。`,
-            meta: "统计条件：全景区直管（未划分地理片区与网格） | 预测维度 高峰时段·重点关注相机·高发类型·职能部门班组",
-          }
-        : {
-            title: "全景区实时态势诊断",
-            body: `当前全景区AI识别问题 64 件，未划分地理片区与网格；前端高频告警集中于祇园寺入口-01（19起）、化城广场东侧-02（15起）等相机点位，主要承接负荷为环卫保洁部与旅游秩序部。`,
-            meta: "统计条件：全景区直管模式 | 空间底座 采集相机经纬度点 + 职能承办部门（无片区/无网格图层）",
-          }
+    if (isPredict) {
+      if (tier === "flat") {
+        return {
+          title: "全景区明日预测",
+          body: `预计 ${TOMORROW_LABEL} 新增 86 件，近 4 个可比周期平均 98 件，预计少 12 件。祇园寺入口-01（24 件）、化城广场东侧-02（19 件）、百岁宫索道下站-03（16 件）；预计以垃圾满溢（31 件）、店外经营（21 件）为主。`,
+          meta: `统计条件：时间粒度 日 | 周期 ${TOMORROW_LABEL}（预测） | 全山核心区 · 24路相机`,
+        }
+      }
+      if (tier === "subarea") {
+        return {
+          title: activeDistrict ? `${activeDistrict}明日预测` : "全域明日预测",
+          body: activeDistrict
+            ? `预计 ${TOMORROW_LABEL} ${activeDistrict}新增 76 件，近 4 个可比周期平均 87 件，预计少 11 件。重点关注双龙大道-北-08（27 件）、胜太路商业街-05（21 件）；预计以生活垃圾、垃圾满溢为主。`
+            : `预计 ${TOMORROW_LABEL} 新增 216 件，近 4 个可比周期平均 254 件，预计少 38 件。秣陵街道（96 件）、东山街道（76 件）、麒麟街道（44 件）；预计以生活垃圾（78 件）、垃圾满溢（39 件）为主。`,
+          meta: `统计条件：时间粒度 日 | 周期 ${TOMORROW_LABEL}（预测） | 区域 3个授权${unitTerm}，3个可预测`,
+        }
+      }
+      return {
+        title: activeDistrict ? `${activeDistrict}明日预测` : "全域明日预测",
+        body: activeDistrict
+          ? `预计 ${TOMORROW_LABEL} ${activeDistrict}新增 63 件，近 4 个可比周期平均 82 件，预计少 19 件；预计以生活垃圾、垃圾满溢为主。`
+          : `预计 ${TOMORROW_LABEL} 新增 473 件，近 4 个可比周六平均 660 件，预计少 187 件。安定门（223 件）、体育馆路（63 件）、北新桥（38 件）；预计以生活垃圾（171 件）、垃圾满溢（65 件）为主。`,
+        meta: `统计条件：时间粒度 日 | 周期 ${TOMORROW_LABEL}（预测） | 区域 14个授权街道，14个可预测`,
+      }
     }
-    return isPredict
-      ? {
-          title: activeDistrict ? `${activeDistrict}明日预测` : `全区明日预测`,
-          body: `${activeDistrict || curTenant?.meta.rootArea || "全区"}AI预测明日早晚高峰以垃圾满溢、消防通道堵塞为主${activeDistrict ? "" : `，高发${unitTerm}集中在东山、秣陵`}，重点关注双龙大道-北-08、金箔路-南-03等高频相机。`,
-          meta: `统计条件：相机绑定行政区划至${unitTerm}（无网格图层） | 预测维度 高峰时段·高发${unitTerm}·高频相机`,
-        }
-      : {
-          title: activeDistrict ? `${activeDistrict}事件态势诊断` : "全域事件态势诊断",
-          body: `${activeDistrict || curTenant?.meta.rootArea || "全区"}今日发现问题 ${activeDistrict ? 32 : 138} 件；问题以垃圾满溢、店外经营为主，${activeDistrict ? "高频告警集中在辖区主干道相机点位" : `热点集中在秣陵${unitTerm}、东山${unitTerm}及双龙大道-北-08等采集相机`}。`,
-          meta: `统计条件：最小空间粒度至${unitTerm} + 采集相机坐标（无网格与街巷图层）`,
-        }
+    if (tier === "grid") return null
+    if (tier === "flat") {
+      return {
+        title: "全景区实时态势诊断",
+        body: `当前全景区AI识别问题 64 件；前端高频告警集中于祇园寺入口-01（19起）、化城广场东侧-02（15起）等相机点位，主要承接负荷为环卫保洁部与旅游秩序部。`,
+        meta: "统计条件：全景区直管模式 | 采集相机经纬度热力",
+      }
+    }
+    return {
+      title: activeDistrict ? `${activeDistrict}事件态势诊断` : "全域事件态势诊断",
+      body: `${activeDistrict || curTenant?.meta.rootArea || "全区"}今日发现问题 ${activeDistrict ? 32 : 138} 件；问题以垃圾满溢、店外经营为主，${activeDistrict ? "高频告警集中在辖区主干道相机点位" : `热点集中在秣陵${unitTerm}、东山${unitTerm}及双龙大道-北-08等采集相机`}。`,
+      meta: `统计条件：最小空间粒度至${unitTerm} + 采集相机热力`,
+    }
   }, [tier, dayIndex, activeDistrict, curTenant?.meta.rootArea, unitTerm])
 
   const goAll = () => {
@@ -2731,18 +2736,14 @@ function GovernanceDashboard({
       >
         {!mapFullscreen &&
           (dayIndex >= PREDICT_INDEX ? (
-            /* 明日预测视图：左列单格替换为 AI 预测面板（保持 Grid 结构，地图格不受影响） */
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                overflow: "hidden",
-                minHeight: 0,
+            /* 明日预测视图：左列渲染对齐测试环境的三段预测卡片（总览 + 重点街道/相机 + 主要问题） */
+            <TomorrowForecast
+              activeDistrict={activeDistrict}
+              onSelectDistrict={(d) => {
+                setActiveDistrict(d)
+                setActiveGridId(null)
               }}
-            >
-              <TomorrowForecast activeDistrict={activeDistrict} />
-            </div>
+            />
           ) : (
           <div
             style={{
@@ -3314,41 +3315,30 @@ function GovernanceDashboard({
             )}
           </button>
 
-          {/* Real map with heatmap layer：有网格租户渲染网格边界WebGL图，无网格/无片区租户渲染纯相机经纬度热力云与散点底图 */}
-          {tier === "grid" ? (
-            <MapErrorBoundary>
-              <DongchengHeatmapMap
-                activeDistrict={activeDistrict}
-                hoveredDistrict={hoveredDistrict}
-                activeGridId={activeGridId}
-                metric={metric}
-                dayIndex={dayIndex}
-                lifecycle={activeLifecycle}
-                onDistrictClick={(name) => {
-                  setActiveDistrict(name)
-                  setActiveGridId(null)
-                }}
-                onDistrictHover={setHoveredDistrict}
-                onGridClick={setActiveGridId}
-              />
-            </MapErrorBoundary>
-          ) : (
-            <CameraCoordHeatmapCanvas
-              tier={tier}
-              isScenic={isScenicTenant}
-              unitTerm={unitTerm}
-              subAreas={tenantSubAreas}
+          {/* 统一全租户真实 MapLibre WebGL 底图 + 高斯3D热力峰/经典热力云（东城 / 九华山景区 / 江宁一致呈现） */}
+          <MapErrorBoundary>
+            <DongchengHeatmapMap
               activeDistrict={activeDistrict}
-              activeCameraId={activeGridId}
-              onSelectDistrict={(d) => {
-                setActiveDistrict(d)
+              hoveredDistrict={hoveredDistrict}
+              activeGridId={activeGridId}
+              metric={metric}
+              dayIndex={dayIndex}
+              lifecycle={activeLifecycle}
+              tenantId={curTenant?.meta.id ?? "dc"}
+              tier={tier}
+              subAreas={tenantSubAreas}
+              unitTerm={unitTerm}
+              forecastHour={dayIndex >= PREDICT_INDEX ? forecastHour : null}
+              onDistrictClick={(name) => {
+                setActiveDistrict(name)
                 setActiveGridId(null)
               }}
-              onSelectCamera={(id) => setActiveGridId(id)}
+              onDistrictHover={setHoveredDistrict}
+              onGridClick={setActiveGridId}
             />
-          )}
+          </MapErrorBoundary>
 
-          {/* Playback + hover tooltip：宽度撑满地图，左右各留 12px 等距 */}
+          {/* 底部时间轴浮层：预测态切换为 24 小时级（00:00–23:00）直方回放器（对齐测试环境 emcc-qa），实况态为近 14 日 + 明日预测入口 */}
           <div
             style={{
               position: "absolute",
@@ -3363,6 +3353,7 @@ function GovernanceDashboard({
             }}
           >
             {hoveredDistrict &&
+              tier === "grid" &&
               (() => {
                 const d = streetByName(hoveredDistrict)
                 if (!d) return null
@@ -3378,206 +3369,339 @@ function GovernanceDashboard({
                       boxShadow: "0 4px 12px rgba(22,45,77,0.12)",
                     }}
                   >
-                    <span
-                      style={{ fontSize: 12, color: T.text, fontWeight: 600 }}
-                    >
-                      {d.name}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 11,
-                        color: T.textMuted,
-                        margin: "0 6px",
-                      }}
-                    >
-                      ·
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 13,
-                        color: T.red,
-                        fontWeight: 700,
-                        fontFamily: T.mono,
-                      }}
-                    >
-                      {d.events}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        color: T.textMuted,
-                        marginLeft: 3,
-                      }}
-                    >
-                      件待处置
-                    </span>
+                    <span style={{ fontSize: 12, color: T.text, fontWeight: 600 }}>{d.name}</span>
+                    <span style={{ fontSize: 11, color: T.textMuted, margin: "0 6px" }}>·</span>
+                    <span style={{ fontSize: 13, color: T.red, fontWeight: 700, fontFamily: T.mono }}>{d.events}</span>
+                    <span style={{ fontSize: 10, color: T.textMuted, marginLeft: 3 }}>件待处置</span>
                   </div>
                 )
               })()}
-            <div
-              style={{
-                pointerEvents: "auto",
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                background: "var(--glass-bg-strong)",
-                backdropFilter: "blur(12px)",
-                WebkitBackdropFilter: "blur(12px)",
-                border: `1px solid var(--glass-border)`,
-                borderRadius: 10,
-                padding: "8px 10px",
-                boxShadow: "0 6px 22px rgba(22,45,77,0.08)",
-              }}
-            >
+
+            {dayIndex >= PREDICT_INDEX ? (
+              /* ── 明日 24 小时级预测直方回放浮窗（对齐测试环境 图5） ── */
               <div
                 style={{
+                  pointerEvents: "auto",
+                  alignSelf: "center",
+                  width: "min(680px, 100%)",
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
+                  flexDirection: "column",
+                  gap: 10,
+                  background: "var(--glass-bg-strong)",
+                  backdropFilter: "blur(14px)",
+                  WebkitBackdropFilter: "blur(14px)",
+                  border: "1px solid var(--glass-border)",
+                  borderRadius: 14,
+                  padding: "10px 14px 10px",
+                  boxShadow: "0 10px 30px rgba(22,45,77,0.12)",
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span
-                    style={{ fontSize: 11, color: T.text, fontWeight: 700 }}
-                  >
-                    热力回放与预测
-                  </span>
-                  <RuleChip id="replay" />
-                </div>
-                {/* 本期仅「发生数量」一个口径；复发入口按规则移除（DASH_RULES.heat） */}
-                <span
-                  style={{
-                    height: 20,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    padding: "0 9px",
-                    borderRadius: 10,
-                    fontSize: 10,
-                    fontWeight: 600,
-                    border: `1px solid ${T.borderStrong}`,
-                    background: "rgba(50,109,255,0.12)",
-                    color: T.primary,
-                  }}
-                >
-                  发生数量
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={() => setPlaying((p) => !p)}
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 6,
-                    border: `1px solid ${T.borderStrong}`,
-                    background: playing ? "rgba(50,109,255,0.12)" : T.panelSolid,
-                    color: T.primary,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 10,
-                  }}
-                  aria-label="回放14日热力与明日预测"
-                >
-                  {playing ? "❚❚" : "▶"}
-                </button>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForecastPlaying(false)
+                      setDayIndex(13)
+                    }}
                     style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      whiteSpace: "nowrap",
-                      marginBottom: 3,
-                      fontSize: 10,
-                      color: T.textMuted,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      border: "1px solid rgba(16,185,129,0.32)",
+                      backgroundColor: "rgba(16,185,129,0.10)",
+                      color: "#059669",
+                      fontSize: 11,
                       fontWeight: 700,
+                      cursor: "pointer",
                     }}
                   >
-                    <span>历史14日 / 今日 / 明日预测</span>
-                    <span>
-                      {PLAY_DAYS[dayIndex]}
-                      {dayIndex === 13
-                        ? " · 今日"
-                        : dayIndex === PREDICT_INDEX
-                          ? " · 明日预测"
-                          : " · 历史窗"}{" "}
-                      · 发生数量
+                    ‹ 返回近14日
+                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: 12, fontWeight: 800, fontFamily: T.mono, color: T.text }}>
+                      {String(forecastHour).padStart(2, "0")}:00–{String((forecastHour + 1) % 24).padStart(2, "0")}:00
+                    </span>
+                    {forecastHour === peakForecastHour && (
+                      <span
+                        style={{
+                          padding: "1px 7px",
+                          borderRadius: 999,
+                          backgroundColor: "rgba(16,185,129,0.14)",
+                          color: "#059669",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                        }}
+                      >
+                        峰值
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "flex-end", gap: 10, paddingTop: 18 }}>
+                  <button
+                    type="button"
+                    onClick={() => setForecastPlaying((p) => !p)}
+                    title={forecastPlaying ? "暂停小时回放" : "播放明日24小时热力推演"}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: "50%",
+                      border: "1px solid rgba(16,185,129,0.38)",
+                      backgroundColor: forecastPlaying ? "rgba(16,185,129,0.16)" : T.panelSolid,
+                      color: "#059669",
+                      cursor: "pointer",
+                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 10,
+                      marginBottom: 14,
+                    }}
+                  >
+                    {forecastPlaying ? "❚❚" : "▶"}
+                  </button>
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 34 }}>
+                      {hourlyCurve.map((val, h) => {
+                        const isSel = h === forecastHour
+                        const barH = Math.max(5, Math.round((val / peakForecastVal) * 32))
+                        return (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() => {
+                              setForecastPlaying(false)
+                              setForecastHour(h)
+                            }}
+                            style={{
+                              flex: 1,
+                              height: "100%",
+                              padding: 0,
+                              border: "none",
+                              background: "none",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "flex-end",
+                              justifyContent: "center",
+                              position: "relative",
+                            }}
+                            title={`${String(h).padStart(2, "0")}:00–${String((h + 1) % 24).padStart(2, "0")}:00 预计 ${val} 件`}
+                          >
+                            {isSel && (
+                              <span
+                                style={{
+                                  position: "absolute",
+                                  bottom: barH + 7,
+                                  left: "50%",
+                                  transform: "translateX(-50%)",
+                                  backgroundColor: "#0F172A",
+                                  color: "#FFFFFF",
+                                  fontSize: 10.5,
+                                  fontWeight: 800,
+                                  padding: "2px 8px",
+                                  borderRadius: 999,
+                                  whiteSpace: "nowrap",
+                                  boxShadow: "0 4px 10px rgba(15,23,42,0.28)",
+                                  pointerEvents: "none",
+                                  zIndex: 5,
+                                }}
+                              >
+                                {h === peakForecastHour ? `峰值 ${val} 件` : `${val} 件`}
+                              </span>
+                            )}
+                            <i
+                              style={{
+                                display: "block",
+                                width: isSel ? 7 : 5,
+                                height: barH,
+                                borderRadius: 4,
+                                background: isSel
+                                  ? "linear-gradient(180deg, #10B981, #059669)"
+                                  : "rgba(16,185,129,0.26)",
+                                boxShadow: isSel ? "0 0 10px rgba(16,185,129,0.48)" : "none",
+                                transition: "all 0.18s ease",
+                              }}
+                            />
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        marginTop: 4,
+                        fontSize: 9.5,
+                        fontFamily: T.mono,
+                        color: T.textMuted,
+                      }}
+                    >
+                      {["00:00", "02:00", "04:00", "06:00", "08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00", "22:00"].map((lbl) => (
+                        <span key={lbl}>{lbl}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* ── 近 14 日回放 + 一键进入明日小时级预测 ── */
+              <div
+                style={{
+                  pointerEvents: "auto",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  background: "var(--glass-bg-strong)",
+                  backdropFilter: "blur(12px)",
+                  WebkitBackdropFilter: "blur(12px)",
+                  border: `1px solid var(--glass-border)`,
+                  borderRadius: 10,
+                  padding: "8px 10px",
+                  boxShadow: "0 6px 22px rgba(22,45,77,0.08)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: 11, color: T.text, fontWeight: 700 }}>热力回放与预测</span>
+                    <RuleChip id="replay" />
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlaying(false)
+                        setDayIndex(PREDICT_INDEX)
+                      }}
+                      style={{
+                        height: 22,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "0 10px",
+                        borderRadius: 999,
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        border: "1px solid rgba(16,185,129,0.40)",
+                        background: "rgba(16,185,129,0.12)",
+                        color: "#059669",
+                      }}
+                    >
+                      ✦ 明日小时级预测 ›
+                    </button>
+                    <span
+                      style={{
+                        height: 20,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        padding: "0 9px",
+                        borderRadius: 10,
+                        fontSize: 10,
+                        fontWeight: 600,
+                        border: `1px solid ${T.borderStrong}`,
+                        background: "rgba(50,109,255,0.12)",
+                        color: T.primary,
+                      }}
+                    >
+                      发生数量
                     </span>
                   </div>
-                  <div
+                </div>
+                <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setPlaying((p) => !p)}
                     style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 6,
+                      border: `1px solid ${T.borderStrong}`,
+                      background: playing ? "rgba(50,109,255,0.12)" : T.panelSolid,
+                      color: T.primary,
+                      cursor: "pointer",
+                      flexShrink: 0,
                       display: "flex",
-                      alignItems: "flex-end",
-                      gap: 3,
-                      height: 24,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 10,
                     }}
+                    aria-label="回放14日热力与明日预测"
                   >
-                    {PLAY_HEAT.map((v, i) => (
-                      <button
-                        key={PLAY_DAYS[i]}
-                        type="button"
-                        onClick={() => {
-                          setPlaying(false)
-                          setDayIndex(i)
-                        }}
-                        style={{
-                          flex: 1,
-                          height: "100%",
-                          padding: "0 2px",
-                          border: "none",
-                          background: "none",
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "flex-end",
-                          justifyContent: "center",
-                          marginLeft: i === PREDICT_INDEX ? 6 : 0,
-                          position: "relative",
-                        }}
-                        title={
-                          i === PREDICT_INDEX
-                            ? `${TOMORROW_LABEL} · 明日预测`
-                            : PLAY_DAYS[i]
-                        }
-                      >
-                        <i
-                          style={{
-                            pointerEvents: "none",
-                            display: "block",
-                            width: "100%",
-                            maxWidth: 8,
-                            height: `${6 + v * 18}px`,
-                            borderRadius: 3,
-                            // 预测槽：紫色斜纹 + 虚线描边 + 辉光，明确区别于历史/今日实心蓝柱
-                            background:
-                              i === PREDICT_INDEX
-                                ? i === dayIndex
-                                  ? "repeating-linear-gradient(135deg,#1FC7C2 0 3px,#8CE8E4 3px 6px)"
-                                  : "repeating-linear-gradient(135deg,rgba(36,214,210,0.55) 0 3px,rgba(36,214,210,0.22) 3px 6px)"
-                                : i === dayIndex
-                                  ? T.primary
-                                  : "rgba(50,109,255,0.28)",
-                            outline:
-                              i === PREDICT_INDEX
-                                ? "1px dashed rgba(36,214,210,0.85)"
-                                : "none",
-                            outlineOffset: 1,
-                            boxShadow:
-                              i === PREDICT_INDEX && i === dayIndex
-                                ? "0 0 10px rgba(36,214,210,0.60)"
-                                : "none",
-                            transition: "background-color 0.2s",
+                    {playing ? "❚❚" : "▶"}
+                  </button>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        whiteSpace: "nowrap",
+                        marginBottom: 3,
+                        fontSize: 10,
+                        color: T.textMuted,
+                        fontWeight: 700,
+                      }}
+                    >
+                      <span>历史14日 / 今日 / 明日预测</span>
+                      <span>
+                        {PLAY_DAYS[dayIndex]}
+                        {dayIndex === 13 ? " · 今日" : " · 历史窗"} · 发生数量
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 24 }}>
+                      {PLAY_HEAT.map((v, i) => (
+                        <button
+                          key={PLAY_DAYS[i]}
+                          type="button"
+                          onClick={() => {
+                            setPlaying(false)
+                            setDayIndex(i)
                           }}
-                        />
-                      </button>
-                    ))}
+                          style={{
+                            flex: 1,
+                            height: "100%",
+                            padding: "0 2px",
+                            border: "none",
+                            background: "none",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "flex-end",
+                            justifyContent: "center",
+                            marginLeft: i === PREDICT_INDEX ? 6 : 0,
+                            position: "relative",
+                          }}
+                          title={i === PREDICT_INDEX ? `${TOMORROW_LABEL} · 明日预测` : PLAY_DAYS[i]}
+                        >
+                          <i
+                            style={{
+                              pointerEvents: "none",
+                              display: "block",
+                              width: "100%",
+                              maxWidth: 8,
+                              height: `${6 + v * 18}px`,
+                              borderRadius: 3,
+                              background:
+                                i === PREDICT_INDEX
+                                  ? "repeating-linear-gradient(135deg,rgba(16,185,129,0.68) 0 3px,rgba(16,185,129,0.25) 3px 6px)"
+                                  : i === dayIndex
+                                    ? T.primary
+                                    : "rgba(50,109,255,0.28)",
+                              outline: i === PREDICT_INDEX ? "1px dashed rgba(16,185,129,0.85)" : "none",
+                              outlineOffset: 1,
+                              transition: "background-color 0.2s",
+                            }}
+                          />
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         </Card>
       </div>

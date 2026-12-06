@@ -80,6 +80,7 @@ export type ActionCode =
   | "verify:approve_void"
   | "verify:local_close"
   | "dispose:escalate"
+  | "app:warn_dispatch"
 
 export interface ActionDef {
   code: ActionCode
@@ -260,11 +261,12 @@ export const ACTION_DEFS: ActionDef[] = [
   { code: "verify:self_check", name: "本单位自核查", desc: "承办单位内部对一线处置回传进行自核把关", group: "核查", platform: "Web" },
   { code: "verify:apply_close", name: "单位申请结案", desc: "单位自核通过后正式向中心提交结案申请", group: "核查", platform: "Web" },
   { code: "verify:supplement", name: "退补材料提交", desc: "承接核查退补要求，补传同角度照片与说明", group: "核查", platform: "双端" },
-  { code: "verify:field_feedback", name: "核查上报（外场实勘）", desc: "在治理 App 接收核查任务，现场拍照实勘并上报核查结果", group: "核查", platform: "App" },
+  { code: "verify:field_feedback", name: "核查上报与监督巡查上报", desc: "在治理 App 执行外场实勘核查上报，并支持街面巡查主动拍照上报事件", group: "核查", platform: "App" },
   { code: "verify:approve_close", name: "上级审核结案", desc: "向 Agent 认领待核查件，比对多源影像做出结案/退回/派外场裁定", group: "核查", platform: "Web" },
   { code: "verify:approve_void", name: "上级审核作废", desc: "向 Agent 认领待作废件，审批批准或驳回作废申请（禁自审）", group: "核查", platform: "Web" },
   { code: "verify:local_close", name: "属地闭环核查", desc: "属地负责人核查确认本辖区自办闭环结果", group: "核查", platform: "双端" },
   { code: "dispose:escalate", name: "属地转上级协调", desc: "超出属地处置能力时升级转交中心统筹派发", group: "跨级", platform: "Web" },
+  { code: "app:warn_dispatch", name: "掌上预警立案派发", desc: "仅在治理 App 预警详情对本辖区『发生中』未立案事件发起掌上派发（默认仅街道/部门负责人）", group: "受理", platform: "App" },
 ]
 
 /** 勾选 核查上报（外场实勘） 时自动置灰禁用的终审与闭环动作（防自审闭环） */
@@ -413,8 +415,12 @@ export interface CaseRec {
   specialTask?: { name: string; points: string; scope: string }
   /** 绑定相机名称 */
   camera?: string
-  /** 是否具备经纬度点坐标（AI 相机默认具备；人工上报无定位纯文字地址时为 false，地图按钮置灰提示） */
+  /** 是否具备经纬度点坐标（AI 相机默认具备；人工上报无定位纯文字地址时为 false，隐藏地图入口） */
   hasCoords?: boolean
+  /** 现场实时态势（发生中才允许在 App 预警详情发起掌上立案派发；已消散不予派发） */
+  sceneState?: "发生中" | "已消散"
+  /** 监督员主动上报人账号 ID（供 App 外场核查监督员查看「我的历史上报」） */
+  reporterAccountId?: string
   /** 结案细分 */
   closeKind?: "核查结案" | "自然消散"
   /** 重复立案作废时关联的保留主案号 */
@@ -440,6 +446,7 @@ export interface ClueRec {
   caseId?: string
   mergedInto?: string
   mergedNote?: string
+  sceneState?: "发生中" | "已消散"
 }
 
 /* ───────────────────────── 全局 Store ───────────────────────── */

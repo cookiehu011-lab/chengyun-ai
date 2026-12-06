@@ -2266,15 +2266,15 @@ export default function AIStatisticsV2({
   }
 
   return (
-    <div ref={scrollRef} style={{ flex: 1, overflowY: "auto", padding: "18px 22px 28px" }}>
-      {/* 筛选条 + 四类导航：两行一起粘在顶部；切 tab / 切筛选时保持可用 */}
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      {/* 独立不透明固定顶栏：筛选条 + 四类页签，与下方滚动区物理隔离，彻底杜绝滚动文字穿透 */}
       <div
         style={{
-          position: "sticky", top: 0, zIndex: 20,
-          background: "var(--panel-solid, #fff)",
-          border: `1px solid ${C.border}`, borderRadius: 12,
-          padding: "10px 14px", marginBottom: 12,
-          boxShadow: "0 1px 0 rgba(0,0,0,0.04)",
+          flexShrink: 0, zIndex: 20,
+          background: "var(--panel-solid, var(--card))",
+          borderBottom: `1px solid ${C.border}`,
+          padding: "12px 22px 0",
+          boxShadow: "0 2px 10px rgba(15,23,42,0.04)",
           display: "flex", flexDirection: "column", gap: 6,
         }}
       >
@@ -2307,7 +2307,7 @@ export default function AIStatisticsV2({
                 border: "1px solid rgba(50,109,255,0.28)", background: "rgba(50,109,255,0.09)", color: C.primary,
               }}
             >
-              <span>范围：{allScopeLabel}（未划分地理片区）</span>
+              <span>范围：{allScopeLabel}</span>
             </span>
           ) : lockedStreet ? (
             <span
@@ -2346,13 +2346,13 @@ export default function AIStatisticsV2({
             <option value="">全部类型</option>
             {TYPE_DEFS.map((t) => <option key={t.label} value={t.label}>{t.label}</option>)}
           </select>
-          <span style={{ fontSize: 11, color: C.muted, fontWeight: 600, marginLeft: "auto" }}>
+          <span style={{ fontSize: 11.5, color: C.muted, fontWeight: 600, marginLeft: "auto" }}>
             {filterMeta}
           </span>
         </div>
 
-        {/* 第二行：四类 tab，下划线标明当前类；切 tab 时关闭问 AI 抽屉并回到顶部 */}
-        <div style={{ display: "flex", gap: 22, borderBottom: `1px solid ${C.border}` }}>
+        {/* 第二行：四类 tab，下划线标明当前类 */}
+        <div style={{ display: "flex", gap: 24 }}>
           {CATS.map((c) => (
             <button
               key={c.id}
@@ -2378,27 +2378,24 @@ export default function AIStatisticsV2({
         </div>
       </div>
 
-      {/* 当前类的一句话解读：普通正文，不做卡片 */}
-      <div style={{ fontSize: 13, color: C.text, lineHeight: 1.75, fontWeight: 500, marginBottom: 16 }}>
-        {insight}
-      </div>
-
-      {/* ── 1 综合态势 ── */}
-      {cat === "overview" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <SectionHead label="发生与办结（随时间、空间、类型变）" />
-          <div className="stats-kpi-grid cols-2">
-            <KpiCard2
-              label="发现事件" value={v.total} unit="件" color={C.primary} icon="archive" ruleId="ov_total"
-              sub={`${filterMeta} · 按发现时间归日`}
-              onClick={v.total >= 1 ? () => openSlice("发现事件", v.total, "flow", sliceRows({ stages: EVENT_POOL.map((e) => e.stage) })) : undefined}
-            />
-            <KpiCard2
-              label="办结" value={v.closedAll} unit="件" color={C.success} icon="checkCircle" ruleId="ov_closed"
-              sub={`结案 ${v.closedCase} 件 · 作废或判无效 ${v.closedNonCase} 件（不只核查结案）`}
-              onClick={v.closedAll >= 1 ? () => openSlice("办结", v.closedAll, "flow", sliceRows({ stages: ["已结案", "已作废", "无效"] })) : undefined}
-            />
-          </div>
+      {/* 独立纵向滚动内容区 */}
+      <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 22px 32px" }}>
+        {/* ── 1 综合态势 ── */}
+        {cat === "overview" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <SectionHead label="发生与办结" />
+            <div className="stats-kpi-grid cols-2">
+              <KpiCard2
+                label="发现事件" value={v.total} unit="件" color={C.primary} icon="archive" ruleId="ov_total"
+                sub={filterMeta}
+                onClick={v.total >= 1 ? () => openSlice("发现事件", v.total, "flow", sliceRows({ stages: EVENT_POOL.map((e) => e.stage) })) : undefined}
+              />
+              <KpiCard2
+                label="办结" value={v.closedAll} unit="件" color={C.success} icon="checkCircle" ruleId="ov_closed"
+                sub={`结案 ${v.closedCase} 件 · 作废或判无效 ${v.closedNonCase} 件`}
+                onClick={v.closedAll >= 1 ? () => openSlice("办结", v.closedAll, "flow", sliceRows({ stages: ["已结案", "已作废", "无效"] })) : undefined}
+              />
+            </div>
 
           <ChartCard2
             title="发现与办结"
@@ -2492,16 +2489,16 @@ export default function AIStatisticsV2({
 
           {/* 当前积压：浅底细边框整段包住 */}
           <div className="stats-backlog">
-            <SectionHead label="当前积压（截止此刻，不随时间变，随空间、类型变）" />
+            <SectionHead label="当前在办存量" />
             <div className="stats-kpi-grid cols-2">
               <KpiCard2
                 label="未办结" value={v.sustained} unit="件" color={C.warning} icon="layers" ruleId="ov_sustained"
-                sub="截止此刻 · 四环节之和"
+                sub="各在办环节合计"
                 onClick={v.sustained >= 1 ? () => openSlice("未办结", v.sustained, "backlog", sliceRows({})) : undefined}
               />
               <KpiCard2
                 label="严重事件" value={v.severe} unit="件" color={C.danger} icon="alertTriangle" ruleId="ov_severe"
-                sub="未办结中等级为严重 · 截止此刻"
+                sub="在办严重等级事件"
                 onClick={v.severe >= 1 ? () => openSlice("严重事件", v.severe, "backlog", sliceRows({ severe: true })) : undefined}
               />
             </div>
@@ -2680,22 +2677,15 @@ export default function AIStatisticsV2({
       {/* ── 3 流程运行 ── */}
       {cat === "process" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ fontSize: 12, color: C.muted, fontWeight: 600, padding: "0 2px" }}>
-            上半段按所选时间统计；下半段是截止此刻的积压，改时间不变
-          </div>
-
-          {/* 上半段：这段时间办完的用时（随时间、空间、类型变） */}
-          <SectionHead label="这段时间办完的用时（随时间、空间、类型变）" />
-          <div style={{ fontSize: 12, color: C.muted, fontWeight: 600, padding: "0 2px", marginTop: -8 }}>
-            改时间，这段会变 · 没有办理时限，只标长于当前范围的平均
-          </div>
+          {/* 上半段：这段时间办完的用时 */}
+          <SectionHead label="办结时效分析" />
           <div className="stats-kpi-grid cols-1">
             <KpiCard2
-              label="从派给网格到处置完，平均要多久"
+              label="平均处置耗时"
               value={v.doneAvg === null ? "—" : v.doneAvg}
               unit={v.doneAvg === null ? undefined : "小时"}
               color={C.primary} icon="clock" ruleId="pr_avg"
-              sub={v.doneN === 0 ? "当前范围没有可计算的数据" : `处置完成 ${v.doneN} 件 · 从派给网格到处置完成`}
+              sub={v.doneN === 0 ? "当前范围没有可计算的数据" : `已办结样本 ${v.doneN} 件`}
             />
           </div>
           <div className="stats-chart-grid stats-chart-grid-3">
@@ -2787,8 +2777,8 @@ export default function AIStatisticsV2({
             </ChartCard2>
           </div>
 
-          {/* 下半段：现在还压着（截止此刻） */}
-          <SectionHead label="现在还压着（截止此刻，不随时间变，随空间、类型变）" />
+          {/* 下半段：各环节当前待办 */}
+          <SectionHead label="各环节当前待办" />
           <div className="stats-kpi-grid cols-4">
             {v.stages.map((s, i) => (
               <KpiCard2
@@ -2845,9 +2835,6 @@ export default function AIStatisticsV2({
       {/* ── 4 治理质量与 AI 成效 ── */}
       {cat === "quality" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ fontSize: 12, color: C.muted, fontWeight: 600, padding: "0 2px" }}>
-            本页按所选时间区间统计
-          </div>
           <SectionHead label="治理质量" />
           <div className="stats-chart-grid">
             <ChartCard2
@@ -2932,6 +2919,7 @@ export default function AIStatisticsV2({
         </div>
       )}
 
+      </div>
       <SliceDrawer slice={slice} onClose={() => setSlice(null)} />
       {askDesc && <AskAiDrawer key={askDesc.id} desc={askDesc} pool={pageBuilt} kpis={pageKpis} page={cat} onClose={() => setAskId(null)} />}
     </div>

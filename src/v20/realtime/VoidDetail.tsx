@@ -172,21 +172,21 @@ export default function VoidDetail({
                 >
                   📷 现场取证照片
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setMediaMode("map")}
-                  style={{
-                    padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
-                    backgroundColor: mediaMode === "map" ? T.primary : "transparent",
-                    color: mediaMode === "map" ? "#fff" : T.textSub,
-                  }}
-                >
-                  📍 {c.hasCoords === false
-                    ? "无经纬度坐标"
-                    : spatialTierOf(t.meta) === "grid"
+                {c.hasCoords !== false && Boolean(c.locationDesc?.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => setMediaMode("map")}
+                    style={{
+                      padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                      backgroundColor: mediaMode === "map" ? T.primary : "transparent",
+                      color: mediaMode === "map" ? "#fff" : T.textSub,
+                    }}
+                  >
+                    📍 {spatialTierOf(t.meta) === "grid"
                       ? `网格边界核实（${c.gridName || "责任网格"}）`
-                      : `相机坐标地图${c.camera ? `（${c.camera}）` : ""}`}
-                </button>
+                      : `位置地图${c.camera ? `（${c.camera}）` : ""}`}
+                  </button>
+                )}
               </div>
               <span style={{ fontSize: 11, color: T.textMuted }}>
                 位置：{c.locationDesc} {c.orgId ? `· 原派：${orgName(t, c.orgId)}` : ""}

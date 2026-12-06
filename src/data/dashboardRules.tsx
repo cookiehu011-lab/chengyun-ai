@@ -182,10 +182,10 @@ const CLOSE_DELAY = 180
  * rules 缺省用治理大屏 DASH_RULES，AI 实时治理等页面传入各自的规则表。 */
 export function RuleChip({
   id,
-  label = "算法",
+  label = "?",
   rules = DASH_RULES,
-  headerLabel = "算法口径",
-  round = false,
+  headerLabel = "指标与计算口径",
+  round = true,
 }: {
   id: string
   label?: string
@@ -321,8 +321,7 @@ export function RuleChip({
   )
 }
 
-/** 双注释按钮：「?」（用户口径）+「算法」（公式口径）。
- * 治理大屏缺省用 DASH_USER_RULES + DASH_RULES，AI 统计等页面传入各自的规则表。 */
+/** 单一「?」悬浮口径提示：将业务释义与计算公式合并收纳进同一个「?」气泡，保持界面清爽 */
 export function RuleChips({
   id,
   userRules = DASH_USER_RULES,
@@ -335,32 +334,32 @@ export function RuleChips({
   const userRule = userRules[id]
   const algoRule = algoRules[id]
   if (!userRule && !algoRule) return null
+
+  const mergedLines: string[] = []
+  if (userRule) {
+    for (const l of userRule.lines) {
+      if (!mergedLines.includes(l)) mergedLines.push(l)
+    }
+  }
+  if (algoRule) {
+    for (const l of algoRule.lines) {
+      if (!mergedLines.includes(l)) mergedLines.push(l)
+    }
+  }
+  const mergedRules: Record<string, DashRule> = {
+    [id]: {
+      title: userRule?.title || algoRule?.title || id,
+      lines: mergedLines,
+    },
+  }
+
   return (
-    <span
-      style={{
-        display: "inline-flex",
-        gap: 4,
-        alignItems: "center",
-        flexShrink: 0,
-      }}
-    >
-      {userRule && (
-        <RuleChip
-          id={id}
-          label="?"
-          rules={userRules}
-          headerLabel="用户口径"
-          round
-        />
-      )}
-      {algoRule && (
-        <RuleChip
-          id={id}
-          label="算法"
-          rules={algoRules}
-          headerLabel="算法口径"
-        />
-      )}
-    </span>
+    <RuleChip
+      id={id}
+      label="?"
+      rules={mergedRules}
+      headerLabel="指标口径与计算规则"
+      round
+    />
   )
 }

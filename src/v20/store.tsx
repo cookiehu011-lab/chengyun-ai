@@ -908,6 +908,127 @@ function makeActions(mut: Mut) {
       })
     },
 
+    /** App 端监督员（外场核查角色）主动巡查上报事件 */
+    appSupervisorReport(input: {
+      minor: string
+      level: CaseRec["level"]
+      locationDesc: string
+      spatialUnit: string
+      desc: string
+      imgs: string[]
+      hasCoords?: boolean
+    }): string {
+      let createdId = ""
+      mut(s => {
+        const t = T(s)
+        const byId = s.appAccountId
+        const acc = t.accounts.find(a => a.id === byId)
+        const std = t.stds.find(st => st.minor === input.minor) ?? t.stds[0]
+        const type = {
+          category: std?.category ?? "市容环境",
+          major: std?.major ?? "市容环境",
+          minor: input.minor,
+        }
+        const unit = t.meta.hasSubArea === false ? t.meta.rootArea : (input.spatialUnit || t.meta.rootArea)
+        const m = matchDispatchRule(t, "监督员上报", type, unit)
+        const cid = takeCaseNo(t)
+        const c = blankCase(cid, t, "监督员上报", type, input.level, input.locationDesc.trim(), unit, m, input.imgs)
+        c.hasCoords = input.hasCoords !== false
+        c.sceneState = "发生中"
+        c.reporterAccountId = byId
+        c.sources[0].reporter = acc ? `${acc.name}（监督员）` : "巡查监督员"
+        c.sources[0].desc = input.desc.trim()
+        applyMatch(c, m, t)
+        addTrace(c, t, byId, "App 监督员巡查上报", `${type.minor} · ${input.locationDesc.trim()}`)
+        t.cases.unshift(c)
+        createdId = cid
+      })
+      return createdId
+    },
+
+    /** App 端预警中心「掌上立案派发」（仅拥有 app:warn_dispatch 权限且事件处于『发生中』未立案时允许，自动走属地小循环） */
+    appWarnDispatch(targetId: string, postId: string, note?: string): { ok: boolean; caseId?: string; reason?: string } {
+      let res: { ok: boolean; caseId?: string; reason?: string } = { ok: false, reason: "派发失败" }
+      mut(s => {
+        const t = T(s)
+        const byId = s.appAccountId
+        if (!can(t, byId, "app:warn_dispatch")) {
+          res = { ok: false, reason: "当前账号无掌上预警派发权限" }
+          return
+        }
+        const post = t.posts.find(p => p.id === postId)
+        const org = t.orgs.find(o => o.id === post?.orgId)
+        if (!post || !org) {
+          res = { ok: false, reason: "未找到目标承接岗位" }
+          return
+        }
+        // 支持对「待审线索 CL-*」或「未派出的待受理案件」直接发起属地掌上立案派发
+        const clue = t.clues.find(cl => cl.id === targetId)
+        if (clue) {
+          if (clue.sceneState === "已消散") {
+            res = { ok: false, reason: "该预警现场已自然消散，无需派发处置" }
+            return
+          }
+          if (clue.status !== "待审核") {
+            res = { ok: false, reason: "该预警已被处理，请勿重复派发" }
+            return
+          }
+          const cid = takeCaseNo(t)
+          const type = { category: clue.category, major: clue.major, minor: clue.minor }
+          const m = matchDispatchRule(t, "摄像头识别", type, clue.spatialUnit)
+          const c = blankCase(cid, t, "摄像头识别", type, "一般", clue.locationDesc, clue.spatialUnit, m, clue.imgs)
+          c.camera = clue.camera
+          c.hasCoords = true
+          c.sceneState = "发生中"
+          c.path = "小循环"
+          c.status = "PENDING_DISPOSE"
+          c.subStage = "DISPOSE_WAIT_CLAIM"
+          c.acceptorId = byId
+          c.orgId = org.id
+          c.postId = post.id
+          openSeg(c, "处置", "处置轮次1")
+          addTrace(c, t, byId, "App 预警掌上立案派发", `属地小循环派发至 ${org.name} · ${post.name}${note?.trim() ? `（要求：${note.trim()}）` : ""}`)
+          if (note?.trim()) {
+            c.coordNotes.push({ id: uid("cn"), by: byId, org: org.name, note: `掌上派发要求：${note.trim()}`, at: Date.now() })
+          }
+          clue.status = "有效"
+          clue.caseId = cid
+          clue.reason = "已由属地负责人在 App 预警中心掌上立案派发"
+          t.cases.unshift(c)
+          res = { ok: true, caseId: cid }
+          return
+        }
+
+        const c = caseOf(t, targetId)
+        if (!c) {
+          res = { ok: false, reason: "未找到对应预警事件" }
+          return
+        }
+        if (c.sceneState === "已消散") {
+          res = { ok: false, reason: "该事件现场已自然消散，无需派发处置" }
+          return
+        }
+        if (c.status !== "PENDING_ACCEPT") {
+          res = { ok: false, reason: "该事件已进入处置流转，无需重复派发" }
+          return
+        }
+        c.path = "小循环"
+        c.status = "PENDING_DISPOSE"
+        c.subStage = "DISPOSE_WAIT_CLAIM"
+        c.acceptorId = byId
+        c.acceptClaimedAt = undefined
+        c.orgId = org.id
+        c.postId = post.id
+        openSeg(c, "处置", "处置轮次1")
+        addTrace(c, t, byId, "App 预警掌上立案派发", `属地小循环派发至 ${org.name} · ${post.name}${note?.trim() ? `（要求：${note.trim()}）` : ""}`)
+        if (note?.trim()) {
+          c.coordNotes.push({ id: uid("cn"), by: byId, org: org.name, note: `掌上派发要求：${note.trim()}`, at: Date.now() })
+        }
+        res = { ok: true, caseId: c.id }
+      })
+      return res
+    },
+
     registerCase(input: RegisterInput): RegisterResult | undefined {
       let out: RegisterResult | undefined
       mut(s => {
@@ -1261,7 +1382,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_store_rev5"
+export const STORE_KEY = "seetime_v20_store_rev6"
 
 function loadInitial(): V20State {
   try {

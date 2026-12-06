@@ -302,25 +302,22 @@ export default function AcceptDetail({
                 >
                   📷 现场取证影像
                 </button>
-                <button
-                  type="button"
-                  disabled={c.hasCoords === false}
-                  onClick={() => c.hasCoords !== false && setMediaMode("map")}
-                  title={c.hasCoords === false ? "该人工上报未携带经纬度坐标" : undefined}
-                  style={{
-                    padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700,
-                    cursor: c.hasCoords === false ? "not-allowed" : "pointer",
-                    opacity: c.hasCoords === false ? 0.45 : 1,
-                    backgroundColor: mediaMode === "map" ? T.primary : "transparent",
-                    color: mediaMode === "map" ? "#fff" : T.textSub,
-                  }}
-                >
-                  📍 {c.hasCoords === false
-                    ? "无经纬度坐标"
-                    : spatialTierOf(t.meta) === "grid"
+                {c.hasCoords !== false && Boolean(c.locationDesc?.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => setMediaMode("map")}
+                    style={{
+                      padding: "4px 12px", borderRadius: 6, border: "none", fontSize: 12, fontWeight: 700,
+                      cursor: "pointer",
+                      backgroundColor: mediaMode === "map" ? T.primary : "transparent",
+                      color: mediaMode === "map" ? "#fff" : T.textSub,
+                    }}
+                  >
+                    📍 {spatialTierOf(t.meta) === "grid"
                       ? `网格定位地图（${c.gridName || "责任网格"}）`
-                      : `相机坐标地图${c.camera ? `（${c.camera}）` : ""}`}
-                </button>
+                      : `位置地图${c.camera ? `（${c.camera}）` : ""}`}
+                  </button>
+                )}
               </div>
 
               {mediaMode === "photo" && (
@@ -745,16 +742,14 @@ export default function AcceptDetail({
                           ? `（相机绑定${t.meta.unitTerm ?? "街道"}：${c.spatialUnit}）`
                           : ""}
                     </span>
-                    {c.hasCoords !== false ? (
+                    {c.hasCoords !== false && Boolean(updLoc?.trim()) && (
                       <button
                         type="button"
                         onClick={() => setMediaMode(mediaMode === "map" ? "photo" : "map")}
                         style={{ border: "none", background: "transparent", color: T.primary, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0 }}
                       >
-                        {mediaMode === "map" ? "切回现场照片" : "📍 查看相机坐标"}
+                        {mediaMode === "map" ? "切回现场照片" : "📍 查看地图"}
                       </button>
-                    ) : (
-                      <span style={{ fontSize: 10.5, color: T.textMuted }}>无GPS坐标（纯文字地址）</span>
                     )}
                   </div>
                   <input value={updLoc} onChange={e => setUpdLoc(e.target.value)} style={inputStyle} />

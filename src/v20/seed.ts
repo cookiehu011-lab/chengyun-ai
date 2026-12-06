@@ -69,9 +69,9 @@ function baseRoles(): RoleDef[] {
       actions: ["dispose:execute", "dispose:return_accept", "verify:self_check", "verify:supplement"],
     },
     {
-      id: "r-leader", name: "街道负责人", desc: "街道综合主管：统筹本辖区在途调度、自核结案申请与属地闭环核查",
+      id: "r-leader", name: "街道负责人", desc: "街道综合主管：统筹本辖区在途调度、App 预警掌上派发、自核结案申请与属地闭环核查",
       menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [],
-      actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate"],
+      actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"],
     },
     {
       id: "r-final", name: "区终审审核人", desc: "中心核查坐席：向 Agent 认领待核查/待作废件，比对多源影像终审裁定",
@@ -403,13 +403,14 @@ export function seedDC(): TenantState {
       ],
     }))
   }
-  // DC-2026-8014 待外场核查上报（供 App 切换「李超·外场核查岗」直接体验核查上报权限）
+  // DC-2026-8014 待外场核查上报（同时作为李超·监督员历史上报在办件演示）
   {
     const t = hAgo(4.2)
     cases.push(mk({
-      id: "DC-2026-8014", sources: [src("监督员上报", "SRC-S122", [img("bike-before")], t, "监督员 019", "永定门外地铁口 A 口共享单车淤积占压盲道")],
+      id: "DC-2026-8014", sources: [src("监督员上报", "SRC-S122", [img("bike-before")], t, "李超（监督员）", "永定门外地铁口 A 口共享单车淤积占压盲道")],
       source: "监督员上报", type: { category: "街面秩序", major: "街面秩序", minor: "共享单车占道" },
       level: "较重", locationDesc: "永定门外地铁站 A 口盲道", spatialUnit: "永外街道", gridName: "永外-01网格", path: "大循环",
+      reporterAccountId: "u-lichao",
       status: "PENDING_VERIFY", subStage: "VERIFY_FIELD_CHECK", createdAt: t,
       acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
       prevVerifyReviewerId: "u-linfeng",
@@ -421,9 +422,31 @@ export function seedDC(): TenantState {
         seg("核查", "外场核查暂停中", hAgo(1.2), null, "外场核查"),
       ],
       timeline: [
-        trace(t, "sys", "监督员上报", "案件接入", "SRC-S122"),
+        trace(t, "u-lichao", "李超", "App 监督员巡查上报", "SRC-S122 · 永定门外地铁口盲道占压"),
         trace(hAgo(2.0), "u-wanglei", "王磊", "App 提交处置结果", "清理淤积单车"),
         trace(hAgo(1.2), "u-linfeng", "林峰", "派发外场核查任务", "核查计时暂停，等待外场核查员 App 核查上报"),
+      ],
+    }))
+  }
+  // DC-2026-8019 档案：李超监督员历史上报已结案单（供 App 查看历史上报闭环结果演示）
+  {
+    const t = hAgo(20)
+    cases.push(mk({
+      id: "DC-2026-8019", sources: [src("监督员上报", "SRC-S108", [img("trash-during"), img("trash-before")], t, "李超（监督员）", "沙子口路南口人行道侧暴露建筑编织袋垃圾")],
+      source: "监督员上报", type: { category: "市容环境", major: "市容环境", minor: "生活垃圾" },
+      level: "一般", locationDesc: "沙子口路南口 16 号院墙外", spatialUnit: "永外街道", gridName: "永外-02网格", path: "大循环",
+      reporterAccountId: "u-lichao",
+      status: "ENDED", subStage: "ENDED_ARCHIVE", result: "CLOSED", closeKind: "核查结案",
+      createdAt: t, endedAt: hAgo(16.5), endedById: "u-linfeng",
+      acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei", verifyReviewerId: "u-linfeng",
+      disposeRounds: 1,
+      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(17.2), note: "已安排保洁三轮车清运编织袋垃圾，清扫干净人行道。", imgs: [img("trash-after2")], aiDrafted: true }],
+      sla: [seg("处置", "处置轮次1", hAgo(19.5), hAgo(17.2)), seg("核查", "结案审核", hAgo(17.2), hAgo(16.5))],
+      timeline: [
+        trace(t, "u-lichao", "李超", "App 监督员巡查上报", "SRC-S108"),
+        trace(hAgo(19.5), "u-zhaomin", "赵敏", "受理派发", "永外街道"),
+        trace(hAgo(17.2), "u-wanglei", "王磊", "App 提交处置结果", "清运完成"),
+        trace(hAgo(16.5), "u-linfeng", "林峰", "结案通过", "归档"),
       ],
     }))
   }
@@ -554,10 +577,10 @@ export function seedDC(): TenantState {
   }
 
   const clues: ClueRec[] = [
-    { id: "CL-3301", camera: "东花市大街东口-01 相机", minor: "机动车乱停放", major: "道路与安全", category: "道路与安全", locationDesc: "东花市大街东口人行道", spatialUnit: "东花市街道", at: hAgo(0.6), imgs: [img("bike-before")], aiHint: "白色轿车占压人行道超过 30 分钟", status: "待审核" },
-    { id: "CL-3302", camera: "安乐林路口-02 相机", minor: "流动摊贩", major: "街面秩序", category: "街面秩序", locationDesc: "安乐林路口西北角", spatialUnit: "永外街道", at: hAgo(1.1), imgs: [img("stall-before")], aiHint: "疑似流动摊点聚集", status: "待审核" },
-    { id: "CL-3303", camera: "景泰路北段-03 相机", minor: "垃圾满溢", major: "市容环境", category: "市容环境", locationDesc: "景泰路北段桶站", spatialUnit: "永外街道", at: hAgo(0.3), imgs: [img("trash-during")], aiHint: "桶外溢出物面积扩大", status: "待审核" },
-    { id: "CL-3304", source: "群众上报", sourceNo: "SRC-M092", minor: "消防通道堵塞", major: "道路与安全", category: "道路与安全", locationDesc: "沙子口路甲 8 号院门口通道", spatialUnit: "永外街道", at: hAgo(0.4), imgs: [img("work-after2")], aiHint: "市民 138****2211 来电：门口通道堆满杂物，消防车进不来", status: "待审核" },
+    { id: "CL-3301", camera: "东花市大街东口-01 相机", minor: "机动车乱停放", major: "道路与安全", category: "道路与安全", locationDesc: "东花市大街东口人行道", spatialUnit: "东花市街道", at: hAgo(0.6), imgs: [img("bike-before")], aiHint: "白色轿车占压人行道超过 30 分钟", status: "待审核", sceneState: "发生中" },
+    { id: "CL-3302", camera: "安乐林路口-02 相机", minor: "流动摊贩", major: "街面秩序", category: "街面秩序", locationDesc: "安乐林路口西北角", spatialUnit: "永外街道", at: hAgo(1.1), imgs: [img("stall-before")], aiHint: "18:10 曾出现流动摊贩，最新相机复核显示摊贩已自行驶离消散", status: "待审核", sceneState: "已消散" },
+    { id: "CL-3303", camera: "景泰路北段-03 相机", minor: "垃圾满溢", major: "市容环境", category: "市容环境", locationDesc: "永外街道景泰路北段 22 号桶站", spatialUnit: "永外街道", at: hAgo(0.3), imgs: [img("trash-during"), img("trash-before")], aiHint: "17:28 未发生；17:43 起人行道旁集中堆放多袋垃圾，当前仍在持续发生中", status: "待审核", sceneState: "发生中" },
+    { id: "CL-3304", source: "群众上报", sourceNo: "SRC-M092", minor: "消防通道堵塞", major: "道路与安全", category: "道路与安全", locationDesc: "沙子口路甲 8 号院门口通道", spatialUnit: "永外街道", at: hAgo(0.4), imgs: [img("work-after2")], aiHint: "市民 138****2211 来电：门口通道堆满杂物，消防车进不来", status: "待审核", sceneState: "发生中" },
   ]
 
   return {
@@ -579,7 +602,7 @@ export function seedJHS(): TenantState {
     { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
     { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
     { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"] },
-    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate"] },
+    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控、App 预警掌上派发与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"] },
     { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
     { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场实勘核查上报", menus: [M.rt, M.arch], liveTabs: ["verify"], appModules: APP_TASK_ONLY, configPages: [], actions: ["verify:field_feedback"] },
     { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "space", "eval"], actions: [] },
