@@ -40,6 +40,7 @@ function fmtClock(ts: number): string {
 export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCopilotProps) {
   const { s, t, me, myRole, act } = useV20()
   const [open, setOpen] = useState(false)
+  const [hovered, setHovered] = useState(false)
   const [input, setInput] = useState("")
   const [messages, setMessages] = useState<CopilotMsg[]>([])
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -342,22 +343,35 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     }
   }
 
-  // 右侧治理 App 打开时自动向左避让（386px 宽 + 18px 间距 = 404px）
-  const rightOffset = s.appOpen ? 404 : 24
+  // 展开态右偏（右侧治理 App 打开时向左避让，不压顶栏也不遮挡 App）
+  const panelRightOffset = s.appOpen ? 394 : 16
+  // 收起态贴边磁吸右偏
+  const tabRightOffset = s.appOpen ? 380 : 0
+  const hasOverdue = metrics.overdueList.length > 0
 
   return (
     <>
+      <style>{`
+        @keyframes seetimeAiMagnetGlow {
+          0%, 100% {
+            box-shadow: 0 6px 20px rgba(50,109,255,0.32), 0 0 14px rgba(124,58,237,0.22), inset 0 1px 0 rgba(255,255,255,0.26);
+          }
+          50% {
+            box-shadow: 0 8px 26px rgba(50,109,255,0.46), 0 0 22px rgba(124,58,237,0.36), inset 0 1px 0 rgba(255,255,255,0.36);
+          }
+        }
+      `}</style>
+
       {/* 展开后的 372px 浮动玻璃态 AI 副驾驶面板 */}
       {open && (
         <div
           style={{
             position: "fixed",
-            right: rightOffset,
-            bottom: 76,
+            top: 66,
+            bottom: 18,
+            right: panelRightOffset,
             width: 372,
             maxWidth: "calc(100vw - 32px)",
-            height: 516,
-            maxHeight: "calc(100vh - 118px)",
             zIndex: 89,
             borderRadius: 18,
             background: "var(--glass-bg-strong, var(--panel-solid, #FFFFFF))",
@@ -671,52 +685,92 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
         </div>
       )}
 
-      {/* 右下角全局悬浮微光按钮（右侧 App 展开时自动向左避让，绝不遮挡 App） */}
-      <button
-        type="button"
-        onClick={() => setOpen(v => !v)}
-        title="打开 / 收起 SeeTime AI 全局副驾驶"
-        style={{
-          position: "fixed",
-          right: rightOffset,
-          bottom: 22,
-          zIndex: 88,
-          height: 44,
-          padding: "0 16px",
-          borderRadius: 999,
-          border: "1px solid rgba(165,180,252,0.55)",
-          background: "linear-gradient(135deg, #326DFF 0%, #5B5BFF 55%, #7C3AED 100%)",
-          color: "#FFFFFF",
-          fontSize: 13,
-          fontWeight: 800,
-          letterSpacing: "0.02em",
-          cursor: "pointer",
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 7,
-          boxShadow: open
-            ? "0 0 0 3px rgba(99,102,241,0.32), 0 10px 26px rgba(50,109,255,0.42)"
-            : "0 10px 28px rgba(50,109,255,0.38), 0 0 18px rgba(124,58,237,0.28)",
-          transition: "right 0.25s ease, transform 0.2s ease, box-shadow 0.2s ease",
-          fontFamily: "'Noto Sans SC','Inter',system-ui,sans-serif",
-        }}
-      >
-        <span style={{ fontSize: 15, lineHeight: 1 }}>✦</span>
-        <span>SeeTime AI</span>
-        {metrics.activeCount > 0 && (
+      {/* 右侧边缘中段磁吸迷你光球（平时仅 ✦ + 极简角标约 40px，悬停平滑展开「问 AI」，绝不遮挡大屏底部时间轴） */}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => {
+            setHovered(false)
+            setOpen(true)
+          }}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          title={`问 SeeTime AI（当前在途 ${metrics.activeCount} 件）`}
+          style={{
+            position: "fixed",
+            right: tabRightOffset,
+            top: "52%",
+            transform: "translateY(-50%)",
+            zIndex: 45,
+            minWidth: 40,
+            padding: "10px 10px 10px 13px",
+            borderRadius: "22px 0 0 22px",
+            border: "1px solid rgba(165,180,252,0.52)",
+            borderRight: "none",
+            background:
+              "linear-gradient(135deg, rgba(50,109,255,0.90) 0%, rgba(99,102,241,0.90) 55%, rgba(124,58,237,0.90) 100%)",
+            backdropFilter: "blur(14px)",
+            WebkitBackdropFilter: "blur(14px)",
+            color: "#FFFFFF",
+            fontSize: 12.5,
+            fontWeight: 800,
+            letterSpacing: "0.02em",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            animation: hovered ? "none" : "seetimeAiMagnetGlow 3.2s ease-in-out infinite",
+            boxShadow:
+              "0 8px 26px rgba(50,109,255,0.46), 0 0 20px rgba(124,58,237,0.34), inset 0 1px 0 rgba(255,255,255,0.32)",
+            transition: "right 0.25s ease, box-shadow 0.2s ease, background 0.2s ease",
+            fontFamily: "'Noto Sans SC','Inter',system-ui,sans-serif",
+          }}
+        >
           <span
             style={{
-              padding: "1px 6px",
-              borderRadius: 999,
-              backgroundColor: "rgba(255,255,255,0.20)",
-              fontSize: 10.5,
-              fontWeight: 800,
+              position: "relative",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 15,
+              lineHeight: 1,
+              flexShrink: 0,
             }}
           >
-            {metrics.activeCount}
+            ✦
+            {metrics.activeCount > 0 && (
+              <span
+                style={{
+                  position: "absolute",
+                  top: -3,
+                  right: -4,
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  backgroundColor: hasOverdue ? "#FB7185" : "#22D3EE",
+                  border: "1px solid rgba(255,255,255,0.9)",
+                  boxShadow: hasOverdue
+                    ? "0 0 6px rgba(251,113,133,0.9)"
+                    : "0 0 6px rgba(34,211,238,0.9)",
+                }}
+              />
+            )}
           </span>
-        )}
-      </button>
+          <span
+            style={{
+              display: "inline-block",
+              maxWidth: hovered ? 44 : 0,
+              opacity: hovered ? 1 : 0,
+              marginLeft: hovered ? 6 : 0,
+              overflow: "hidden",
+              whiteSpace: "nowrap",
+              transition: "max-width 0.22s ease, opacity 0.18s ease, margin-left 0.22s ease",
+            }}
+          >
+            问 AI
+          </span>
+        </button>
+      )}
     </>
   )
 }

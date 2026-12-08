@@ -201,6 +201,47 @@ function CellGallery({ urls, type, w = 68, h = 44 }: { urls: string[] | undefine
   )
 }
 
+function EvidenceThumb({ url, label, badgeColor }: { url: string | null; label: string; badgeColor?: string }) {
+  return (
+    <div
+      style={{
+        position: "relative", width: 76, height: 52, borderRadius: 7, overflow: "hidden", flexShrink: 0,
+        backgroundColor: url ? "#0F172A" : T.card2, border: `1px solid ${T.border}`,
+        boxShadow: "0 2px 6px rgba(15,23,42,0.08)",
+      }}
+    >
+      {url ? (
+        <img
+          src={assetUrl(url)}
+          alt={label}
+          onError={handleImgError}
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+        />
+      ) : (
+        <div
+          style={{
+            width: "100%", height: "100%", display: "grid", placeItems: "center",
+            fontSize: 10, fontWeight: 600, color: T.textMuted, textAlign: "center", padding: 4,
+          }}
+        >
+          无相机
+        </div>
+      )}
+      <span
+        style={{
+          position: "absolute", left: 3, bottom: 3, padding: "0 4px", borderRadius: 3,
+          fontSize: 9, fontWeight: 700, lineHeight: "14px", color: "#fff",
+          backgroundColor: badgeColor ?? "rgba(15,23,42,0.74)",
+          backdropFilter: "blur(2px)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  )
+}
+
 /* ═════════════════════ 全量识别：右侧滑出式审核详情抽屉（替代原中间遮罩弹窗） ═════════════════════ */
 
 function ClueRightDrawer({
@@ -587,6 +628,7 @@ export default function V20Realtime() {
   const [clueId, setClueId] = useState<string | null>(null)
   const [aiTier, setAiTier] = useState<"all" | "high" | "manual">("all")
   const [batchModalOpen, setBatchModalOpen] = useState(false)
+  const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(() => new Set())
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "warn" | "ai" } | null>(null)
   const [, setTick] = useState(0)
 
@@ -615,6 +657,7 @@ export default function V20Realtime() {
     setClueId(null)
     setAiTier("all")
     setBatchModalOpen(false)
+    setBatchSelectedIds(new Set())
     setToast(null)
   }, [s.currentTenantId, s.webAccountId])
 
@@ -795,7 +838,14 @@ export default function V20Realtime() {
 
   const openClue = clueId ? t.clues.find(c => c.id === clueId) : undefined
   const openDetail = (tabKey: RtTab, c: CaseRec) => setView({ k: "detail", tab: tabKey, caseId: c.id })
-  const switchTab = (id: TopTab) => { setTab(id); setSearch(""); setClueId(null); setAiTier("all"); setBatchModalOpen(false) }
+  const switchTab = (id: TopTab) => {
+    setTab(id)
+    setSearch("")
+    setClueId(null)
+    setAiTier("all")
+    setBatchModalOpen(false)
+    setBatchSelectedIds(new Set())
+  }
 
   /* ── AI 置信度智能分层（仅在列表视图 + 识别/受理/核查三页签 + 有权限时启用） ── */
   const aiBucket = useMemo(() => {
@@ -898,9 +948,34 @@ export default function V20Realtime() {
     return clueRows.filter(cl => set.has(cl.id))
   }, [clueRows, aiBucket, aiTier])
 
+  const openBatchModal = () => {
+    if (!aiBucket || aiBucket.highItems.length === 0) return
+    setBatchSelectedIds(new Set(aiBucket.highItems.map(x => x.id)))
+    setBatchModalOpen(true)
+  }
+
+  const toggleBatchSelect = (id: string) => {
+    setBatchSelectedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const batchSelectedCount = useMemo(() => {
+    if (!aiBucket) return 0
+    let count = 0
+    for (const item of aiBucket.highItems) {
+      if (batchSelectedIds.has(item.id)) count++
+    }
+    return count
+  }, [aiBucket, batchSelectedIds])
+
   const handleConfirmBatchAi = () => {
     if (!aiBucket || aiBucket.highItems.length === 0) return
-    const ids = aiBucket.highItems.map(x => x.id)
+    const ids = Array.from(batchSelectedIds).filter(id => aiBucket.highIds.has(id))
+    if (ids.length === 0) return
     const done =
       aiBucket.tab === "recognition"
         ? act.batchAuditClues(ids)
@@ -908,6 +983,7 @@ export default function V20Realtime() {
           ? act.batchAcceptHighConfidence(ids)
           : act.batchApproveClose(ids)
     setBatchModalOpen(false)
+    setBatchSelectedIds(new Set())
     if (aiTier === "high") setAiTier("all")
     if (done > 0) {
       pushToast(`✦ 已采纳 AI 高置信建议，批量完成 ${done} 件流转`, "ai")
@@ -1750,7 +1826,7 @@ export default function V20Realtime() {
               {aiBucket.highItems.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setBatchModalOpen(true)}
+                  onClick={openBatchModal}
                   style={{
                     height: 30, padding: "0 14px", borderRadius: 999, fontSize: 12, fontWeight: 800,
                     cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
@@ -1787,125 +1863,463 @@ export default function V20Realtime() {
         </Card>
       </div>
 
-      {/* 一键批量采纳 AI 建议：人工拍板二次确认弹窗 */}
-      {batchModalOpen && aiBucket && aiBucket.highItems.length > 0 && (
-        <div
-          onClick={() => setBatchModalOpen(false)}
-          style={{
-            position: "fixed", inset: 0, zIndex: 9995,
-            backgroundColor: "rgba(15, 23, 42, 0.54)", backdropFilter: "blur(5px)",
-            display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
-          }}
-        >
+      {/* 一键批量采纳 AI 建议：可决策级证据核验弹层 */}
+      {batchModalOpen && aiBucket && aiBucket.highItems.length > 0 && (() => {
+        const totalN = aiBucket.highItems.length
+        const allSelected = batchSelectedCount === totalN && totalN > 0
+        const excludedCount = totalN - batchSelectedCount
+        const caseById = new Map(caseRows.map(c => [c.id, c]))
+        const clueById = new Map(clueRows.map(cl => [cl.id, cl]))
+
+        const tabTitle =
+          aiBucket.tab === "verify"
+            ? "批量核查结案 · 证据核验确认"
+            : aiBucket.tab === "accept"
+              ? "批量受理派发 · 证据核验确认"
+              : "批量识别初筛 · 证据核验确认"
+
+        const tabTip =
+          aiBucket.tab === "verify"
+            ? "核对整改前后双图与处置说明；存疑项取消勾选即可剔除"
+            : aiBucket.tab === "accept"
+              ? "核对现场抓拍与拟派发承办单位；存疑项取消勾选即可剔除"
+              : "核对发生中与当前相机对比图及去向；存疑项取消勾选即可剔除"
+
+        return (
           <div
-            onClick={e => e.stopPropagation()}
+            onClick={() => setBatchModalOpen(false)}
             style={{
-              width: "100%", maxWidth: 640, maxHeight: "82vh",
-              backgroundColor: T.panelSolid, borderRadius: 16,
-              border: `1px solid ${withAlpha(T.accent, 0.32)}`,
-              boxShadow: "0 24px 64px rgba(15, 23, 42, 0.28)",
-              display: "flex", flexDirection: "column", overflow: "hidden",
+              position: "fixed", inset: 0, zIndex: 9995,
+              backgroundColor: "rgba(15, 23, 42, 0.56)", backdropFilter: "blur(5px)",
+              display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
             }}
           >
             <div
+              onClick={e => e.stopPropagation()}
               style={{
-                padding: "14px 18px", borderBottom: `1px solid ${T.border}`,
-                background: `linear-gradient(135deg, ${withAlpha(T.primary, 0.08)}, ${withAlpha(T.accent, 0.08)})`,
-                display: "flex", alignItems: "center", gap: 10,
+                width: 780, maxWidth: "92vw", maxHeight: "86vh",
+                backgroundColor: T.panelSolid, borderRadius: 16,
+                border: `1px solid ${withAlpha(T.accent, 0.34)}`,
+                boxShadow: "0 24px 64px rgba(15, 23, 42, 0.30)",
+                display: "flex", flexDirection: "column", overflow: "hidden",
               }}
             >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 14.5, fontWeight: 800, color: T.text }}>
-                    ✦ 人工拍板确认 · 一键采纳 AI 高置信建议（{aiBucket.highItems.length} 件）
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999,
-                      color: T.accent, backgroundColor: withAlpha(T.accent, 0.12),
-                      border: `1px solid ${withAlpha(T.accent, 0.30)}`, whiteSpace: "nowrap",
-                    }}
-                  >
-                    政务人工确认留痕
-                  </span>
+              {/* 弹层顶栏 */}
+              <div
+                style={{
+                  padding: "14px 18px", borderBottom: `1px solid ${T.border}`,
+                  background: `linear-gradient(135deg, ${withAlpha(T.primary, 0.08)}, ${withAlpha(T.accent, 0.08)})`,
+                  display: "flex", alignItems: "center", gap: 10, flexShrink: 0,
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 15, fontWeight: 800, color: T.text }}>
+                      ✦ {tabTitle}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999,
+                        color: T.accent, backgroundColor: withAlpha(T.accent, 0.12),
+                        border: `1px solid ${withAlpha(T.accent, 0.30)}`, whiteSpace: "nowrap",
+                      }}
+                    >
+                      政务人工确认留痕
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: T.textSub, marginTop: 4 }}>
+                    AI 仅提供初筛与研判建议，请逐条核验证据卡后拍板；未勾选的存疑项将留在列表供人工单独复核。
+                  </div>
                 </div>
-                <div style={{ fontSize: 11.5, color: T.textSub, marginTop: 4 }}>
-                  AI 仅提供初筛与研判建议，请核对以下拟批量执行的案号与流转动作，确认后将以当前账号名义留痕办结。
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(false)}
+                  style={{ border: "none", background: "transparent", color: T.textMuted, fontSize: 20, cursor: "pointer", lineHeight: 1, padding: "0 4px" }}
+                >×</button>
               </div>
-              <button
-                type="button"
-                onClick={() => setBatchModalOpen(false)}
-                style={{ border: "none", background: "transparent", color: T.textMuted, fontSize: 20, cursor: "pointer", lineHeight: 1, padding: "0 4px" }}
-              >×</button>
-            </div>
 
-            <div style={{ flex: 1, overflowY: "auto", padding: "12px 18px" }}>
-              <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden" }}>
-                <div
+              {/* 顶部全选 / 取消全选控制条 */}
+              <div
+                style={{
+                  padding: "9px 18px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card2,
+                  display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flexShrink: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBatchSelectedIds(
+                      allSelected ? new Set() : new Set(aiBucket.highItems.map(x => x.id)),
+                    )
+                  }
                   style={{
-                    display: "grid", gridTemplateColumns: "118px 110px 84px 1fr", gap: 10,
-                    padding: "8px 12px", backgroundColor: T.card2, borderBottom: `1px solid ${T.border}`,
-                    fontSize: 11, fontWeight: 700, color: T.textMuted,
+                    height: 26, padding: "0 10px", borderRadius: 6, fontSize: 11.5, fontWeight: 700,
+                    cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5,
+                    color: allSelected ? T.textSub : T.primary,
+                    backgroundColor: allSelected ? T.card : withAlpha(T.primary, 0.10),
+                    border: `1px solid ${allSelected ? T.border : withAlpha(T.primary, 0.35)}`,
                   }}
                 >
-                  <span>{aiBucket.tab === "recognition" ? "线索号" : "案号"}</span>
-                  <span>事件小类</span>
-                  <span>AI 置信度</span>
-                  <span>拟执行流转动作</span>
-                </div>
-                {aiBucket.highItems.map(item => (
-                  <div
-                    key={item.id}
+                  {allSelected ? "取消全选" : "全选"}
+                </button>
+                <span style={{ fontSize: 12, fontWeight: 700, color: T.text, fontFamily: T.mono }}>
+                  已选 <span style={{ color: batchSelectedCount > 0 ? T.primary : T.red }}>{batchSelectedCount}</span> / {totalN} 件
+                </span>
+                {excludedCount > 0 && (
+                  <span
                     style={{
-                      display: "grid", gridTemplateColumns: "118px 110px 84px 1fr", gap: 10, alignItems: "center",
-                      padding: "9px 12px", borderBottom: `1px solid ${T.border}`, fontSize: 12,
+                      fontSize: 11, fontWeight: 700, padding: "1px 8px", borderRadius: 999,
+                      color: T.amber, backgroundColor: withAlpha(T.amber, 0.12),
+                      border: `1px solid ${withAlpha(T.amber, 0.30)}`,
                     }}
                   >
-                    <span style={{ fontFamily: T.mono, fontWeight: 700, color: T.primary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.id}</span>
-                    <span style={{ fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.minor}</span>
-                    <div><AiBadge pct={item.confidence} /></div>
-                    <span style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.45 }}>{item.actionText}</span>
-                  </div>
-                ))}
+                    已剔除 {excludedCount} 件存疑项
+                  </span>
+                )}
+                <span style={{ flex: 1 }} />
+                <span style={{ fontSize: 11, color: T.textMuted }}>{tabTip}</span>
+              </div>
+
+              {/* 可滚动决策证据卡列表区 */}
+              <div
+                style={{
+                  maxHeight: "56vh", overflowY: "auto", padding: "12px 18px",
+                  display: "flex", flexDirection: "column", gap: 10,
+                }}
+              >
+                {aiBucket.highItems.map(item => {
+                  const checked = batchSelectedIds.has(item.id)
+
+                  /* ── 待核查（verify 批量结案）证据卡 ── */
+                  if (aiBucket.tab === "verify") {
+                    const c = caseById.get(item.id)
+                    if (!c) return null
+                    const lastRound = c.rounds[c.rounds.length - 1]
+                    const beforeImg = c.sources[0]?.imgs?.[0] || eventImage(c.type.minor, "during")
+                    const afterImg = lastRound?.imgs?.[0] || eventImage(c.type.minor, "after")
+                    const hasCam = !!c.camera
+                    const verifyBasis = hasCam ? "同机位复核原位已恢复常态" : "无相机图文语义核验通过"
+
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: "flex", alignItems: "center", gap: 11, padding: "10px 12px",
+                          borderRadius: 11, transition: "all 0.16s ease",
+                          border: `1px solid ${checked ? withAlpha(T.primary, 0.32) : T.border}`,
+                          backgroundColor: checked ? T.card : T.card2,
+                          opacity: checked ? 1 : 0.56,
+                          boxShadow: checked ? "0 3px 12px rgba(22,45,77,0.06)" : "none",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleBatchSelect(item.id)}
+                          aria-label={`选择案件 ${c.id}`}
+                          style={{ width: 16, height: 16, cursor: "pointer", accentColor: T.primary, flexShrink: 0 }}
+                        />
+                        {/* 左侧：发生中 → 相机最新/处置后 双图并排 */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+                          <EvidenceThumb url={beforeImg} label="发生中" badgeColor="rgba(228,94,88,0.88)" />
+                          <span style={{ fontSize: 13, fontWeight: 800, color: T.textMuted, lineHeight: 1 }}>→</span>
+                          <EvidenceThumb
+                            url={afterImg}
+                            label={hasCam ? "相机最新" : "处置后"}
+                            badgeColor="rgba(22,163,74,0.88)"
+                          />
+                        </div>
+                        {/* 中部：案号 + 小类 + 位置 + 承办单位 + 最新一轮处置说明 */}
+                        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                            <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 800, color: T.primary, whiteSpace: "nowrap" }}>{c.id}</span>
+                            <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {c.type.minor}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            📍 {c.locationDesc} · {orgName(t, c.orgId)}
+                          </div>
+                          <div
+                            title={lastRound?.note || "已按标准完成现场处置"}
+                            style={{
+                              fontSize: 11, color: T.textMuted,
+                              overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                            }}
+                          >
+                            处置说明：{lastRound?.note || "已按标准完成现场处置并回传"}
+                          </div>
+                        </div>
+                        {/* 右侧：AI 视觉复核依据标签 + 置信度徽标 */}
+                        <div style={{ width: 184, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
+                          <AiBadge pct={item.confidence} />
+                          <span
+                            style={{
+                              fontSize: 10.5, fontWeight: 700, padding: "2px 8px", borderRadius: 5,
+                              color: T.green, backgroundColor: withAlpha(T.green, 0.10),
+                              border: `1px solid ${withAlpha(T.green, 0.28)}`,
+                              whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis",
+                            }}
+                            title={verifyBasis}
+                          >
+                            ✓ {verifyBasis}
+                          </span>
+                        </div>
+                        {/* 末尾：查看详情 › */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBatchModalOpen(false)
+                            openDetail("verify", c)
+                          }}
+                          style={{
+                            flexShrink: 0, height: 28, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700,
+                            cursor: "pointer", color: T.primary, backgroundColor: withAlpha(T.primary, 0.08),
+                            border: `1px solid ${withAlpha(T.primary, 0.28)}`, whiteSpace: "nowrap",
+                          }}
+                        >
+                          查看详情 ›
+                        </button>
+                      </div>
+                    )
+                  }
+
+                  /* ── 待立案（accept 批量派发）证据卡 ── */
+                  if (aiBucket.tab === "accept") {
+                    const c = caseById.get(item.id)
+                    if (!c) return null
+                    const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
+                    const targetOrg = orgName(t, m.org)
+                    const targetPost = m.post && m.post !== "—" ? m.post : ""
+                    const snapImg = c.sources[0]?.imgs?.[0] || eventImage(c.type.minor, "during")
+
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: "flex", alignItems: "center", gap: 11, padding: "10px 12px",
+                          borderRadius: 11, transition: "all 0.16s ease",
+                          border: `1px solid ${checked ? withAlpha(T.primary, 0.32) : T.border}`,
+                          backgroundColor: checked ? T.card : T.card2,
+                          opacity: checked ? 1 : 0.56,
+                          boxShadow: checked ? "0 3px 12px rgba(22,45,77,0.06)" : "none",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleBatchSelect(item.id)}
+                          aria-label={`选择案件 ${c.id}`}
+                          style={{ width: 16, height: 16, cursor: "pointer", accentColor: T.primary, flexShrink: 0 }}
+                        />
+                        {/* 左侧：现场抓拍缩略图 */}
+                        <EvidenceThumb url={snapImg} label="现场抓拍" badgeColor="rgba(50,109,255,0.88)" />
+                        {/* 中部：案号 + 小类 + 等级 + 发生位置 + 来源渠道 */}
+                        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                            <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 800, color: T.primary, whiteSpace: "nowrap" }}>{c.id}</span>
+                            <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {c.type.minor}
+                            </span>
+                            <LevelTag level={c.level} />
+                          </div>
+                          <div style={{ fontSize: 11, color: T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            📍 {c.locationDesc}
+                          </div>
+                          <div style={{ fontSize: 10.5, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            来源渠道：{c.source}{c.camera ? ` · ${c.camera}` : ""}
+                          </div>
+                        </div>
+                        {/* 右侧：拟派发承办单位 & 默认承接岗位（蓝色加粗）+ 命中规则摘要 */}
+                        <div style={{ width: 224, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
+                            <AiBadge pct={item.confidence} />
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 12, fontWeight: 800, color: T.primary, textAlign: "right",
+                              overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%",
+                            }}
+                            title={`拟派发：${targetOrg}${targetPost ? ` · ${targetPost}` : ""}`}
+                          >
+                            → {targetOrg}{targetPost ? ` · ${targetPost}` : ""}
+                          </div>
+                          <div
+                            title={m.ruleSummary}
+                            style={{
+                              fontSize: 10.5, color: T.textMuted, textAlign: "right",
+                              overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%",
+                            }}
+                          >
+                            {m.ruleSummary}
+                          </div>
+                        </div>
+                        {/* 末尾：查看详情 › */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBatchModalOpen(false)
+                            openDetail("accept", c)
+                          }}
+                          style={{
+                            flexShrink: 0, height: 28, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700,
+                            cursor: "pointer", color: T.primary, backgroundColor: withAlpha(T.primary, 0.08),
+                            border: `1px solid ${withAlpha(T.primary, 0.28)}`, whiteSpace: "nowrap",
+                          }}
+                        >
+                          查看详情 ›
+                        </button>
+                      </div>
+                    )
+                  }
+
+                  /* ── 全量识别（recognition 批量初筛）证据卡 ── */
+                  const cl = clueById.get(item.id)
+                  if (!cl) return null
+                  const m = matchDispatchRule(
+                    t,
+                    cl.source ?? "摄像头识别",
+                    { category: cl.category || cl.major, major: cl.major, minor: cl.minor },
+                    cl.spatialUnit,
+                  )
+                  const isDissipated = cl.sceneState === "已消散"
+                  const duringImg = cl.imgs?.[0] || eventImage(cl.minor, "during")
+                  const liveImg = cl.camera
+                    ? eventImage(cl.minor, isDissipated ? "after" : "during")
+                    : isDissipated
+                      ? eventImage(cl.minor, "after")
+                      : null
+                  const routeLabel = isDissipated
+                    ? "已消散 → 判无效归档"
+                    : isLocalLoopPath(m.path)
+                      ? `判有效 → 派发${orgName(t, m.org)}`
+                      : "判有效 → 转入待受理"
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 11, padding: "10px 12px",
+                        borderRadius: 11, transition: "all 0.16s ease",
+                        border: `1px solid ${checked ? withAlpha(T.primary, 0.32) : T.border}`,
+                        backgroundColor: checked ? T.card : T.card2,
+                        opacity: checked ? 1 : 0.56,
+                        boxShadow: checked ? "0 3px 12px rgba(22,45,77,0.06)" : "none",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleBatchSelect(item.id)}
+                        aria-label={`选择线索 ${cl.id}`}
+                        style={{ width: 16, height: 16, cursor: "pointer", accentColor: T.primary, flexShrink: 0 }}
+                      />
+                      {/* 左侧：发生中 → 当前相机 双图缩略对比 */}
+                      <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+                        <EvidenceThumb url={duringImg} label="发生中" badgeColor="rgba(228,94,88,0.88)" />
+                        <span style={{ fontSize: 13, fontWeight: 800, color: T.textMuted, lineHeight: 1 }}>→</span>
+                        <EvidenceThumb
+                          url={liveImg}
+                          label={isDissipated ? "当前·已消散" : "当前相机"}
+                          badgeColor={isDissipated ? "rgba(22,163,74,0.88)" : "rgba(50,109,255,0.86)"}
+                        />
+                      </div>
+                      {/* 中部：线索号 + 事件小类 + 发生位置 + 采集相机 */}
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 800, color: T.primary, whiteSpace: "nowrap" }}>{cl.id}</span>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {cl.minor}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          📍 {cl.locationDesc}
+                        </div>
+                        <div style={{ fontSize: 10.5, color: T.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          采集相机：{cl.camera || cl.source || "人工上报"}
+                        </div>
+                      </div>
+                      {/* 右侧：AI 拟执行去向 + 置信度 */}
+                      <div style={{ width: 184, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
+                        <AiBadge pct={item.confidence} />
+                        <span
+                          title={routeLabel}
+                          style={{
+                            fontSize: 10.5, fontWeight: 700, padding: "2px 8px", borderRadius: 5,
+                            color: isDissipated ? T.amber : T.primary,
+                            backgroundColor: withAlpha(isDissipated ? T.amber : T.primary, 0.10),
+                            border: `1px solid ${withAlpha(isDissipated ? T.amber : T.primary, 0.28)}`,
+                            whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis",
+                          }}
+                        >
+                          {routeLabel}
+                        </span>
+                      </div>
+                      {/* 末尾：查看详情 › */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBatchModalOpen(false)
+                          setClueId(cl.id)
+                        }}
+                        style={{
+                          flexShrink: 0, height: 28, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700,
+                          cursor: "pointer", color: T.primary, backgroundColor: withAlpha(T.primary, 0.08),
+                          border: `1px solid ${withAlpha(T.primary, 0.28)}`, whiteSpace: "nowrap",
+                        }}
+                      >
+                        查看详情 ›
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* 底部确认栏 */}
+              <div
+                style={{
+                  padding: "12px 18px", borderTop: `1px solid ${T.border}`, backgroundColor: T.card2,
+                  display: "flex", alignItems: "center", gap: 10, flexShrink: 0,
+                }}
+              >
+                <span style={{ fontSize: 11, color: T.textMuted, flex: 1 }}>
+                  经办人：{me?.name ?? "当前账号"} · 仅对已选 {batchSelectedCount} 件执行流转并写入案件全程留痕时间线
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(false)}
+                  style={{
+                    height: 34, padding: "0 16px", borderRadius: 8, fontSize: 12.5, fontWeight: 700,
+                    cursor: "pointer", color: T.textSub, backgroundColor: T.card, border: `1px solid ${T.border}`,
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={batchSelectedCount === 0}
+                  onClick={handleConfirmBatchAi}
+                  style={{
+                    height: 34, padding: "0 18px", borderRadius: 8, fontSize: 12.5, fontWeight: 800,
+                    cursor: batchSelectedCount === 0 ? "not-allowed" : "pointer",
+                    color: batchSelectedCount === 0 ? T.textMuted : "#fff",
+                    border: batchSelectedCount === 0 ? `1px solid ${T.border}` : "none",
+                    background: batchSelectedCount === 0
+                      ? T.card
+                      : `linear-gradient(135deg, ${T.primary}, ${T.accent})`,
+                    boxShadow: batchSelectedCount === 0
+                      ? "none"
+                      : `0 6px 18px ${withAlpha(T.primary, 0.32)}`,
+                    opacity: batchSelectedCount === 0 ? 0.65 : 1,
+                  }}
+                >
+                  ✓ 确认采纳已选（{batchSelectedCount} 件）
+                </button>
               </div>
             </div>
-
-            <div
-              style={{
-                padding: "12px 18px", borderTop: `1px solid ${T.border}`, backgroundColor: T.card2,
-                display: "flex", alignItems: "center", gap: 10,
-              }}
-            >
-              <span style={{ fontSize: 11, color: T.textMuted, flex: 1 }}>
-                经办人：{me?.name ?? "当前账号"} · 所有流转记录均写入案件全程留痕时间线
-              </span>
-              <button
-                type="button"
-                onClick={() => setBatchModalOpen(false)}
-                style={{
-                  height: 34, padding: "0 16px", borderRadius: 8, fontSize: 12.5, fontWeight: 700,
-                  cursor: "pointer", color: T.textSub, backgroundColor: T.card, border: `1px solid ${T.border}`,
-                }}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmBatchAi}
-                style={{
-                  height: 34, padding: "0 18px", borderRadius: 8, fontSize: 12.5, fontWeight: 800,
-                  cursor: "pointer", color: "#fff", border: "none",
-                  background: `linear-gradient(135deg, ${T.primary}, ${T.accent})`,
-                  boxShadow: `0 6px 18px ${withAlpha(T.primary, 0.32)}`,
-                }}
-              >
-                ✓ 确认批量采纳（{aiBucket.highItems.length} 件）
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }

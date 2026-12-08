@@ -264,6 +264,7 @@ function ArchiveCompareStage({
   split,
   onSplitChange,
   showMappedBox,
+  leftHasCamera = true,
   showAiDiff = true,
   hasResidualRisk = false,
   onZoomImg,
@@ -280,6 +281,7 @@ function ArchiveCompareStage({
   split: number
   onSplitChange: (pct: number) => void
   showMappedBox: boolean
+  leftHasCamera?: boolean
   showAiDiff?: boolean
   hasResidualRisk?: boolean
   onZoomImg: (src: string) => void
@@ -319,7 +321,7 @@ function ArchiveCompareStage({
               onError={handleImgError}
               style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
             />
-            {item.isLeft && (
+            {item.isLeft && leftHasCamera && showAiDiff && (
               <div
                 style={{
                   position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
@@ -335,21 +337,21 @@ function ArchiveCompareStage({
                 </span>
               </div>
             )}
-            {!item.isLeft && showAiDiff ? (
+            {!item.isLeft && showAiDiff && showMappedBox ? (
               <>
                 <div
                   style={{
                     position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
                     border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
-                    backgroundColor: "rgba(16,185,129,0.20)",
-                    backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
+                    backgroundColor: "rgba(16,185,129,0.18)",
+                    backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.28) 0px, rgba(16,185,129,0.28) 5px, transparent 5px, transparent 10px)",
                   }}
                 >
                   <span style={{
                     position: "absolute", top: -21, left: -2, padding: "1px 6px", borderRadius: 4,
                     backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                   }}>
-                    ✓ 原识别区已消除 (-96%)
+                    ✓ 原识别位已恢复常态
                   </span>
                 </div>
                 {hasResidualRisk && (
@@ -365,7 +367,7 @@ function ArchiveCompareStage({
                       position: "absolute", top: -21, left: -2, padding: "1px 6px", borderRadius: 4,
                       backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                     }}>
-                      ⚠️ 疑似残留 1 处
+                      ⚠️ 复检疑似残留
                     </span>
                   </div>
                 )}
@@ -381,11 +383,24 @@ function ArchiveCompareStage({
                   <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
                   <span>
                     {hasResidualRisk
-                      ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
-                      : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+                      ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
+                      : "AI 同机位复核：原识别位目标已消失，路面恢复常态"}
                   </span>
                 </div>
               </>
+            ) : !item.isLeft && showAiDiff && !showMappedBox ? (
+              <div style={{
+                position: "absolute", bottom: 32, left: 8, right: 8,
+                padding: "3px 8px", borderRadius: 6, pointerEvents: "none",
+                backgroundColor: "rgba(15,23,42,0.82)",
+                backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                border: "1px solid rgba(16,185,129,0.50)",
+                color: "#F8FAFC", fontSize: 10, fontWeight: 600,
+                display: "inline-flex", alignItems: "center", gap: 4,
+              }}>
+                <span style={{ color: "#34D399", fontWeight: 800 }}>✦</span>
+                <span>AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理</span>
+              </div>
             ) : !item.isLeft && showMappedBox ? (
               <div
                 style={{
@@ -397,7 +412,7 @@ function ArchiveCompareStage({
                   position: "absolute", top: -19, left: -2, padding: "1px 6px", borderRadius: 4,
                   backgroundColor: "rgba(16,185,129,0.92)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                 }}>
-                  原问题位已消除
+                  原识别位已恢复常态
                 </span>
               </div>
             ) : null}
@@ -451,15 +466,16 @@ function ArchiveCompareStage({
         draggable={false}
         style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
       />
-      {showAiDiff ? (
+      {/* 仅同机位固定相机（showMappedBox）允许在右侧映射原坐标框；非同机位手机实拍严禁叠框 */}
+      {showMappedBox && showAiDiff ? (
         <>
           <div
             style={{
               position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
               border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
-              backgroundColor: "rgba(16,185,129,0.20)",
-              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
-              boxShadow: "inset 0 0 12px rgba(16,185,129,0.22)",
+              backgroundColor: "rgba(16,185,129,0.18)",
+              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.28) 0px, rgba(16,185,129,0.28) 5px, transparent 5px, transparent 10px)",
+              boxShadow: "inset 0 0 12px rgba(16,185,129,0.20)",
             }}
           >
             <span style={{
@@ -467,7 +483,7 @@ function ArchiveCompareStage({
               backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
               boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
             }}>
-              ✓ 原识别区已消除 (-96%)
+              ✓ 原识别位已恢复常态
             </span>
           </div>
           {hasResidualRisk && (
@@ -484,7 +500,7 @@ function ArchiveCompareStage({
                 backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                 boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
               }}>
-                ⚠️ 疑似残留 1 处
+                ⚠️ 复检疑似残留
               </span>
             </div>
           )}
@@ -500,7 +516,7 @@ function ArchiveCompareStage({
             position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
             backgroundColor: "rgba(16,185,129,0.92)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
           }}>
-            原识别位已消除
+            原识别位已恢复常态
           </span>
         </div>
       ) : null}
@@ -514,20 +530,22 @@ function ArchiveCompareStage({
           draggable={false}
           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
         />
-        <div
-          style={{
-            position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-            border: "2.2px solid #EF4444", borderRadius: 5,
-            boxShadow: "inset 0 0 14px rgba(239,68,68,0.24)",
-          }}
-        >
-          <span style={{
-            position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
-            backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-          }}>
-            {eventMinor}
-          </span>
-        </div>
+        {leftHasCamera && showMappedBox && (
+          <div
+            style={{
+              position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+              border: "2.2px solid #EF4444", borderRadius: 5,
+              boxShadow: "inset 0 0 14px rgba(239,68,68,0.24)",
+            }}
+          >
+            <span style={{
+              position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
+              backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+            }}>
+              {eventMinor}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* 左右图源标签与时间戳 */}
@@ -544,7 +562,7 @@ function ArchiveCompareStage({
         {rightLabel}
       </span>
 
-      {/* 底部量化视觉推理条（位于原标签上方，不遮挡原标签） */}
+      {/* 底部 AI 复核磨砂芯片（严禁虚假百分比；同机位 vs 跨视角严格区分） */}
       {showAiDiff && (
         <div
           style={{
@@ -552,18 +570,20 @@ function ArchiveCompareStage({
             padding: "4px 10px", borderRadius: 7, pointerEvents: "none",
             backgroundColor: "rgba(15,23,42,0.82)",
             backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-            border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
+            border: showMappedBox && hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
             color: "#F8FAFC", fontSize: 11, fontWeight: 600,
             display: "inline-flex", alignItems: "center", gap: 6,
             boxShadow: "0 4px 14px rgba(15,23,42,0.36)",
             maxWidth: "calc(100% - 20px)",
           }}
         >
-          <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
+          <span style={{ color: showMappedBox && hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
           <span>
-            {hasResidualRisk
-              ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
-              : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+            {showMappedBox
+              ? hasResidualRisk
+                ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
+                : "AI 同机位复核：原识别位目标已消失，路面恢复常态"
+              : "AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理"}
           </span>
         </div>
       )}
@@ -624,15 +644,17 @@ function ArchiveDetailDrawer({
     c.fieldReturns.length > 0 ||
     ((c.result === "CLOSED" || c.result === "LOCAL_CLOSED") && c.closeKind !== "自然消散" && hasCamera)
 
-  const [compareMode, setCompareMode] = useState<"slider" | "side">(hasCamera ? "slider" : "side")
-  const [rightSource, setRightSource] = useState<"camera" | "dispose" | "field">(
+  const initialRightSource: "camera" | "dispose" | "field" =
     hasCamera && c.rounds.length === 0
       ? "camera"
       : c.rounds.length > 0
         ? "dispose"
         : c.fieldReturns.length > 0
           ? "field"
-          : "camera",
+          : "camera"
+  const [rightSource, setRightSource] = useState<"camera" | "dispose" | "field">(initialRightSource)
+  const [compareMode, setCompareMode] = useState<"slider" | "side">(
+    hasCamera && initialRightSource === "camera" ? "slider" : "side",
   )
   const [selectedRoundNo, setSelectedRoundNo] = useState<number>(Math.max(1, c.rounds.length))
   const [splitPct, setSplitPct] = useState(50)
@@ -642,6 +664,17 @@ function ArchiveDetailDrawer({
   const [zoomCompareOpen, setZoomCompareOpen] = useState(false)
   const [traceTab, setTraceTab] = useState<"rounds" | "sources">("rounds")
   const hasResidualRisk = c.returnedCount > 0 && c.status !== "ENDED"
+  const isSameCamera = rightSource === "camera" && hasCamera
+
+  // 切换右侧图源：切到非同机位手机实拍（处置图/外场图）时自动切为并排双图，避免卷帘错位
+  const switchRightSource = (target: "camera" | "dispose" | "field") => {
+    setRightSource(target)
+    if (target === "camera" && hasCamera) {
+      setCompareMode("slider")
+    } else {
+      setCompareMode("side")
+    }
+  }
 
   // SLA 账本统一走 slaSummary：自然总历时 / 有效办理耗时 / 暂停扣除与明细
   const sla = slaSummary(c)
@@ -758,7 +791,7 @@ function ArchiveDetailDrawer({
                 {hasCamera && (
                   <button
                     type="button"
-                    onClick={() => setRightSource("camera")}
+                    onClick={() => switchRightSource("camera")}
                     style={pillSwitchStyle(rightSource === "camera")}
                   >
                     相机结案图
@@ -767,7 +800,7 @@ function ArchiveDetailDrawer({
                 {c.rounds.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setRightSource("dispose")}
+                    onClick={() => switchRightSource("dispose")}
                     style={pillSwitchStyle(rightSource === "dispose")}
                   >
                     处置上传图
@@ -776,14 +809,14 @@ function ArchiveDetailDrawer({
                 {c.fieldReturns.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setRightSource("field")}
+                    onClick={() => switchRightSource("field")}
                     style={pillSwitchStyle(rightSource === "field")}
                   >
                     外场实勘图
                   </button>
                 )}
                 <span style={{ width: 1, height: 14, background: "var(--border)", margin: "0 2px" }} />
-                {/* AI 视觉比对层开关 */}
+                {/* AI 比对层开关（区分同机位 vs 跨视角） */}
                 <button
                   type="button"
                   onClick={() => setAiDiffOverlay(v => !v)}
@@ -794,20 +827,24 @@ function ArchiveDetailDrawer({
                     color: aiDiffOverlay ? "#059669" : "var(--muted-foreground)",
                   }}
                 >
-                  ✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}
+                  {isSameCamera
+                    ? `✦ AI 同机位比对层：${aiDiffOverlay ? "开" : "关"}`
+                    : `✦ AI 跨视角核验：${aiDiffOverlay ? "开" : "关"}`}
                 </button>
-                {/* 拖拉 / 并排切换 */}
-                <button
-                  type="button"
-                  onClick={() => setCompareMode("slider")}
-                  style={pillSwitchStyle(compareMode === "slider")}
-                >
-                  ↔ 拖拉对比
-                </button>
+                {/* 拖拉 / 并排切换（无相机时锁定并排双图） */}
+                {hasCamera && (
+                  <button
+                    type="button"
+                    onClick={() => setCompareMode("slider")}
+                    style={pillSwitchStyle(compareMode === "slider")}
+                  >
+                    ↔ 拖拉对比
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCompareMode("side")}
-                  style={pillSwitchStyle(compareMode === "side")}
+                  style={pillSwitchStyle(compareMode === "side" || !hasCamera)}
                 >
                   ▥ 并排对比
                 </button>
@@ -864,15 +901,16 @@ function ArchiveDetailDrawer({
             <ArchiveCompareStage
               leftUrl={occurUrl}
               rightUrl={effectiveRightUrl}
-              leftLabel="发生中"
+              leftLabel={hasCamera ? "发生中" : "上报发生原图"}
               rightLabel={effectiveRightLabel}
               eventMinor={c.type.minor}
               leftTime={fmtTime(c.createdAt)}
               rightTime={effectiveRightTime}
-              mode={compareMode}
+              mode={hasCamera ? compareMode : "side"}
               split={splitPct}
               onSplitChange={setSplitPct}
-              showMappedBox={rightSource === "camera" && hasCamera}
+              showMappedBox={isSameCamera}
+              leftHasCamera={hasCamera}
               showAiDiff={aiDiffOverlay}
               hasResidualRisk={hasResidualRisk}
               onZoomImg={src => setViewer(src)}
@@ -907,7 +945,7 @@ function ArchiveDetailDrawer({
                 onError={handleImgError}
                 style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
               />
-              {(!hasCamera || singleStage === "during") && (
+              {hasCamera && singleStage === "during" && (
                 <div style={{
                   position: "absolute", left: "42%", top: "40%", width: "22%", height: "28%",
                   border: "2px solid #EF4444", borderRadius: 5, pointerEvents: "none",
@@ -1075,7 +1113,7 @@ function ArchiveDetailDrawer({
                           v="ghost"
                           sm
                           onClick={() => {
-                            setRightSource("dispose")
+                            switchRightSource("dispose")
                             setSelectedRoundNo(r.round)
                           }}
                           style={{ marginLeft: "auto" }}
@@ -1103,7 +1141,7 @@ function ArchiveDetailDrawer({
                     <Tag c="#FF7A42">外场核查实勘</Tag>
                     <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>{fmtTime(fr.at)} · {fr.byName}</span>
                     {fr.imgs.length > 0 && (
-                      <Btn v="ghost" sm onClick={() => setRightSource("field")} style={{ marginLeft: "auto" }}>
+                      <Btn v="ghost" sm onClick={() => switchRightSource("field")} style={{ marginLeft: "auto" }}>
                         在上方对照查看
                       </Btn>
                     )}
@@ -1157,10 +1195,12 @@ function ArchiveDetailDrawer({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <div>
                 <div style={{ fontSize: 15, fontWeight: 800, color: "var(--foreground)" }}>
-                  对照放大看 · 发生中 vs {effectiveRightLabel}
+                  对照放大看 · {hasCamera ? "发生中" : "上报发生原图"} vs {effectiveRightLabel}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 2 }}>
-                  左右拖动中间分割线，左侧看发生中画面，右侧看结案/处置后画面。
+                  {isSameCamera
+                    ? "左右拖动中间分割线，左侧看发生中画面，右侧看同机位结案画面。"
+                    : "非同机位手机实拍采用高清并排双图对照，不映射固定相机坐标框。"}
                 </div>
               </div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -1174,7 +1214,9 @@ function ArchiveDetailDrawer({
                     color: aiDiffOverlay ? "#059669" : "var(--muted-foreground)",
                   }}
                 >
-                  ✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}
+                  {isSameCamera
+                    ? `✦ AI 同机位比对层：${aiDiffOverlay ? "开" : "关"}`
+                    : `✦ AI 跨视角核验：${aiDiffOverlay ? "开" : "关"}`}
                 </button>
                 <Btn v="ghost" sm onClick={() => setZoomCompareOpen(false)}>关闭</Btn>
               </div>
@@ -1182,15 +1224,16 @@ function ArchiveDetailDrawer({
             <ArchiveCompareStage
               leftUrl={occurUrl}
               rightUrl={effectiveRightUrl}
-              leftLabel="发生中"
+              leftLabel={hasCamera ? "发生中" : "上报发生原图"}
               rightLabel={effectiveRightLabel}
               eventMinor={c.type.minor}
               leftTime={fmtTime(c.createdAt)}
               rightTime={effectiveRightTime}
-              mode="slider"
+              mode={isSameCamera ? "slider" : "side"}
               split={splitPct}
               onSplitChange={setSplitPct}
-              showMappedBox={rightSource === "camera" && hasCamera}
+              showMappedBox={isSameCamera}
+              leftHasCamera={hasCamera}
               showAiDiff={aiDiffOverlay}
               hasResidualRisk={hasResidualRisk}
               onZoomImg={src => setViewer(src)}

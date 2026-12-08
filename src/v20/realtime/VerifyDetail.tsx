@@ -74,14 +74,15 @@ function ImgPicker({ selected, onToggle }: { selected: string[]; onToggle: (u: s
 }
 
 /* ═════════════════════ 同机位卷帘拖拉对比组件（Before / After Slider） ═════════════════════ */
-// 1:1 对齐测试环境：左侧看发生中（实线红框），右侧看现在（同坐标映射红色虚线框 / AI 视觉差异比对蒙版），中间白色分割线带 ↔ 拖动手柄
+// 仅同机位固定相机最新帧允许映射原识别坐标框；非同机位手机实拍严禁叠加坐标框，仅展示跨视角语义核验提示
 function BeforeAfterSlider({
   leftUrl,
   rightUrl,
   leftLabel,
   rightLabel,
   eventMinor,
-  showMappedBox = true,
+  isSameCamera = false,
+  leftHasCamera = true,
   showAiDiff = true,
   hasResidualRisk = false,
   height = 256,
@@ -93,7 +94,8 @@ function BeforeAfterSlider({
   leftLabel: string
   rightLabel: string
   eventMinor: string
-  showMappedBox?: boolean
+  isSameCamera?: boolean
+  leftHasCamera?: boolean
   showAiDiff?: boolean
   hasResidualRisk?: boolean
   height?: number
@@ -143,17 +145,17 @@ function BeforeAfterSlider({
         style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", pointerEvents: "none" }}
       />
 
-      {/* 右侧 AI 视觉差异比对蒙版（Visual Diff Overlay）或原同坐标映射虚线框 */}
-      {showAiDiff ? (
+      {/* 右侧同机位固定相机坐标映射层（仅 isSameCamera 为真时允许叠加，严禁对非同机位手机实拍叠框） */}
+      {isSameCamera && showAiDiff ? (
         <>
-          {/* 已清除区域蒙版：翠绿色半透明斜纹网格 */}
+          {/* 原识别位翠绿半透明虚线参考框 */}
           <div
             style={{
               position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
               border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
-              backgroundColor: "rgba(16,185,129,0.20)",
-              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
-              boxShadow: "inset 0 0 12px rgba(16,185,129,0.22)",
+              backgroundColor: "rgba(16,185,129,0.18)",
+              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.28) 0px, rgba(16,185,129,0.28) 5px, transparent 5px, transparent 10px)",
+              boxShadow: "inset 0 0 12px rgba(16,185,129,0.20)",
             }}
           >
             <span
@@ -163,11 +165,11 @@ function BeforeAfterSlider({
                 boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
               }}
             >
-              ✓ 原识别区已消除 (-96%)
+              ✓ 原识别位已恢复常态
             </span>
           </div>
 
-          {/* 疑似残留物告警框（历史退回且在办案件） */}
+          {/* 退回/争议件：单帧轻量 CV 复检疑似残留 bbox */}
           {hasResidualRisk && (
             <div
               style={{
@@ -184,12 +186,12 @@ function BeforeAfterSlider({
                   boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
                 }}
               >
-                ⚠️ 疑似残留 1 处
+                ⚠️ 复检疑似残留
               </span>
             </div>
           )}
         </>
-      ) : showMappedBox ? (
+      ) : isSameCamera ? (
         <div
           style={{
             position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
@@ -222,8 +224,8 @@ function BeforeAfterSlider({
           draggable={false}
           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
         />
-        {/* 左侧发生中实线红框 */}
-        {(showMappedBox || showAiDiff) && (
+        {/* 左侧发生中实线红框（仅固定相机抓拍件显示原识别框） */}
+        {leftHasCamera && isSameCamera && (
           <div
             style={{
               position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
@@ -261,7 +263,7 @@ function BeforeAfterSlider({
         {rightLabel}
       </span>
 
-      {/* 底部量化视觉推理条（位于原标签上方，不遮挡原标签） */}
+      {/* 底部 AI 复核磨砂芯片（严禁虚假百分比；同机位 vs 跨视角严格区分） */}
       {showAiDiff && (
         <div
           style={{
@@ -269,18 +271,20 @@ function BeforeAfterSlider({
             padding: "4px 10px", borderRadius: 7, pointerEvents: "none",
             backgroundColor: "rgba(15,23,42,0.82)",
             backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-            border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
+            border: isSameCamera && hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
             color: "#F8FAFC", fontSize: 11, fontWeight: 600,
             display: "inline-flex", alignItems: "center", gap: 6,
             boxShadow: "0 4px 14px rgba(15,23,42,0.36)",
             maxWidth: "calc(100% - 20px)",
           }}
         >
-          <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
+          <span style={{ color: isSameCamera && hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
           <span>
-            {hasResidualRisk
-              ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
-              : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+            {isSameCamera
+              ? hasResidualRisk
+                ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
+                : "AI 同机位复核：原识别位目标已消失，路面恢复常态"
+              : "AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理"}
           </span>
         </div>
       )}
@@ -344,15 +348,26 @@ export default function VerifyDetail({
 
   const hasCamera = !!cur.camera
   const [compareView, setCompareView] = useState<"slider" | "side">(hasCamera ? "slider" : "side")
-  // AI 相机上报时右侧对比源默认「相机最新」，也可一键切为「本轮处置图」或「外场核查图」进行拖拉/并排比对
+  // AI 相机上报时右侧默认「相机最新」，无绑定摄像头时默认「处置上传图」（有外场实勘时可一键切换）
   const [compareRightTarget, setCompareRightTarget] = useState<"camera" | "dispose" | "field">(
-    hasCamera ? "camera" : (cur.fieldReturns.length > 0 ? "field" : "dispose"),
+    hasCamera ? "camera" : "dispose",
   )
   const [sliderPct, setSliderPct] = useState(50)
   const [aiDiffOverlay, setAiDiffOverlay] = useState(true)
   const [zoomModalOpen, setZoomModalOpen] = useState(false)
   const [mapModalOpen, setMapModalOpen] = useState(false)
   const hasResidualRisk = cur.returnedCount > 0 && cur.status !== "ENDED"
+  const isSameCamera = compareRightTarget === "camera" && hasCamera
+
+  // 切换右侧图源：切到非同机位手机实拍（处置图/外场图）时自动切为并排双图，避免卷帘错位
+  const switchRightTarget = (target: "camera" | "dispose" | "field") => {
+    setCompareRightTarget(target)
+    if (target === "camera" && hasCamera) {
+      setCompareView("slider")
+    } else {
+      setCompareView("side")
+    }
+  }
 
   // 多轮打回与核查切换：默认选中最新一轮
   const maxRound = Math.max(1, cur.rounds.length)
@@ -371,7 +386,7 @@ export default function VerifyDetail({
   useEffect(() => {
     const hasCam = !!cur.camera
     setCompareView(hasCam ? "slider" : "side")
-    setCompareRightTarget(hasCam ? "camera" : (cur.fieldReturns.length > 0 ? "field" : "dispose"))
+    setCompareRightTarget(hasCam ? "camera" : "dispose")
     setSliderPct(50)
     setZoomModalOpen(false)
     setMapModalOpen(false)
@@ -813,12 +828,12 @@ export default function VerifyDetail({
                   {hasCamera ? "监控图片对比" : "现场图片对比（人工上报）"}
                 </span>
 
-                {/* 右侧对比源选择胶囊（仅渲染真实存在的有效图源，绝不渲染空相机占位！） */}
+                {/* 右侧对比源选择胶囊（仅渲染真实存在的有效图源，无绑定摄像头绝不渲染相机最新 Tab） */}
                 <div style={{ display: "inline-flex", gap: 4, marginLeft: 4 }}>
                   {hasCamera && (
                     <button
                       type="button"
-                      onClick={() => setCompareRightTarget("camera")}
+                      onClick={() => switchRightTarget("camera")}
                       style={{
                         padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
                         backgroundColor: compareRightTarget === "camera" ? withAlpha(T.primary, 0.12) : "transparent",
@@ -831,7 +846,7 @@ export default function VerifyDetail({
                   )}
                   <button
                     type="button"
-                    onClick={() => setCompareRightTarget("dispose")}
+                    onClick={() => switchRightTarget("dispose")}
                     style={{
                       padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
                       backgroundColor: compareRightTarget === "dispose" ? withAlpha(T.green, 0.12) : "transparent",
@@ -839,12 +854,12 @@ export default function VerifyDetail({
                       border: `1px solid ${compareRightTarget === "dispose" ? withAlpha(T.green, 0.38) : T.border}`,
                     }}
                   >
-                    发生原图 vs 处置图(第{selectedRoundNo}轮)
+                    {hasCamera ? `发生原图 vs 处置图(第${selectedRoundNo}轮)` : `上报发生原图 vs 第${selectedRoundNo}轮处置图`}
                   </button>
                   {cur.fieldReturns.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setCompareRightTarget("field")}
+                      onClick={() => switchRightTarget("field")}
                       style={{
                         padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
                         backgroundColor: compareRightTarget === "field" ? withAlpha(T.purple, 0.12) : "transparent",
@@ -852,13 +867,13 @@ export default function VerifyDetail({
                         border: `1px solid ${compareRightTarget === "field" ? withAlpha(T.purple, 0.38) : T.border}`,
                       }}
                     >
-                      发生原图 vs 外场核查图
+                      {hasCamera ? "发生原图 vs 外场核查图" : "外场实勘图对照"}
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* 交互视图切换：AI 视觉比对层开关 + 卷帘拖拉 ↔ vs 双图并排 ▥ + 对照放大看 */}
+              {/* 交互视图切换：AI 比对层开关 + （有相机时支持卷帘拖拉 ↔ vs 双图并排 ▥，无相机默认锁定并排双图） + 对照放大看 */}
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <button
                   type="button"
@@ -871,32 +886,46 @@ export default function VerifyDetail({
                     display: "inline-flex", alignItems: "center", gap: 4,
                   }}
                 >
-                  <span>✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}</span>
+                  <span>
+                    {isSameCamera
+                      ? `✦ AI 同机位比对层：${aiDiffOverlay ? "开" : "关"}`
+                      : `✦ AI 跨视角核验：${aiDiffOverlay ? "开" : "关"}`}
+                  </span>
                 </button>
-                <div style={{ display: "inline-flex", padding: 2, borderRadius: 7, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>
-                  <button
-                    type="button"
-                    onClick={() => setCompareView("slider")}
-                    style={{
-                      padding: "3px 9px", borderRadius: 5, border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer",
-                      backgroundColor: compareView === "slider" ? T.primary : "transparent",
-                      color: compareView === "slider" ? "#fff" : T.textSub,
-                    }}
-                  >
-                    ↔ 拖拉对比
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCompareView("side")}
-                    style={{
-                      padding: "3px 9px", borderRadius: 5, border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer",
-                      backgroundColor: compareView === "side" ? T.primary : "transparent",
-                      color: compareView === "side" ? "#fff" : T.textSub,
-                    }}
-                  >
-                    ▥ 并排对比
-                  </button>
-                </div>
+                {hasCamera ? (
+                  <div style={{ display: "inline-flex", padding: 2, borderRadius: 7, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>
+                    <button
+                      type="button"
+                      onClick={() => setCompareView("slider")}
+                      title={isSameCamera ? "同机位卷帘拖拉对比" : "非同机位实拍推荐使用并排对比"}
+                      style={{
+                        padding: "3px 9px", borderRadius: 5, border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer",
+                        backgroundColor: compareView === "slider" ? T.primary : "transparent",
+                        color: compareView === "slider" ? "#fff" : T.textSub,
+                      }}
+                    >
+                      ↔ 拖拉对比
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareView("side")}
+                      style={{
+                        padding: "3px 9px", borderRadius: 5, border: "none", fontSize: 11, fontWeight: 700, cursor: "pointer",
+                        backgroundColor: compareView === "side" ? T.primary : "transparent",
+                        color: compareView === "side" ? "#fff" : T.textSub,
+                      }}
+                    >
+                      ▥ 并排对比
+                    </button>
+                  </div>
+                ) : (
+                  <span style={{
+                    padding: "3px 9px", borderRadius: 7, fontSize: 11, fontWeight: 700,
+                    backgroundColor: T.card2, border: `1px solid ${T.border}`, color: T.textSub,
+                  }}>
+                    ▥ 并排双图对照
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setZoomModalOpen(true)}
@@ -910,14 +939,15 @@ export default function VerifyDetail({
               </div>
             </div>
 
-            {compareView === "slider" ? (
+            {hasCamera && compareView === "slider" ? (
               <BeforeAfterSlider
                 leftUrl={beforeUrl}
                 rightUrl={effectiveRightUrl}
-                leftLabel={hasCamera ? "发生中" : "上报发生原图"}
+                leftLabel="发生中"
                 rightLabel={effectiveRightLabel}
                 eventMinor={cur.type.minor}
-                showMappedBox={hasCamera && compareRightTarget === "camera"}
+                isSameCamera={isSameCamera}
+                leftHasCamera={hasCamera}
                 showAiDiff={aiDiffOverlay}
                 hasResidualRisk={hasResidualRisk}
                 height={258}
@@ -929,7 +959,8 @@ export default function VerifyDetail({
                 <style>{`@keyframes v20AiDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
                 <div style={{ position: "relative", height: 258, borderRadius: 10, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: "#0F172A" }}>
                   <img src={assetUrl(beforeUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                  {aiDiffOverlay && (
+                  {/* 仅固定相机抓拍件显示原识别框；无绑定摄像头人工上报严禁硬画坐标框 */}
+                  {hasCamera && aiDiffOverlay && (
                     <div style={{
                       position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
                       border: "2.2px solid #EF4444", borderRadius: 5, boxShadow: "inset 0 0 14px rgba(239,68,68,0.22)", pointerEvents: "none",
@@ -948,19 +979,19 @@ export default function VerifyDetail({
                 </div>
                 <div style={{ position: "relative", height: 258, borderRadius: 10, overflow: "hidden", border: `1px solid ${withAlpha(T.green, 0.38)}`, backgroundColor: "#0F172A" }}>
                   <img src={assetUrl(effectiveRightUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                  {aiDiffOverlay && (
+                  {aiDiffOverlay && isSameCamera && (
                     <>
                       <div style={{
                         position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
                         border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
-                        backgroundColor: "rgba(16,185,129,0.20)",
-                        backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
+                        backgroundColor: "rgba(16,185,129,0.18)",
+                        backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.28) 0px, rgba(16,185,129,0.28) 5px, transparent 5px, transparent 10px)",
                       }}>
                         <span style={{
                           position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
                           backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                         }}>
-                          ✓ 原识别区已消除 (-96%)
+                          ✓ 原识别位已恢复常态
                         </span>
                       </div>
                       {hasResidualRisk && (
@@ -974,7 +1005,7 @@ export default function VerifyDetail({
                             position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
                             backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                           }}>
-                            ⚠️ 疑似残留 1 处
+                            ⚠️ 复检疑似残留
                           </span>
                         </div>
                       )}
@@ -990,11 +1021,25 @@ export default function VerifyDetail({
                         <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
                         <span>
                           {hasResidualRisk
-                            ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
-                            : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+                            ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
+                            : "AI 同机位复核：原识别位目标已消失，路面恢复常态"}
                         </span>
                       </div>
                     </>
+                  )}
+                  {aiDiffOverlay && !isSameCamera && (
+                    <div style={{
+                      position: "absolute", bottom: 8, left: 8, right: 8,
+                      padding: "4px 9px", borderRadius: 7, pointerEvents: "none",
+                      backgroundColor: "rgba(15,23,42,0.82)",
+                      backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                      border: "1px solid rgba(16,185,129,0.50)",
+                      color: "#F8FAFC", fontSize: 10.5, fontWeight: 600,
+                      display: "inline-flex", alignItems: "center", gap: 5,
+                    }}>
+                      <span style={{ color: "#34D399", fontWeight: 800 }}>✦</span>
+                      <span>AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理</span>
+                    </div>
                   )}
                   <span style={{ position: "absolute", top: 8, right: 8, padding: "3px 9px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.75)", color: "#fff", fontSize: 11, fontWeight: 700 }}>
                     ② {effectiveRightLabel}
@@ -1030,7 +1075,7 @@ export default function VerifyDetail({
                         onClick={() => {
                           setSelectedRoundNo(r.round)
                           setSelectedRoundImgIdx(0)
-                          setCompareRightTarget("dispose")
+                          switchRightTarget("dispose")
                         }}
                         style={{
                           padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
@@ -1075,7 +1120,7 @@ export default function VerifyDetail({
                           key={`${u}-${idx}`}
                           onClick={() => {
                             setSelectedRoundImgIdx(idx)
-                            setCompareRightTarget("dispose")
+                            switchRightTarget("dispose")
                           }}
                           title="点击投射至上方主对比视窗"
                           style={{
@@ -1135,7 +1180,7 @@ export default function VerifyDetail({
                       {latestField.imgs.map((u, idx) => (
                         <div
                           key={idx}
-                          onClick={() => setCompareRightTarget("field")}
+                          onClick={() => switchRightTarget("field")}
                           title="点击投射至上方主对比视窗"
                           style={{
                             position: "relative", width: 88, height: 60, borderRadius: 7, overflow: "hidden", cursor: "pointer",
@@ -1162,7 +1207,7 @@ export default function VerifyDetail({
 
         {/* ═══════════════ 右栏：现场态势·AI复核 + 上轮退回要求对照(若有) + 底部裁定 ═══════════════ */}
         <Card style={{ display: "flex", flexDirection: "column", overflowY: "auto", padding: 14, gap: 10, minHeight: 0 }}>
-          {/* 1:1 对齐测试环境的「现场态势 · AI 复核」提示框 */}
+          {/* 1:1 对齐测试环境的「现场态势 · AI 复核」提示框（无相机人工上报专项渲染 3 项图文语义核验清单） */}
           <div
             style={{
               padding: "12px 13px", borderRadius: 10,
@@ -1172,7 +1217,7 @@ export default function VerifyDetail({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
               <span style={{ fontSize: 13, fontWeight: 800, color: T.text }}>现场态势 · AI 复核</span>
               <span style={{ fontSize: 10.5, fontWeight: 700, color: T.green }}>
-                {hasCamera ? "同机位实时比对" : "上报与回传比对"}
+                {hasCamera ? (isSameCamera ? "同机位实时比对" : "跨视角语义复核") : "无相机图文语义核验"}
               </span>
             </div>
             <div style={{ fontSize: 12, fontWeight: 700, color: T.primary, lineHeight: 1.55 }}>
@@ -1181,6 +1226,48 @@ export default function VerifyDetail({
             <div style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.6, marginTop: 5 }}>
               {cur.aiVerdict?.text ?? "已归集发生原图与现场处置回传图像，请核对点位特征与清理效果。"}
             </div>
+
+            {!hasCamera && (
+              <div
+                style={{
+                  marginTop: 10, paddingTop: 9, borderTop: `1px dashed ${withAlpha(T.amber, 0.30)}`,
+                  display: "flex", flexDirection: "column", gap: 6,
+                }}
+              >
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: T.text }}>
+                  ✦ AI 无相机图文语义核验（3 项）
+                </div>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 11.5, lineHeight: 1.5 }}>
+                  <span style={{ color: hasResidualRisk ? T.amber : T.green, fontWeight: 800, flexShrink: 0 }}>
+                    {hasResidualRisk ? "⚠" : "✓"}
+                  </span>
+                  <div style={{ color: T.textSub }}>
+                    <b style={{ color: T.text }}>场景环境一致性</b>：比对上报图与处置图建筑/路面参照物特征（
+                    <span style={{ color: hasResidualRisk ? T.amber : T.green, fontWeight: 700 }}>
+                      {hasResidualRisk ? "建议核实" : "匹配"}
+                    </span>
+                    ）
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 11.5, lineHeight: 1.5 }}>
+                  <span style={{ color: hasResidualRisk ? T.amber : T.green, fontWeight: 800, flexShrink: 0 }}>
+                    {hasResidualRisk ? "⚠" : "✓"}
+                  </span>
+                  <div style={{ color: T.textSub }}>
+                    <b style={{ color: T.text }}>整改结果判别</b>：
+                    {hasResidualRisk
+                      ? "识别处置图仍存在未清隐患，请对照上轮退回要求重点复核"
+                      : "识别处置图主体问题已清理"}
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 11.5, lineHeight: 1.5 }}>
+                  <span style={{ color: T.green, fontWeight: 800, flexShrink: 0 }}>✓</span>
+                  <div style={{ color: T.textSub }}>
+                    <b style={{ color: T.text }}>照片真实性与时效</b>：非翻拍校验通过 · 拍摄时间晚于派发时间
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 若存在历史退回重办，高亮显示上轮退回要求供核查员逐项核销！ */}
@@ -1227,7 +1314,7 @@ export default function VerifyDetail({
         </Card>
       </div>
 
-      {/* 1:1 还原测试环境的「对照放大看 · 发生中 vs 相机最新」卷帘精比弹窗 */}
+      {/* 对照放大看弹窗：同机位固定相机使用卷帘精比；非同机位手机实拍使用高清并排双图且不叠加原坐标框 */}
       {zoomModalOpen && (
         <div
           onClick={() => setZoomModalOpen(false)}
@@ -1246,12 +1333,12 @@ export default function VerifyDetail({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
               <div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: T.text }}>
-                  对照放大看 · {hasCamera && compareRightTarget === "camera" ? "发生中 vs 相机最新" : `发生原图 vs ${effectiveRightLabel}`}
+                  对照放大看 · {isSameCamera ? "发生中 vs 相机最新" : `${hasCamera ? "发生原图" : "上报发生原图"} vs ${effectiveRightLabel}`}
                 </div>
                 <div style={{ fontSize: 12, color: T.textMuted, marginTop: 4 }}>
-                  {hasCamera && compareRightTarget === "camera"
-                    ? "同机位 AI 能量图，左右滑块分割线：左侧看发生中，右侧看现在；虚线框为识别框映射到最新帧同一位置。"
-                    : "左右拖动中间双向滑块分割线：左侧看事件发生时原图，右侧看现场最新回传画面。"}
+                  {isSameCamera
+                    ? "同机位固定相机前后对比，左右拖动分割线查看原识别位恢复情况。"
+                    : "非同机位手机实拍采用高清并排双图对照，不映射固定相机坐标框。"}
                 </div>
               </div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -1265,7 +1352,9 @@ export default function VerifyDetail({
                     border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.42)" : T.border}`,
                   }}
                 >
-                  ✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}
+                  {isSameCamera
+                    ? `✦ AI 同机位比对层：${aiDiffOverlay ? "开" : "关"}`
+                    : `✦ AI 跨视角核验：${aiDiffOverlay ? "开" : "关"}`}
                 </button>
                 <button
                   type="button"
@@ -1277,19 +1366,64 @@ export default function VerifyDetail({
               </div>
             </div>
 
-            <BeforeAfterSlider
-              leftUrl={beforeUrl}
-              rightUrl={effectiveRightUrl}
-              leftLabel={hasCamera ? "发生中" : "上报发生原图"}
-              rightLabel={effectiveRightLabel}
-              eventMinor={cur.type.minor}
-              showMappedBox={hasCamera && compareRightTarget === "camera"}
-              showAiDiff={aiDiffOverlay}
-              hasResidualRisk={hasResidualRisk}
-              height={460}
-              split={sliderPct}
-              onSplitChange={setSliderPct}
-            />
+            {isSameCamera ? (
+              <BeforeAfterSlider
+                leftUrl={beforeUrl}
+                rightUrl={effectiveRightUrl}
+                leftLabel="发生中"
+                rightLabel={effectiveRightLabel}
+                eventMinor={cur.type.minor}
+                isSameCamera={true}
+                leftHasCamera={hasCamera}
+                showAiDiff={aiDiffOverlay}
+                hasResidualRisk={hasResidualRisk}
+                height={460}
+                split={sliderPct}
+                onSplitChange={setSliderPct}
+              />
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div style={{ position: "relative", height: 420, borderRadius: 10, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: "#0F172A" }}>
+                  <img src={assetUrl(beforeUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  {hasCamera && aiDiffOverlay && (
+                    <div style={{
+                      position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+                      border: "2.2px solid #EF4444", borderRadius: 5, boxShadow: "inset 0 0 14px rgba(239,68,68,0.22)", pointerEvents: "none",
+                    }}>
+                      <span style={{
+                        position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
+                        backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                      }}>
+                        {cur.type.minor}
+                      </span>
+                    </div>
+                  )}
+                  <span style={{ position: "absolute", top: 10, left: 10, padding: "3px 10px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11.5, fontWeight: 700 }}>
+                    ① {hasCamera ? "事件发生抓拍" : `上报发生原图 (${cur.source})`}
+                  </span>
+                </div>
+                <div style={{ position: "relative", height: 420, borderRadius: 10, overflow: "hidden", border: `1px solid ${withAlpha(T.green, 0.38)}`, backgroundColor: "#0F172A" }}>
+                  <img src={assetUrl(effectiveRightUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  {aiDiffOverlay && (
+                    <div style={{
+                      position: "absolute", bottom: 10, left: 10, right: 10,
+                      padding: "5px 10px", borderRadius: 7, pointerEvents: "none",
+                      backgroundColor: "rgba(15,23,42,0.84)",
+                      backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                      border: "1px solid rgba(16,185,129,0.50)",
+                      color: "#F8FAFC", fontSize: 11, fontWeight: 600,
+                      display: "inline-flex", alignItems: "center", gap: 6,
+                    }}>
+                      <span style={{ color: "#34D399", fontWeight: 800 }}>✦</span>
+                      <span>AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理</span>
+                    </div>
+                  )}
+                  <span style={{ position: "absolute", top: 10, right: 10, padding: "3px 10px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11.5, fontWeight: 700 }}>
+                    ② {effectiveRightLabel}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -3038,14 +3038,15 @@ function GovernanceDashboard({
               flexDirection: "column",
               gap: 8,
               overflowY: "auto",
+              overflowX: "hidden",
               minHeight: 0,
+              paddingRight: 2,
             }}
           >
             <Card
               style={{
                 padding: "9px 12px",
-                flex: "0 0 198px",
-                overflow: "auto",
+                flexShrink: 0,
                 display: "flex",
                 flexDirection: "column",
               }}
@@ -3193,9 +3194,7 @@ function GovernanceDashboard({
             <Card
               style={{
                 padding: "12px 14px",
-                flex: 1,
-                minHeight: 220,
-                overflow: "auto",
+                flexShrink: 0,
                 display: "flex",
                 flexDirection: "column",
               }}
@@ -3374,7 +3373,7 @@ function GovernanceDashboard({
                 </div>
               )}
             </Card>
-            <div style={{ flex: "0 0 210px", minHeight: 0 }}>
+            <div style={{ flexShrink: 0 }}>
               <EventCarousel
                 events={carouselEvents}
                 arrivingId={arrivingId}
