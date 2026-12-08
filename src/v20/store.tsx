@@ -1311,6 +1311,108 @@ function makeActions(mut: Mut) {
         addTrace(c, t, s.webAccountId, "属地核查不通过", `${note}（退回待处置一线）`)
       })
     },
+
+    /* —— AI 智能体：高置信批量一键采纳（严格由人工确认触发，不越权自动改态） —— */
+    batchAuditClues(clueIds: string[]): number {
+      let count = 0
+      mut(s => {
+        const t = T(s)
+        if (!can(t, s.webAccountId, "clue:audit")) return
+        for (const id of clueIds) {
+          const cl = t.clues.find(x => x.id === id && x.status === "待审核")
+          if (!cl) continue
+          if (cl.sceneState === "已消散") {
+            cl.status = "无效"
+            cl.reason = "AI 视觉复核确认已自然消散（一键批量采纳）"
+            count++
+          } else {
+            cl.status = "有效"
+            const type = { category: cl.category, major: cl.major, minor: cl.minor }
+            const m = matchDispatchRule(t, "摄像头识别", type, cl.spatialUnit)
+            const cid = takeCaseNo(t)
+            const c = blankCase(cid, t, "摄像头识别", type, "一般", cl.locationDesc, cl.spatialUnit, m, cl.imgs)
+            c.camera = cl.camera; c.hasCoords = true; c.sceneState = "发生中"
+            applyMatch(c, m, t)
+            addTrace(c, t, s.webAccountId, "AI 高置信批量采纳判有效", `线索 ${cl.id} 经人工一键采纳 AI 初筛结论进入流转`)
+            t.cases.unshift(c)
+            cl.caseId = cid
+            count++
+          }
+        }
+      })
+      return count
+    },
+    batchAcceptHighConfidence(caseIds: string[]): number {
+      let count = 0
+      mut(s => {
+        const t = T(s)
+        if (!can(t, s.webAccountId, "accept:dispatch")) return
+        for (const id of caseIds) {
+          const c = caseOf(t, id)
+          if (!c || c.subStage !== "ACCEPT_HANDLING" || c.acceptorId !== s.webAccountId) continue
+          const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
+          if (m.status !== "MATCHED" || !m.org || m.org === "manual") continue
+          const resolved = resolvePost(t, m.org, c.type, c.spatialUnit)
+          c.orgId = m.org
+          c.postId = resolved.postId
+          c.path = m.path
+          c.acceptClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
+          c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
+          if (!c.sla.some(x => x.kind === "处置" && x.end === null)) openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
+          addTrace(c, t, s.webAccountId, "AI 高置信批量采纳派发", `${t.orgs.find(o => o.id === m.org)?.name ?? m.org} · ${resolved.post}`)
+          count++
+        }
+      })
+      return count
+    },
+    batchApproveClose(caseIds: string[]): number {
+      let count = 0
+      mut(s => {
+        const t = T(s)
+        if (!can(t, s.webAccountId, "verify:approve_close")) return
+        for (const id of caseIds) {
+          const c = caseOf(t, id)
+          if (!c || c.subStage !== "VERIFY_DISTRICT_CLOSE" || c.verifyReviewerId !== s.webAccountId) continue
+          closeOpenSegs(c)
+          c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "CLOSED"; c.closeKind = "核查结案"
+          c.endedAt = Date.now(); c.endedById = s.webAccountId; c.verifyClaimedAt = undefined
+          addLog(c, Math.max(1, c.rounds.length), "上级审核结案", s.webAccountId, aName(t, s.webAccountId), "AI 高置信批量采纳结案", { note: "视觉比对清除率≥95%，人工一键采纳结案" })
+          addTrace(c, t, s.webAccountId, "AI 高置信批量采纳结案（进档案·结案）", "视觉大模型复核达标，人工确认批量办结")
+          count++
+        }
+      })
+      return count
+    },
+
+    /* —— 大屏明日预测 → 主动下发 AI 预置巡查指令至治理 App —— */
+    sendAiDirective(input: { title: string; peakRange: string; targetAreas: string[]; issueSummary: string; advice: string }): string {
+      let did = ""
+      mut(s => {
+        const t = T(s)
+        did = uid("dir")
+        const list = (t.aiDirectives ||= [])
+        list.unshift({
+          id: did,
+          title: input.title,
+          peakRange: input.peakRange,
+          targetAreas: input.targetAreas,
+          issueSummary: input.issueSummary,
+          advice: input.advice,
+          createdAt: Date.now(),
+          createdBy: aName(t, s.webAccountId),
+        })
+      })
+      return did
+    },
+    ackAiDirective(id: string) {
+      mut(s => {
+        const t = T(s)
+        const d = t.aiDirectives?.find(x => x.id === id)
+        if (!d || d.ackedAt) return
+        d.ackedAt = Date.now()
+        d.ackedBy = aName(t, s.appAccountId)
+      })
+    },
   }
 }
 

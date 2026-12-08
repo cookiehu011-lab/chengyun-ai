@@ -1,12 +1,13 @@
 // Agent 处理池：V1.3 原生全屏双栏——左列五态状态卡，右列过滤列表 / 只读运行详情 + 接力轨迹
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import type { CaseRec, SubStage, TenantState } from "../types"
 import { useV20 } from "../store"
-import { T, eventImage, Card, SectionLabel, ImageGallery } from "../native"
+import { T, withAlpha, eventImage, Card, SectionLabel, ImageGallery } from "../native"
 import { assetUrl, handleImgError } from "../ui"
 import {
   useAgentPool, currentOpenMs, slaStatus, handlerLabel, orgName, postName,
   situationText, fmtDur, isOverdue, isOrgWide, isLocalLoopPath,
+  can, claimRemainingMs, fmtCountdown,
 } from "./shared"
 
 const POOL_LIST_LIMIT = 30
@@ -118,8 +119,14 @@ const POOL_COLS = "64px 116px 96px 1.3fr 1.15fr 128px 1.1fr"
 /** 区级视角：案号列加宽，容纳「属地自办」标记 */
 const POOL_COLS_LOCAL = "64px 152px 96px 1.3fr 1.15fr 128px 1.1fr"
 
-export default function AgentPool({ onBack }: { onBack: () => void }) {
-  const { t, me } = useV20()
+export default function AgentPool({
+  onBack,
+  onSelectCase,
+}: {
+  onBack: () => void
+  onSelectCase?: (caseId: string) => boolean | void
+}) {
+  const { t, me, act } = useV20()
   const accountId = me?.id ?? ""
   const pool = useAgentPool(t, accountId)
   const districtWide = !!me && isOrgWide(t, me.orgId)
@@ -132,6 +139,7 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
   const [overOnly, setOverOnly] = useState(false)
   const [visible, setVisible] = useState(POOL_LIST_LIMIT)
   const [preview, setPreview] = useState<string | null>(null)
+  const [feedFeedback, setFeedFeedback] = useState<string | null>(null)
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -178,8 +186,179 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
 
   const poolTotal = pool.groups.reduce((s, g) => s + g.total, 0)
 
+  const locateCase = (c: CaseRec) => {
+    if (onSelectCase) {
+      const navigated = onSelectCase(c.id)
+      if (navigated === true) return
+    }
+    const foundGroup = pool.groups.find(g => g.cases.some(x => x.id === c.id))
+    if (foundGroup) {
+      setPoolKey(foundGroup.key as PoolKey)
+    }
+    setQuery("")
+    setTypeFilter("all")
+    setOverOnly(false)
+    setDetailId(c.id)
+  }
+
+  /* ── 活的 Agent 实时作业动态流（基于当前租户 cases 与 clues 动态生成 3~4 条真实上下文） ── */
+  const liveFeed = useMemo(() => {
+    type FeedItem = {
+      id: string
+      tag: string
+      color: string
+      text: string
+      btnLabel?: string
+      btnAccent?: boolean
+      onAction?: () => void
+    }
+    const items: FeedItem[] = []
+    const activeCases = pool.all
+
+    // 1. 视觉复核达标待一键结案
+    const verifyReady = activeCases.filter(
+      c => c.subStage === "VERIFY_DISTRICT_CLOSE" && c.returnedCount === 0 && (c.rounds.length > 0 || !!c.camera) && !c.fieldTask,
+    )
+    const verifyAny = verifyReady[0] ?? activeCases.find(c => c.status === "PENDING_VERIFY")
+    if (verifyReady.length > 0) {
+      const first = verifyReady[0]
+      items.push({
+        id: `feed-verify-${first.id}`,
+        tag: "视觉复核",
+        color: T.green,
+        text: `视觉复核 ${verifyReady.length} 件待核查案达标（首案 #${first.id} · ${first.type.minor}），已备妥待一键结案`,
+        btnLabel: "定位查看",
+        onAction: () => locateCase(first),
+      })
+    } else if (verifyAny) {
+      items.push({
+        id: `feed-verify-${verifyAny.id}`,
+        tag: "视觉复核",
+        color: T.green,
+        text: `正在实时比对 #${verifyAny.id}（${verifyAny.type.minor}）处置前后影像，核查证据链已归集`,
+        btnLabel: "定位查看",
+        onAction: () => locateCase(verifyAny),
+      })
+    }
+
+    // 2. 同街区高频告警聚类
+    const byArea = new Map<string, CaseRec[]>()
+    for (const c of activeCases) {
+      const k = c.spatialUnit || "全域"
+      const arr = byArea.get(k)
+      if (arr) arr.push(c)
+      else byArea.set(k, [c])
+    }
+    let topArea = ""
+    let topCluster: CaseRec[] = []
+    for (const [k, arr] of byArea.entries()) {
+      if (arr.length > topCluster.length) {
+        topArea = k
+        topCluster = arr
+      }
+    }
+    if (topCluster.length > 0) {
+      const minorCnt = new Map<string, number>()
+      for (const c of topCluster) minorCnt.set(c.type.minor, (minorCnt.get(c.type.minor) ?? 0) + 1)
+      let topMinor = topCluster[0].type.minor
+      let maxM = 0
+      for (const [m, n] of minorCnt.entries()) {
+        if (n > maxM) { maxM = n; topMinor = m }
+      }
+      items.push({
+        id: `feed-cluster-${topArea}`,
+        tag: "高频聚类",
+        color: T.primary,
+        text: `「${topArea}」实时聚集 ${topCluster.length} 件在途告警（高频：${topMinor}），已完成同案比对与关联标注`,
+        btnLabel: "定位查看",
+        onAction: () => locateCase(topCluster[0]),
+      })
+    }
+
+    // 3. 已消散线索自动拦截
+    const dissipated = t.clues.filter(cl => cl.status === "待审核" && cl.sceneState === "已消散")
+    const pendingClues = t.clues.filter(cl => cl.status === "待审核")
+    if (dissipated.length > 0) {
+      const canAudit = can(t, me?.id, "clue:audit")
+      items.push({
+        id: `feed-dissipated-${dissipated.length}`,
+        tag: "消散拦截",
+        color: T.accent,
+        text: `相机复核识别 ${dissipated.length} 条待审线索已自然消散（含 #${dissipated[0].id} ${dissipated[0].minor}），建议一键拦截归档`,
+        btnLabel: canAudit ? "一键归档消散" : "前往查看",
+        btnAccent: canAudit,
+        onAction: () => {
+          if (canAudit) {
+            const done = act.batchAuditClues(dissipated.map(x => x.id))
+            if (done > 0) {
+              setFeedFeedback(`✦ 已一键归档 ${done} 条自然消散线索，避免无效派单`)
+              window.setTimeout(() => setFeedFeedback(null), 4000)
+            }
+          } else {
+            onBack()
+          }
+        },
+      })
+    } else if (pendingClues.length > 0) {
+      items.push({
+        id: `feed-clues-${pendingClues.length}`,
+        tag: "线索初筛",
+        color: T.accent,
+        text: `已对 ${pendingClues.length} 条全量识别线索完成规则预匹配（最新 #${pendingClues[0].id} · ${pendingClues[0].minor}）`,
+        btnLabel: "返回审核",
+        onAction: onBack,
+      })
+    }
+
+    // 4. 临期认领守护提醒 / 超时盯办
+    const claimedWithRem = activeCases
+      .map(c => ({ c, rem: claimRemainingMs(t, c) }))
+      .filter((x): x is { c: CaseRec; rem: number } => x.rem !== null)
+      .sort((a, b) => a.rem - b.rem)
+    const overdueCase = activeCases.find(c => isOverdue(t, c))
+    const acceptPoolCases = activeCases.filter(c => c.subStage === "ACCEPT_POOL")
+
+    if (claimedWithRem.length > 0) {
+      const top = claimedWithRem[0]
+      items.push({
+        id: `feed-guard-${top.c.id}`,
+        tag: "临期守护",
+        color: top.rem <= 5 * 60_000 ? T.red : T.amber,
+        text: `已认领案件 #${top.c.id}（${top.c.type.minor}）保护期剩余 ${fmtCountdown(top.rem)}，超时未办将自动收回重分`,
+        btnLabel: "定位查看",
+        onAction: () => locateCase(top.c),
+      })
+    } else if (overdueCase) {
+      items.push({
+        id: `feed-overdue-${overdueCase.id}`,
+        tag: "超时守护",
+        color: T.red,
+        text: `案件 #${overdueCase.id}（${overdueCase.type.minor}）已触发 SLA 超时预警，Agent 正在持续催办跟踪`,
+        btnLabel: "定位查看",
+        onAction: () => locateCase(overdueCase),
+      })
+    } else if (acceptPoolCases.length > 0) {
+      items.push({
+        id: `feed-pool-${acceptPoolCases[0].id}`,
+        tag: "发牌就绪",
+        color: T.purple,
+        text: `待受理池备妥 ${acceptPoolCases.length} 件待认领工单（首案 #${acceptPoolCases[0].id}），已按岗位权限精准分流`,
+        btnLabel: "定位查看",
+        onAction: () => locateCase(acceptPoolCases[0]),
+      })
+    }
+
+    return items.slice(0, 4)
+  }, [pool.all, t, me?.id, act])
+
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: T.bg }}>
+      <style>{`
+        @keyframes agentLivePulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(${T.greenRGB}, 0.55); opacity: 1; }
+          50% { box-shadow: 0 0 0 6px rgba(${T.greenRGB}, 0.06); opacity: 0.75; }
+        }
+      `}</style>
       {/* 顶部条 */}
       <div style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, backgroundColor: T.card, boxShadow: T.shadow, display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
         <button
@@ -200,6 +379,103 @@ export default function AgentPool({ onBack }: { onBack: () => void }) {
           <span>件</span>
         </div>
       </div>
+
+      {/* 顶部监控区：活的 Agent 实时作业动态流（Live Activity Feed） */}
+      {liveFeed.length > 0 && (
+        <div style={{ padding: "10px 12px 0", flexShrink: 0 }}>
+          <div
+            style={{
+              borderRadius: 12,
+              border: `1px solid ${withAlpha(T.accent, 0.28)}`,
+              background: `linear-gradient(135deg, ${withAlpha(T.accent, 0.06)} 0%, ${T.card} 52%, ${withAlpha(T.primary, 0.05)} 100%)`,
+              boxShadow: T.shadow,
+              padding: "9px 12px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
+              <span style={{ fontSize: 12, fontWeight: 800, color: T.text, letterSpacing: "0.02em" }}>
+                ✦ Agent 实时作业动态流
+              </span>
+              <span
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 5,
+                  fontSize: 10.5, fontWeight: 700, color: T.green,
+                  padding: "1px 8px", borderRadius: 999,
+                  backgroundColor: withAlpha(T.green, 0.10),
+                  border: `1px solid ${withAlpha(T.green, 0.28)}`,
+                }}
+              >
+                <span
+                  style={{
+                    width: 6, height: 6, borderRadius: "50%", backgroundColor: T.green,
+                    display: "inline-block", animation: "agentLivePulse 1.8s ease-in-out infinite",
+                  }}
+                />
+                实时推理中
+              </span>
+              {feedFeedback && (
+                <span style={{ fontSize: 11, fontWeight: 700, color: T.accent, marginLeft: 4 }}>
+                  {feedFeedback}
+                </span>
+              )}
+              <span style={{ marginLeft: "auto", fontSize: 10.5, color: T.textMuted }}>
+                自动感知全区在途案件与识别线索 · 快捷直达定位
+              </span>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 7 }}>
+              {liveFeed.map(item => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "6px 9px", borderRadius: 8,
+                    backgroundColor: "var(--row-bg)",
+                    border: `1px solid ${T.border}`,
+                    minWidth: 0,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 10, fontWeight: 800, padding: "2px 7px", borderRadius: 5, flexShrink: 0,
+                      color: item.color,
+                      backgroundColor: withAlpha(item.color, 0.10),
+                      border: `1px solid ${withAlpha(item.color, 0.28)}`,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {item.tag}
+                  </span>
+                  <span
+                    title={item.text}
+                    style={{
+                      fontSize: 11.5, color: T.textSub, flex: 1, minWidth: 0,
+                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                    }}
+                  >
+                    {item.text}
+                  </span>
+                  {item.btnLabel && item.onAction && (
+                    <button
+                      type="button"
+                      onClick={item.onAction}
+                      style={{
+                        flexShrink: 0, padding: "3px 9px", borderRadius: 6,
+                        fontSize: 11, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap",
+                        color: item.btnAccent ? "#fff" : item.color,
+                        backgroundColor: item.btnAccent ? T.accent : withAlpha(item.color, 0.08),
+                        border: `1px solid ${item.btnAccent ? T.accent : withAlpha(item.color, 0.32)}`,
+                      }}
+                    >
+                      {item.btnLabel}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 全屏双栏：左状态卡列 · 右过滤列表 / 只读运行详情 */}
       <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 12, padding: 12, flex: 1, minHeight: 0, overflow: "hidden" }}>

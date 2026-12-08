@@ -74,7 +74,7 @@ function ImgPicker({ selected, onToggle }: { selected: string[]; onToggle: (u: s
 }
 
 /* ═════════════════════ 同机位卷帘拖拉对比组件（Before / After Slider） ═════════════════════ */
-// 1:1 对齐测试环境：左侧看发生中（实线红框），右侧看现在（同坐标映射红色虚线框），中间白色分割线带 ↔ 拖动手柄
+// 1:1 对齐测试环境：左侧看发生中（实线红框），右侧看现在（同坐标映射红色虚线框 / AI 视觉差异比对蒙版），中间白色分割线带 ↔ 拖动手柄
 function BeforeAfterSlider({
   leftUrl,
   rightUrl,
@@ -82,6 +82,8 @@ function BeforeAfterSlider({
   rightLabel,
   eventMinor,
   showMappedBox = true,
+  showAiDiff = true,
+  hasResidualRisk = false,
   height = 256,
   split,
   onSplitChange,
@@ -92,6 +94,8 @@ function BeforeAfterSlider({
   rightLabel: string
   eventMinor: string
   showMappedBox?: boolean
+  showAiDiff?: boolean
+  hasResidualRisk?: boolean
   height?: number
   split: number
   onSplitChange: (pct: number) => void
@@ -128,6 +132,8 @@ function BeforeAfterSlider({
         cursor: "ew-resize", userSelect: "none", touchAction: "none",
       }}
     >
+      <style>{`@keyframes v20AiDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
+
       {/* 底层（右侧可见区域）：相机最新画面 或 处置后画面 */}
       <img
         src={assetUrl(rightUrl)}
@@ -137,8 +143,53 @@ function BeforeAfterSlider({
         style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", pointerEvents: "none" }}
       />
 
-      {/* 右侧同坐标映射识别虚线框（看清原问题位置现在是否已清除） */}
-      {showMappedBox && (
+      {/* 右侧 AI 视觉差异比对蒙版（Visual Diff Overlay）或原同坐标映射虚线框 */}
+      {showAiDiff ? (
+        <>
+          {/* 已清除区域蒙版：翠绿色半透明斜纹网格 */}
+          <div
+            style={{
+              position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+              border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
+              backgroundColor: "rgba(16,185,129,0.20)",
+              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
+              boxShadow: "inset 0 0 12px rgba(16,185,129,0.22)",
+            }}
+          >
+            <span
+              style={{
+                position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+                backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
+              }}
+            >
+              ✓ 原识别区已消除 (-96%)
+            </span>
+          </div>
+
+          {/* 疑似残留物告警框（历史退回且在办案件） */}
+          {hasResidualRisk && (
+            <div
+              style={{
+                position: "absolute", left: "66%", top: "58%", width: "13%", height: "16%",
+                border: "2px dashed #F59E0B", borderRadius: 5, pointerEvents: "none",
+                backgroundColor: "rgba(245,158,11,0.18)",
+                animation: "v20AiDiffPulse 1.8s ease-in-out infinite",
+              }}
+            >
+              <span
+                style={{
+                  position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+                  backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                  boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
+                }}
+              >
+                ⚠️ 疑似残留 1 处
+              </span>
+            </div>
+          )}
+        </>
+      ) : showMappedBox ? (
         <div
           style={{
             position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
@@ -154,7 +205,7 @@ function BeforeAfterSlider({
             {eventMinor}
           </span>
         </div>
-      )}
+      ) : null}
 
       {/* 上层（左侧裁剪区域）：事件发生中抓拍原图 */}
       <div
@@ -172,7 +223,7 @@ function BeforeAfterSlider({
           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
         />
         {/* 左侧发生中实线红框 */}
-        {showMappedBox && (
+        {(showMappedBox || showAiDiff) && (
           <div
             style={{
               position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
@@ -209,6 +260,31 @@ function BeforeAfterSlider({
       >
         {rightLabel}
       </span>
+
+      {/* 底部量化视觉推理条（位于原标签上方，不遮挡原标签） */}
+      {showAiDiff && (
+        <div
+          style={{
+            position: "absolute", bottom: 34, left: 10, zIndex: 4,
+            padding: "4px 10px", borderRadius: 7, pointerEvents: "none",
+            backgroundColor: "rgba(15,23,42,0.82)",
+            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+            border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
+            color: "#F8FAFC", fontSize: 11, fontWeight: 600,
+            display: "inline-flex", alignItems: "center", gap: 6,
+            boxShadow: "0 4px 14px rgba(15,23,42,0.36)",
+            maxWidth: "calc(100% - 20px)",
+          }}
+        >
+          <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
+          <span>
+            {hasResidualRisk
+              ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
+              : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+          </span>
+        </div>
+      )}
+
       <span
         style={{
           position: "absolute", bottom: 8, left: 10, padding: "2px 8px", borderRadius: 5,
@@ -223,7 +299,7 @@ function BeforeAfterSlider({
         style={{
           position: "absolute", top: 0, bottom: 0, left: `${split}%`, transform: "translateX(-1px)",
           width: 2, backgroundColor: "#FFFFFF", boxShadow: "0 0 8px rgba(15,23,42,0.45)",
-          pointerEvents: "none",
+          pointerEvents: "none", zIndex: 5,
         }}
       >
         <div
@@ -273,8 +349,10 @@ export default function VerifyDetail({
     hasCamera ? "camera" : (cur.fieldReturns.length > 0 ? "field" : "dispose"),
   )
   const [sliderPct, setSliderPct] = useState(50)
+  const [aiDiffOverlay, setAiDiffOverlay] = useState(true)
   const [zoomModalOpen, setZoomModalOpen] = useState(false)
   const [mapModalOpen, setMapModalOpen] = useState(false)
+  const hasResidualRisk = cur.returnedCount > 0 && cur.status !== "ENDED"
 
   // 多轮打回与核查切换：默认选中最新一轮
   const maxRound = Math.max(1, cur.rounds.length)
@@ -780,8 +858,21 @@ export default function VerifyDetail({
                 </div>
               </div>
 
-              {/* 交互视图切换：卷帘拖拉 ↔ vs 双图并排 ▥ + 对照放大看 */}
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              {/* 交互视图切换：AI 视觉比对层开关 + 卷帘拖拉 ↔ vs 双图并排 ▥ + 对照放大看 */}
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => setAiDiffOverlay(v => !v)}
+                  style={{
+                    padding: "4px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
+                    backgroundColor: aiDiffOverlay ? "rgba(16,185,129,0.13)" : T.card2,
+                    color: aiDiffOverlay ? "#059669" : T.textMuted,
+                    border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.42)" : T.border}`,
+                    display: "inline-flex", alignItems: "center", gap: 4,
+                  }}
+                >
+                  <span>✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}</span>
+                </button>
                 <div style={{ display: "inline-flex", padding: 2, borderRadius: 7, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>
                   <button
                     type="button"
@@ -827,20 +918,84 @@ export default function VerifyDetail({
                 rightLabel={effectiveRightLabel}
                 eventMinor={cur.type.minor}
                 showMappedBox={hasCamera && compareRightTarget === "camera"}
+                showAiDiff={aiDiffOverlay}
+                hasResidualRisk={hasResidualRisk}
                 height={258}
                 split={sliderPct}
                 onSplitChange={setSliderPct}
               />
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <style>{`@keyframes v20AiDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
                 <div style={{ position: "relative", height: 258, borderRadius: 10, overflow: "hidden", border: `1px solid ${T.border}`, backgroundColor: "#0F172A" }}>
                   <img src={assetUrl(beforeUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  {aiDiffOverlay && (
+                    <div style={{
+                      position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+                      border: "2.2px solid #EF4444", borderRadius: 5, boxShadow: "inset 0 0 14px rgba(239,68,68,0.22)", pointerEvents: "none",
+                    }}>
+                      <span style={{
+                        position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
+                        backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                      }}>
+                        {cur.type.minor}
+                      </span>
+                    </div>
+                  )}
                   <span style={{ position: "absolute", top: 8, left: 8, padding: "3px 9px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.75)", color: "#fff", fontSize: 11, fontWeight: 700 }}>
                     ① {hasCamera ? "事件发生抓拍" : `上报发生原图 (${cur.source})`}
                   </span>
                 </div>
                 <div style={{ position: "relative", height: 258, borderRadius: 10, overflow: "hidden", border: `1px solid ${withAlpha(T.green, 0.38)}`, backgroundColor: "#0F172A" }}>
                   <img src={assetUrl(effectiveRightUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  {aiDiffOverlay && (
+                    <>
+                      <div style={{
+                        position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+                        border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
+                        backgroundColor: "rgba(16,185,129,0.20)",
+                        backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
+                      }}>
+                        <span style={{
+                          position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+                          backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                        }}>
+                          ✓ 原识别区已消除 (-96%)
+                        </span>
+                      </div>
+                      {hasResidualRisk && (
+                        <div style={{
+                          position: "absolute", left: "66%", top: "58%", width: "13%", height: "16%",
+                          border: "2px dashed #F59E0B", borderRadius: 5, pointerEvents: "none",
+                          backgroundColor: "rgba(245,158,11,0.18)",
+                          animation: "v20AiDiffPulse 1.8s ease-in-out infinite",
+                        }}>
+                          <span style={{
+                            position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+                            backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                          }}>
+                            ⚠️ 疑似残留 1 处
+                          </span>
+                        </div>
+                      )}
+                      <div style={{
+                        position: "absolute", bottom: 8, left: 8, right: 8,
+                        padding: "4px 9px", borderRadius: 7, pointerEvents: "none",
+                        backgroundColor: "rgba(15,23,42,0.82)",
+                        backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                        border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
+                        color: "#F8FAFC", fontSize: 10.5, fontWeight: 600,
+                        display: "inline-flex", alignItems: "center", gap: 5,
+                      }}>
+                        <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
+                        <span>
+                          {hasResidualRisk
+                            ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
+                            : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   <span style={{ position: "absolute", top: 8, right: 8, padding: "3px 9px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.75)", color: "#fff", fontSize: 11, fontWeight: 700 }}>
                     ② {effectiveRightLabel}
                   </span>
@@ -1099,13 +1254,27 @@ export default function VerifyDetail({
                     : "左右拖动中间双向滑块分割线：左侧看事件发生时原图，右侧看现场最新回传画面。"}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setZoomModalOpen(false)}
-                style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 700, color: T.primary, cursor: "pointer", padding: "4px 8px" }}
-              >
-                关闭
-              </button>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setAiDiffOverlay(v => !v)}
+                  style={{
+                    padding: "4px 11px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, cursor: "pointer",
+                    backgroundColor: aiDiffOverlay ? "rgba(16,185,129,0.13)" : T.card2,
+                    color: aiDiffOverlay ? "#059669" : T.textMuted,
+                    border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.42)" : T.border}`,
+                  }}
+                >
+                  ✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomModalOpen(false)}
+                  style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 700, color: T.primary, cursor: "pointer", padding: "4px 8px" }}
+                >
+                  关闭
+                </button>
+              </div>
             </div>
 
             <BeforeAfterSlider
@@ -1115,6 +1284,8 @@ export default function VerifyDetail({
               rightLabel={effectiveRightLabel}
               eventMinor={cur.type.minor}
               showMappedBox={hasCamera && compareRightTarget === "camera"}
+              showAiDiff={aiDiffOverlay}
+              hasResidualRisk={hasResidualRisk}
               height={460}
               split={sliderPct}
               onSplitChange={setSliderPct}

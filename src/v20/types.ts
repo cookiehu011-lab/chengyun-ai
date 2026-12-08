@@ -451,6 +451,19 @@ export interface ClueRec {
 
 /* ───────────────────────── 全局 Store ───────────────────────── */
 
+export interface AiDirective {
+  id: string
+  title: string
+  peakRange: string
+  targetAreas: string[]
+  issueSummary: string
+  advice: string
+  createdAt: number
+  createdBy: string
+  ackedAt?: number
+  ackedBy?: string
+}
+
 export interface TenantState {
   meta: TenantMeta
   orgs: OrgNode[]
@@ -466,6 +479,8 @@ export interface TenantState {
   clues: ClueRec[]
   seq: number
   customers?: CustomerRec[]
+  /** 大屏 AI 预测一键下发至治理 App 的明日高峰预置巡查指令 */
+  aiDirectives?: AiDirective[]
 }
 
 export interface CustomerRec {

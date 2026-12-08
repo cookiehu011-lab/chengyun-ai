@@ -264,6 +264,8 @@ function ArchiveCompareStage({
   split,
   onSplitChange,
   showMappedBox,
+  showAiDiff = true,
+  hasResidualRisk = false,
   onZoomImg,
   height = 292,
 }: {
@@ -278,6 +280,8 @@ function ArchiveCompareStage({
   split: number
   onSplitChange: (pct: number) => void
   showMappedBox: boolean
+  showAiDiff?: boolean
+  hasResidualRisk?: boolean
   onZoomImg: (src: string) => void
   height?: number
 }) {
@@ -296,6 +300,7 @@ function ArchiveCompareStage({
   if (mode === "side") {
     return (
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <style>{`@keyframes v20ArcDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
         {[
           { url: leftUrl, label: leftLabel, time: leftTime, isLeft: true },
           { url: rightUrl, label: rightLabel, time: rightTime, isLeft: false },
@@ -317,7 +322,7 @@ function ArchiveCompareStage({
             {item.isLeft && (
               <div
                 style={{
-                  position: "absolute", left: "42%", top: "40%", width: "22%", height: "28%",
+                  position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
                   border: "2px solid #EF4444", borderRadius: 5,
                   boxShadow: "inset 0 0 12px rgba(239,68,68,0.22)", pointerEvents: "none",
                 }}
@@ -330,10 +335,61 @@ function ArchiveCompareStage({
                 </span>
               </div>
             )}
-            {!item.isLeft && showMappedBox && (
+            {!item.isLeft && showAiDiff ? (
+              <>
+                <div
+                  style={{
+                    position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+                    border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
+                    backgroundColor: "rgba(16,185,129,0.20)",
+                    backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
+                  }}
+                >
+                  <span style={{
+                    position: "absolute", top: -21, left: -2, padding: "1px 6px", borderRadius: 4,
+                    backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                  }}>
+                    ✓ 原识别区已消除 (-96%)
+                  </span>
+                </div>
+                {hasResidualRisk && (
+                  <div
+                    style={{
+                      position: "absolute", left: "66%", top: "58%", width: "13%", height: "16%",
+                      border: "2px dashed #F59E0B", borderRadius: 5, pointerEvents: "none",
+                      backgroundColor: "rgba(245,158,11,0.18)",
+                      animation: "v20ArcDiffPulse 1.8s ease-in-out infinite",
+                    }}
+                  >
+                    <span style={{
+                      position: "absolute", top: -21, left: -2, padding: "1px 6px", borderRadius: 4,
+                      backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                    }}>
+                      ⚠️ 疑似残留 1 处
+                    </span>
+                  </div>
+                )}
+                <div style={{
+                  position: "absolute", bottom: 32, left: 8, right: 8,
+                  padding: "3px 8px", borderRadius: 6, pointerEvents: "none",
+                  backgroundColor: "rgba(15,23,42,0.82)",
+                  backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                  border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
+                  color: "#F8FAFC", fontSize: 10, fontWeight: 600,
+                  display: "inline-flex", alignItems: "center", gap: 4,
+                }}>
+                  <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
+                  <span>
+                    {hasResidualRisk
+                      ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
+                      : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+                  </span>
+                </div>
+              </>
+            ) : !item.isLeft && showMappedBox ? (
               <div
                 style={{
-                  position: "absolute", left: "42%", top: "40%", width: "22%", height: "28%",
+                  position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
                   border: "1.8px dashed rgba(53,185,133,0.92)", borderRadius: 5, pointerEvents: "none",
                 }}
               >
@@ -344,7 +400,7 @@ function ArchiveCompareStage({
                   原问题位已消除
                 </span>
               </div>
-            )}
+            ) : null}
             <span style={{
               position: "absolute", top: 8, left: 8, padding: "2px 8px", borderRadius: 5,
               backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11, fontWeight: 700,
@@ -385,6 +441,8 @@ function ArchiveCompareStage({
         cursor: "ew-resize", userSelect: "none", touchAction: "none",
       }}
     >
+      <style>{`@keyframes v20ArcDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
+
       {/* 底层右侧结案/处置画面 */}
       <img
         src={assetUrl(rightUrl)}
@@ -393,7 +451,45 @@ function ArchiveCompareStage({
         draggable={false}
         style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
       />
-      {showMappedBox && (
+      {showAiDiff ? (
+        <>
+          <div
+            style={{
+              position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
+              border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
+              backgroundColor: "rgba(16,185,129,0.20)",
+              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.34) 0px, rgba(16,185,129,0.34) 5px, transparent 5px, transparent 10px)",
+              boxShadow: "inset 0 0 12px rgba(16,185,129,0.22)",
+            }}
+          >
+            <span style={{
+              position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+              backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+              boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
+            }}>
+              ✓ 原识别区已消除 (-96%)
+            </span>
+          </div>
+          {hasResidualRisk && (
+            <div
+              style={{
+                position: "absolute", left: "66%", top: "58%", width: "13%", height: "16%",
+                border: "2px dashed #F59E0B", borderRadius: 5, pointerEvents: "none",
+                backgroundColor: "rgba(245,158,11,0.18)",
+                animation: "v20ArcDiffPulse 1.8s ease-in-out infinite",
+              }}
+            >
+              <span style={{
+                position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+                backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
+              }}>
+                ⚠️ 疑似残留 1 处
+              </span>
+            </div>
+          )}
+        </>
+      ) : showMappedBox ? (
         <div
           style={{
             position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
@@ -407,7 +503,7 @@ function ArchiveCompareStage({
             原识别位已消除
           </span>
         </div>
-      )}
+      ) : null}
 
       {/* 顶层左侧发生中画面（按滑块比例裁切） */}
       <div style={{ position: "absolute", inset: 0, clipPath: `inset(0 ${100 - split}% 0 0)`, pointerEvents: "none" }}>
@@ -447,6 +543,31 @@ function ArchiveCompareStage({
       }}>
         {rightLabel}
       </span>
+
+      {/* 底部量化视觉推理条（位于原标签上方，不遮挡原标签） */}
+      {showAiDiff && (
+        <div
+          style={{
+            position: "absolute", bottom: 34, left: 10, zIndex: 4,
+            padding: "4px 10px", borderRadius: 7, pointerEvents: "none",
+            backgroundColor: "rgba(15,23,42,0.82)",
+            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+            border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
+            color: "#F8FAFC", fontSize: 11, fontWeight: 600,
+            display: "inline-flex", alignItems: "center", gap: 6,
+            boxShadow: "0 4px 14px rgba(15,23,42,0.36)",
+            maxWidth: "calc(100% - 20px)",
+          }}
+        >
+          <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
+          <span>
+            {hasResidualRisk
+              ? "视觉大模型比对：清除率 61.5% · 右下疑似残留 1 处"
+              : "视觉大模型比对：清除率 96.4% · 周边无残留 · 建议结案"}
+          </span>
+        </div>
+      )}
+
       <span style={{
         position: "absolute", bottom: 8, left: 10, padding: "2px 8px", borderRadius: 5,
         backgroundColor: "rgba(15,23,42,0.56)", color: "rgba(255,255,255,0.88)", fontSize: 10.5, pointerEvents: "none",
@@ -466,7 +587,7 @@ function ArchiveCompareStage({
       {/* 中间竖向分割线 + 手柄 */}
       <div style={{
         position: "absolute", top: 0, bottom: 0, left: `${split}%`, transform: "translateX(-1px)",
-        width: 2, backgroundColor: "#FFFFFF", boxShadow: "0 0 8px rgba(15,23,42,0.45)", pointerEvents: "none",
+        width: 2, backgroundColor: "#FFFFFF", boxShadow: "0 0 8px rgba(15,23,42,0.45)", pointerEvents: "none", zIndex: 5,
       }}>
         <div style={{
           position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
@@ -515,10 +636,12 @@ function ArchiveDetailDrawer({
   )
   const [selectedRoundNo, setSelectedRoundNo] = useState<number>(Math.max(1, c.rounds.length))
   const [splitPct, setSplitPct] = useState(50)
+  const [aiDiffOverlay, setAiDiffOverlay] = useState(true)
   const [singleStage, setSingleStage] = useState<"before" | "during" | "after">("during")
   const [showMapModal, setShowMapModal] = useState(false)
   const [zoomCompareOpen, setZoomCompareOpen] = useState(false)
   const [traceTab, setTraceTab] = useState<"rounds" | "sources">("rounds")
+  const hasResidualRisk = c.returnedCount > 0 && c.status !== "ENDED"
 
   // SLA 账本统一走 slaSummary：自然总历时 / 有效办理耗时 / 暂停扣除与明细
   const sla = slaSummary(c)
@@ -660,6 +783,19 @@ function ArchiveDetailDrawer({
                   </button>
                 )}
                 <span style={{ width: 1, height: 14, background: "var(--border)", margin: "0 2px" }} />
+                {/* AI 视觉比对层开关 */}
+                <button
+                  type="button"
+                  onClick={() => setAiDiffOverlay(v => !v)}
+                  style={{
+                    padding: "3px 9px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, cursor: "pointer",
+                    border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.45)" : "var(--border)"}`,
+                    backgroundColor: aiDiffOverlay ? "rgba(16,185,129,0.13)" : "var(--card-2)",
+                    color: aiDiffOverlay ? "#059669" : "var(--muted-foreground)",
+                  }}
+                >
+                  ✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}
+                </button>
                 {/* 拖拉 / 并排切换 */}
                 <button
                   type="button"
@@ -737,6 +873,8 @@ function ArchiveDetailDrawer({
               split={splitPct}
               onSplitChange={setSplitPct}
               showMappedBox={rightSource === "camera" && hasCamera}
+              showAiDiff={aiDiffOverlay}
+              hasResidualRisk={hasResidualRisk}
               onZoomImg={src => setViewer(src)}
             />
           ) : (
@@ -1025,7 +1163,21 @@ function ArchiveDetailDrawer({
                   左右拖动中间分割线，左侧看发生中画面，右侧看结案/处置后画面。
                 </div>
               </div>
-              <Btn v="ghost" sm onClick={() => setZoomCompareOpen(false)}>关闭</Btn>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setAiDiffOverlay(v => !v)}
+                  style={{
+                    padding: "4px 10px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, cursor: "pointer",
+                    border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.45)" : "var(--border)"}`,
+                    backgroundColor: aiDiffOverlay ? "rgba(16,185,129,0.13)" : "var(--card-2)",
+                    color: aiDiffOverlay ? "#059669" : "var(--muted-foreground)",
+                  }}
+                >
+                  ✦ AI 视觉比对层：{aiDiffOverlay ? "开" : "关"}
+                </button>
+                <Btn v="ghost" sm onClick={() => setZoomCompareOpen(false)}>关闭</Btn>
+              </div>
             </div>
             <ArchiveCompareStage
               leftUrl={occurUrl}
@@ -1039,6 +1191,8 @@ function ArchiveDetailDrawer({
               split={splitPct}
               onSplitChange={setSplitPct}
               showMappedBox={rightSource === "camera" && hasCamera}
+              showAiDiff={aiDiffOverlay}
+              hasResidualRisk={hasResidualRisk}
               onZoomImg={src => setViewer(src)}
               height={500}
             />

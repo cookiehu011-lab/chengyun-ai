@@ -80,6 +80,31 @@ function fmtTime(ms: number): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+function aiConfidenceOf(id: string): number {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997
+  return 96 + (h % 4)
+}
+
+function AiBadge({ pct }: { pct: number }) {
+  return (
+    <span
+      title={`AI 综合置信度 ${pct}%（高置信推荐）`}
+      style={{
+        display: "inline-flex", alignItems: "center", gap: 3,
+        fontSize: 10, fontWeight: 800, fontFamily: T.mono,
+        padding: "1px 6px", borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0,
+        color: T.accent,
+        background: `linear-gradient(135deg, ${withAlpha(T.accent, 0.14)}, ${withAlpha(T.primary, 0.12)})`,
+        border: `1px solid ${withAlpha(T.accent, 0.34)}`,
+        letterSpacing: "0.01em",
+      }}
+    >
+      ✦ AI {pct}%
+    </span>
+  )
+}
+
 function LevelTag({ level }: { level: CaseRec["level"] }) {
   const rgb = LEVEL_RGB[level]
   return (
@@ -560,7 +585,9 @@ export default function V20Realtime() {
   const [search, setSearch] = useState("")
   const [clueFilter, setClueFilter] = useState<"all" | "待审核" | "有效" | "无效">("all")
   const [clueId, setClueId] = useState<string | null>(null)
-  const [toast, setToast] = useState<{ text: string; tone: "ok" | "warn" } | null>(null)
+  const [aiTier, setAiTier] = useState<"all" | "high" | "manual">("all")
+  const [batchModalOpen, setBatchModalOpen] = useState(false)
+  const [toast, setToast] = useState<{ text: string; tone: "ok" | "warn" | "ai" } | null>(null)
   const [, setTick] = useState(0)
 
   // 发牌飞入动效 & 回收飞出动效状态
@@ -572,7 +599,7 @@ export default function V20Realtime() {
   const pendingDispatch = useRef<{ clueId: string; orgId: string } | null>(null)
   const toastTimer = useRef<number | null>(null)
 
-  const pushToast = (text: string, tone: "ok" | "warn" = "ok") => {
+  const pushToast = (text: string, tone: "ok" | "warn" | "ai" = "ok") => {
     setToast({ text, tone })
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), 4600)
@@ -586,6 +613,8 @@ export default function V20Realtime() {
   useEffect(() => {
     setView({ k: "list" })
     setClueId(null)
+    setAiTier("all")
+    setBatchModalOpen(false)
     setToast(null)
   }, [s.currentTenantId, s.webAccountId])
 
@@ -766,7 +795,126 @@ export default function V20Realtime() {
 
   const openClue = clueId ? t.clues.find(c => c.id === clueId) : undefined
   const openDetail = (tabKey: RtTab, c: CaseRec) => setView({ k: "detail", tab: tabKey, caseId: c.id })
-  const switchTab = (id: TopTab) => { setTab(id); setSearch(""); setClueId(null) }
+  const switchTab = (id: TopTab) => { setTab(id); setSearch(""); setClueId(null); setAiTier("all"); setBatchModalOpen(false) }
+
+  /* ── AI 置信度智能分层（仅在列表视图 + 识别/受理/核查三页签 + 有权限时启用） ── */
+  const aiBucket = useMemo(() => {
+    if (view.k !== "list") return null
+    if (effTab === "recognition") {
+      if (!can(t, me?.id, "clue:audit")) return null
+      const highIds = new Set<string>()
+      const manualIds = new Set<string>()
+      const highItems: { id: string; minor: string; confidence: number; actionText: string }[] = []
+      for (const cl of clueRows) {
+        if (cl.status !== "待审核") continue
+        const m = matchDispatchRule(
+          t,
+          cl.source ?? "摄像头识别",
+          { category: cl.category || cl.major, major: cl.major, minor: cl.minor },
+          cl.spatialUnit,
+        )
+        const isHigh = cl.sceneState === "已消散" || m.status === "MATCHED"
+        if (isHigh) {
+          highIds.add(cl.id)
+          const actionText = cl.sceneState === "已消散"
+            ? "判无效归档（现场已自然消散）"
+            : isLocalLoopPath(m.path)
+              ? `判有效 · 属地直派（${orgName(t, m.org)}）`
+              : "判有效 · 转入待受理池"
+          highItems.push({ id: cl.id, minor: cl.minor, confidence: aiConfidenceOf(cl.id), actionText })
+        } else {
+          manualIds.add(cl.id)
+        }
+      }
+      return { tab: "recognition" as const, highIds, manualIds, highItems, totalCount: clueRows.length }
+    }
+    if (effTab === "accept") {
+      if (!can(t, me?.id, "accept:dispatch")) return null
+      const highIds = new Set<string>()
+      const manualIds = new Set<string>()
+      const highItems: { id: string; minor: string; confidence: number; actionText: string }[] = []
+      for (const c of caseRows) {
+        const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
+        const isHigh =
+          c.subStage === "ACCEPT_HANDLING" &&
+          c.acceptorId === me?.id &&
+          m.status === "MATCHED" &&
+          !!m.org &&
+          m.org !== "manual" &&
+          !c.isReflow &&
+          !(c.suspectIds?.length)
+        if (isHigh) {
+          highIds.add(c.id)
+          highItems.push({
+            id: c.id,
+            minor: c.type.minor,
+            confidence: aiConfidenceOf(c.id),
+            actionText: `受理立案 · 派发至 ${orgName(t, m.org)}${m.post ? `（${m.post}）` : ""}`,
+          })
+        } else {
+          manualIds.add(c.id)
+        }
+      }
+      return { tab: "accept" as const, highIds, manualIds, highItems, totalCount: caseRows.length }
+    }
+    if (effTab === "verify") {
+      if (!can(t, me?.id, "verify:approve_close")) return null
+      const highIds = new Set<string>()
+      const manualIds = new Set<string>()
+      const highItems: { id: string; minor: string; confidence: number; actionText: string }[] = []
+      for (const c of caseRows) {
+        const isHigh =
+          c.subStage === "VERIFY_DISTRICT_CLOSE" &&
+          c.verifyReviewerId === me?.id &&
+          c.returnedCount === 0 &&
+          (c.rounds.length > 0 || !!c.camera) &&
+          !c.fieldTask
+        if (isHigh) {
+          highIds.add(c.id)
+          highItems.push({
+            id: c.id,
+            minor: c.type.minor,
+            confidence: aiConfidenceOf(c.id),
+            actionText: "视觉复核达标 · 审核通过结案",
+          })
+        } else {
+          manualIds.add(c.id)
+        }
+      }
+      return { tab: "verify" as const, highIds, manualIds, highItems, totalCount: caseRows.length }
+    }
+    return null
+  }, [view.k, effTab, t, me?.id, clueRows, caseRows])
+
+  const displayedCaseRows = useMemo(() => {
+    if (!aiBucket || aiTier === "all") return caseRows
+    const set = aiTier === "high" ? aiBucket.highIds : aiBucket.manualIds
+    return caseRows.filter(c => set.has(c.id))
+  }, [caseRows, aiBucket, aiTier])
+
+  const displayedClueRows = useMemo(() => {
+    if (!aiBucket || aiTier === "all") return clueRows
+    const set = aiTier === "high" ? aiBucket.highIds : aiBucket.manualIds
+    return clueRows.filter(cl => set.has(cl.id))
+  }, [clueRows, aiBucket, aiTier])
+
+  const handleConfirmBatchAi = () => {
+    if (!aiBucket || aiBucket.highItems.length === 0) return
+    const ids = aiBucket.highItems.map(x => x.id)
+    const done =
+      aiBucket.tab === "recognition"
+        ? act.batchAuditClues(ids)
+        : aiBucket.tab === "accept"
+          ? act.batchAcceptHighConfidence(ids)
+          : act.batchApproveClose(ids)
+    setBatchModalOpen(false)
+    if (aiTier === "high") setAiTier("all")
+    if (done > 0) {
+      pushToast(`✦ 已采纳 AI 高置信建议，批量完成 ${done} 件流转`, "ai")
+    } else {
+      pushToast("当前高置信队列状态已变更，暂无可批量流转项", "warn")
+    }
+  }
 
   // 全量识别审核完成后，自动平滑推进到下一条待审核线索
   const advanceNextPendingClue = (finishedId: string) => {
@@ -817,10 +965,14 @@ export default function V20Realtime() {
       style={{
         position: "fixed", top: 64, left: "50%", transform: "translateX(-50%)", zIndex: 9998,
         padding: "9px 18px", borderRadius: 999,
-        backgroundColor: toast.tone === "warn" ? "#FFFBEB" : "#0F172A",
+        background: toast.tone === "ai"
+          ? `linear-gradient(135deg, ${T.primary}, ${T.accent})`
+          : toast.tone === "warn" ? "#FFFBEB" : "#0F172A",
         color: toast.tone === "warn" ? "#B45309" : "#FFFFFF",
-        border: `1px solid ${toast.tone === "warn" ? "#FCD34D" : "rgba(255,255,255,0.16)"}`,
-        boxShadow: "0 12px 32px rgba(15,23,42,0.22)",
+        border: `1px solid ${toast.tone === "ai" ? "rgba(255,255,255,0.32)" : toast.tone === "warn" ? "#FCD34D" : "rgba(255,255,255,0.16)"}`,
+        boxShadow: toast.tone === "ai"
+          ? `0 12px 32px ${withAlpha(T.primary, 0.36)}, 0 0 18px ${withAlpha(T.accent, 0.28)}`
+          : "0 12px 32px rgba(15,23,42,0.22)",
         display: "inline-flex", alignItems: "center", gap: 10, fontSize: 12.5, fontWeight: 700,
         maxWidth: "88vw", animation: "toastDropIn 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
       }}
@@ -836,10 +988,21 @@ export default function V20Realtime() {
 
   /* ── 视图编排 ── */
   if (view.k === "pool") {
+    const handlePoolSelectCase = (caseId: string): boolean => {
+      const tabs: RtTab[] = ["accept", "dispose", "verify", "voidreview"]
+      for (const tk of tabs) {
+        if (todosByTab[tk].some(c => c.id === caseId)) {
+          setTab(tk)
+          setView({ k: "detail", tab: tk, caseId })
+          return true
+        }
+      }
+      return false
+    }
     return (
       <>
         {floatingToastBar}
-        <AgentPool onBack={() => setView({ k: "list" })} />
+        <AgentPool onBack={() => setView({ k: "list" })} onSelectCase={handlePoolSelectCase} />
       </>
     )
   }
@@ -867,6 +1030,28 @@ export default function V20Realtime() {
 
   /* ── 案件表格渲染 ── */
   const renderCaseTable = () => {
+    if (caseRows.length > 0 && displayedCaseRows.length === 0) {
+      return (
+        <div style={{ display: "grid", placeItems: "center", minHeight: 200, padding: 20 }}>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: T.text }}>
+              当前 AI 分层下暂无匹配案件
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiTier("all")}
+              style={{
+                marginTop: 10, padding: "5px 14px", borderRadius: 999, fontSize: 12, fontWeight: 700,
+                cursor: "pointer", color: T.primary, backgroundColor: withAlpha(T.primary, 0.08),
+                border: `1px solid ${withAlpha(T.primary, 0.32)}`,
+              }}
+            >
+              查看全部案件（{caseRows.length} 件）
+            </button>
+          </div>
+        </div>
+      )
+    }
     if (caseRows.length === 0) {
       if (claimInfo && claimInfo.canClaim) {
         const canTakeNow = claimInfo.nextTake > 0
@@ -973,8 +1158,9 @@ export default function V20Realtime() {
             <span>当前情况</span>
             <span style={{ textAlign: "center" }}>操作</span>
           </div>
-          {caseRows.map(c => {
+          {displayedCaseRows.map(c => {
             const actionable = can(t, me?.id, stageActionOf(effTab, c))
+            const isAiHigh = !!aiBucket?.highIds.has(c.id)
             const remMs = showClaimCol ? claimRemainingMs(t, c) : null
             const isCritical = remMs !== null && remMs <= 60_000
             const canRelease =
@@ -1063,7 +1249,10 @@ export default function V20Realtime() {
                   })()}
                 </div>
 
-                <SituationCell c={c} showLocal={!districtWide} />
+                <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", minWidth: 0 }}>
+                  <SituationCell c={c} showLocal={!districtWide} />
+                  {isAiHigh && <AiBadge pct={aiConfidenceOf(c.id)} />}
+                </div>
 
                 {/* 操作列：待处置页签按方案 A 统一使用「查看详情」 */}
                 <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 6 }}>
@@ -1122,10 +1311,25 @@ export default function V20Realtime() {
 
   /* ── 全量识别线索表格（右侧抽屉展开时自动自适应窄列保持流畅同屏浏览） ── */
   const renderClueTable = () => {
-    if (clueRows.length === 0) {
+    if (displayedClueRows.length === 0) {
       return (
         <div style={{ display: "grid", placeItems: "center", minHeight: 200, fontSize: 12, color: T.textMuted }}>
-          暂无符合筛选条件的识别线索
+          <div style={{ textAlign: "center" }}>
+            <div>暂无符合筛选条件的识别线索</div>
+            {aiTier !== "all" && clueRows.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setAiTier("all")}
+                style={{
+                  marginTop: 10, padding: "4px 12px", borderRadius: 999, fontSize: 11.5, fontWeight: 700,
+                  cursor: "pointer", color: T.primary, backgroundColor: withAlpha(T.primary, 0.08),
+                  border: `1px solid ${withAlpha(T.primary, 0.30)}`,
+                }}
+              >
+                切回全部线索（{clueRows.length} 条）
+              </button>
+            )}
+          </div>
         </div>
       )
     }
@@ -1160,8 +1364,9 @@ export default function V20Realtime() {
             <span>判定状态</span>
             <span style={{ textAlign: "center" }}>操作</span>
           </div>
-          {clueRows.map(cl => {
+          {displayedClueRows.map(cl => {
             const selected = cl.id === clueId
+            const isAiHigh = !!aiBucket?.highIds.has(cl.id)
             return (
               <div
                 key={cl.id}
@@ -1173,7 +1378,10 @@ export default function V20Realtime() {
                   boxShadow: selected ? `inset 3.5px 0 0 ${T.primary}` : "none",
                 }}
               >
-                <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary, whiteSpace: "nowrap" }}>{cl.id}</span>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 3, minWidth: 0 }}>
+                  <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary, whiteSpace: "nowrap" }}>{cl.id}</span>
+                  {isAiHigh && <AiBadge pct={aiConfidenceOf(cl.id)} />}
+                </div>
                 {!narrow && (
                   <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {cl.camera || cl.source || "人工上报"}
@@ -1254,6 +1462,10 @@ export default function V20Realtime() {
         @keyframes urgentRowPulse {
           0%, 100% { box-shadow: 0 0 0 0 rgba(228,94,88,0.45); }
           50% { box-shadow: 0 0 0 5px rgba(228,94,88,0.06); }
+        }
+        @keyframes aiShimmerGlow {
+          0%, 100% { box-shadow: 0 4px 14px rgba(50,109,255,0.28), 0 0 0 0 rgba(16,185,129,0.24); }
+          50% { box-shadow: 0 6px 20px rgba(50,109,255,0.40), 0 0 0 4px rgba(16,185,129,0.08); }
         }
       `}</style>
 
@@ -1490,6 +1702,69 @@ export default function V20Realtime() {
             )}
           </div>
 
+          {/* AI 置信度智能分层 + 一键批量采纳条（仅识别/受理/核查三页签且有权限时展示） */}
+          {aiBucket && (
+            <div
+              style={{
+                padding: "8px 16px",
+                borderBottom: `1px solid ${withAlpha(T.accent, 0.22)}`,
+                background: `linear-gradient(90deg, ${withAlpha(T.accent, 0.07)} 0%, ${withAlpha(T.primary, 0.05)} 55%, ${withAlpha(T.purple, 0.04)} 100%)`,
+                display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flexShrink: 0,
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 5,
+                  fontSize: 11.5, fontWeight: 800, color: T.accent, letterSpacing: "0.02em", whiteSpace: "nowrap",
+                }}
+              >
+                ✦ AI 智能分流
+              </span>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                {([
+                  { key: "all" as const, label: `全部 (${aiBucket.totalCount})`, color: T.primary },
+                  { key: "high" as const, label: `✦ 高置信推荐 (≥95%) · ${aiBucket.highIds.size}件`, color: T.accent },
+                  { key: "manual" as const, label: `⚠️ 需人工重点研判 · ${aiBucket.manualIds.size}件`, color: T.amber },
+                ]).map(pill => {
+                  const active = aiTier === pill.key
+                  return (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      onClick={() => setAiTier(pill.key)}
+                      style={{
+                        fontSize: 11.5, fontWeight: active ? 800 : 600, padding: "3px 11px", borderRadius: 999,
+                        cursor: "pointer", lineHeight: 1.55, whiteSpace: "nowrap", transition: "all 0.16s ease",
+                        color: active ? "#fff" : pill.key === "all" ? T.textSub : pill.color,
+                        backgroundColor: active ? pill.color : withAlpha(pill.color, 0.07),
+                        border: `1px solid ${active ? pill.color : withAlpha(pill.color, 0.28)}`,
+                        boxShadow: active ? `0 3px 10px ${withAlpha(pill.color, 0.28)}` : "none",
+                      }}
+                    >
+                      {pill.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <span style={{ flex: 1 }} />
+              {aiBucket.highItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(true)}
+                  style={{
+                    height: 30, padding: "0 14px", borderRadius: 999, fontSize: 12, fontWeight: 800,
+                    cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
+                    background: `linear-gradient(135deg, ${T.primary} 0%, ${T.accent} 100%)`,
+                    display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
+                    animation: "aiShimmerGlow 2.4s ease-in-out infinite",
+                  }}
+                >
+                  ✦ 一键采纳 AI 建议（{aiBucket.highItems.length} 件）
+                </button>
+              )}
+            </div>
+          )}
+
           {/* 表体 + 全量识别右侧推出抽屉分屏容器 */}
           <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
             <div style={{ flex: 1, overflow: "auto", padding: 12, minHeight: 0, minWidth: 0 }}>
@@ -1501,7 +1776,7 @@ export default function V20Realtime() {
                 t={t}
                 me={me}
                 clue={openClue}
-                clueIds={clueRows.map(x => x.id)}
+                clueIds={displayedClueRows.map(x => x.id)}
                 onSelectClue={id => setClueId(id)}
                 onClose={() => setClueId(null)}
                 onValid={orgId => handleClueValid(openClue.id, orgId)}
@@ -1511,6 +1786,126 @@ export default function V20Realtime() {
           </div>
         </Card>
       </div>
+
+      {/* 一键批量采纳 AI 建议：人工拍板二次确认弹窗 */}
+      {batchModalOpen && aiBucket && aiBucket.highItems.length > 0 && (
+        <div
+          onClick={() => setBatchModalOpen(false)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 9995,
+            backgroundColor: "rgba(15, 23, 42, 0.54)", backdropFilter: "blur(5px)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: "100%", maxWidth: 640, maxHeight: "82vh",
+              backgroundColor: T.panelSolid, borderRadius: 16,
+              border: `1px solid ${withAlpha(T.accent, 0.32)}`,
+              boxShadow: "0 24px 64px rgba(15, 23, 42, 0.28)",
+              display: "flex", flexDirection: "column", overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                padding: "14px 18px", borderBottom: `1px solid ${T.border}`,
+                background: `linear-gradient(135deg, ${withAlpha(T.primary, 0.08)}, ${withAlpha(T.accent, 0.08)})`,
+                display: "flex", alignItems: "center", gap: 10,
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 14.5, fontWeight: 800, color: T.text }}>
+                    ✦ 人工拍板确认 · 一键采纳 AI 高置信建议（{aiBucket.highItems.length} 件）
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999,
+                      color: T.accent, backgroundColor: withAlpha(T.accent, 0.12),
+                      border: `1px solid ${withAlpha(T.accent, 0.30)}`, whiteSpace: "nowrap",
+                    }}
+                  >
+                    政务人工确认留痕
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: T.textSub, marginTop: 4 }}>
+                  AI 仅提供初筛与研判建议，请核对以下拟批量执行的案号与流转动作，确认后将以当前账号名义留痕办结。
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(false)}
+                style={{ border: "none", background: "transparent", color: T.textMuted, fontSize: 20, cursor: "pointer", lineHeight: 1, padding: "0 4px" }}
+              >×</button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: "auto", padding: "12px 18px" }}>
+              <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden" }}>
+                <div
+                  style={{
+                    display: "grid", gridTemplateColumns: "118px 110px 84px 1fr", gap: 10,
+                    padding: "8px 12px", backgroundColor: T.card2, borderBottom: `1px solid ${T.border}`,
+                    fontSize: 11, fontWeight: 700, color: T.textMuted,
+                  }}
+                >
+                  <span>{aiBucket.tab === "recognition" ? "线索号" : "案号"}</span>
+                  <span>事件小类</span>
+                  <span>AI 置信度</span>
+                  <span>拟执行流转动作</span>
+                </div>
+                {aiBucket.highItems.map(item => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: "grid", gridTemplateColumns: "118px 110px 84px 1fr", gap: 10, alignItems: "center",
+                      padding: "9px 12px", borderBottom: `1px solid ${T.border}`, fontSize: 12,
+                    }}
+                  >
+                    <span style={{ fontFamily: T.mono, fontWeight: 700, color: T.primary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.id}</span>
+                    <span style={{ fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.minor}</span>
+                    <div><AiBadge pct={item.confidence} /></div>
+                    <span style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.45 }}>{item.actionText}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: "12px 18px", borderTop: `1px solid ${T.border}`, backgroundColor: T.card2,
+                display: "flex", alignItems: "center", gap: 10,
+              }}
+            >
+              <span style={{ fontSize: 11, color: T.textMuted, flex: 1 }}>
+                经办人：{me?.name ?? "当前账号"} · 所有流转记录均写入案件全程留痕时间线
+              </span>
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(false)}
+                style={{
+                  height: 34, padding: "0 16px", borderRadius: 8, fontSize: 12.5, fontWeight: 700,
+                  cursor: "pointer", color: T.textSub, backgroundColor: T.card, border: `1px solid ${T.border}`,
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBatchAi}
+                style={{
+                  height: 34, padding: "0 18px", borderRadius: 8, fontSize: 12.5, fontWeight: 800,
+                  cursor: "pointer", color: "#fff", border: "none",
+                  background: `linear-gradient(135deg, ${T.primary}, ${T.accent})`,
+                  boxShadow: `0 6px 18px ${withAlpha(T.primary, 0.32)}`,
+                }}
+              >
+                ✓ 确认批量采纳（{aiBucket.highItems.length} 件）
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

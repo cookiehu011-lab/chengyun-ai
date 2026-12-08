@@ -1914,6 +1914,150 @@ export default function GovernanceAppSimulator() {
     )
   }
 
+  /* ── 大屏 AI 明日高峰预置指令承接卡片（首页与预警中心顶部共用，签收后与 Web 大屏实时联动） ── */
+  const renderAiDirectiveBanner = () => {
+    const d = t.aiDirectives?.[0]
+    if (!d) return null
+    const acked = Boolean(d.ackedAt)
+    return (
+      <div
+        style={{
+          borderRadius: 16,
+          padding: "12px 13px",
+          background: acked
+            ? "linear-gradient(135deg, #ECFDF5 0%, #F0F9FF 100%)"
+            : "linear-gradient(135deg, #EEF2FF 0%, #F5F3FF 55%, #ECFEFF 100%)",
+          border: acked
+            ? "1px solid rgba(16,185,129,0.34)"
+            : "1px solid rgba(99,102,241,0.36)",
+          boxShadow: acked
+            ? "0 4px 14px rgba(16,185,129,0.08)"
+            : "0 6px 18px rgba(79,107,255,0.14)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 7,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 11,
+              fontWeight: 800,
+              color: acked ? "#047857" : "#4338CA",
+              backgroundColor: acked ? "rgba(16,185,129,0.14)" : "rgba(99,102,241,0.14)",
+              padding: "2px 8px",
+              borderRadius: 999,
+            }}
+          >
+            ✦ 大屏 AI 明日高峰预置指令
+          </span>
+          <span style={{ fontSize: 10, color: "#64748B", fontWeight: 600 }}>
+            下发：{d.createdBy} · {fmtTime(d.createdAt)}
+          </span>
+        </div>
+
+        <div style={{ fontSize: 13, fontWeight: 800, color: "#0F172A", lineHeight: 1.35 }}>
+          {d.title}
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center" }}>
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 800,
+              padding: "2px 7px",
+              borderRadius: 6,
+              backgroundColor: "#FFFFFF",
+              color: "#4F46E5",
+              border: "1px solid rgba(99,102,241,0.22)",
+            }}
+          >
+            ⏰ 峰值 {d.peakRange}
+          </span>
+          {d.targetAreas.slice(0, 3).map(area => (
+            <span
+              key={area}
+              style={{
+                fontSize: 10.5,
+                fontWeight: 700,
+                padding: "2px 7px",
+                borderRadius: 6,
+                backgroundColor: "rgba(255,255,255,0.85)",
+                color: "#1E293B",
+                border: "1px solid #E2E8F0",
+              }}
+            >
+              📍 {area}
+            </span>
+          ))}
+        </div>
+
+        {d.issueSummary && (
+          <div style={{ fontSize: 11, color: "#475569", fontWeight: 600 }}>
+            主发预警：{d.issueSummary}
+          </div>
+        )}
+
+        <div
+          style={{
+            fontSize: 11.5,
+            color: "#1E293B",
+            lineHeight: 1.55,
+            backgroundColor: "rgba(255,255,255,0.78)",
+            borderRadius: 10,
+            padding: "8px 10px",
+            border: "1px solid rgba(148,163,184,0.22)",
+          }}
+        >
+          {d.advice}
+        </div>
+
+        {acked ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "6px 10px",
+              borderRadius: 10,
+              backgroundColor: "#DCFCE7",
+              border: "1px solid #86EFAC",
+            }}
+          >
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: "#15803D" }}>
+              ✓ 已签收预置（{d.ackedBy}）
+            </span>
+            <span style={{ fontSize: 10, color: "#166534", fontWeight: 600 }}>
+              {d.ackedAt ? fmtTime(d.ackedAt) : ""} · 已同步大屏
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => act.ackAiDirective(d.id)}
+            style={{
+              width: "100%",
+              height: 36,
+              borderRadius: 11,
+              border: "none",
+              background: "linear-gradient(135deg, #4F46E5 0%, #326DFF 100%)",
+              color: "#FFFFFF",
+              fontSize: 12.5,
+              fontWeight: 800,
+              cursor: "pointer",
+              boxShadow: "0 6px 14px rgba(79,70,229,0.28)",
+            }}
+          >
+            ✓ 确认收到并安排预置
+          </button>
+        )}
+      </div>
+    )
+  }
+
   /* ── 5 Tab 态势首页（含复合角色「事件处理」快捷入口卡！） ── */
   const renderSituationalHome = () => {
     const activeCases = t.cases.filter(c => !c.mergedInto && c.status !== "ENDED")
@@ -1956,6 +2100,9 @@ export default function GovernanceAppSimulator() {
             }}
           />
         </div>
+
+        {/* 大屏 AI 明日高峰预置指令承接卡（有指令时置顶展示，支持一键签收联动大屏） */}
+        {renderAiDirectiveBanner()}
 
         {/* 复合角色（如街道负责人陈静 / 片区主管程敏）专属任务直达入口！ */}
         {hasTaskAccess && (
@@ -2125,6 +2272,7 @@ export default function GovernanceAppSimulator() {
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: "6px 16px 12px", display: "flex", flexDirection: "column", gap: 9 }}>
+          {renderAiDirectiveBanner()}
           {rows.map(w => {
             const active = w.sceneState === "发生中"
             return (

@@ -12,6 +12,7 @@ import V20GovernanceApp from "./v20/mobile/GovernanceAppSimulator"
 import V20Config from "./v20/config"
 import V20Realtime from "./v20/realtime"
 import { V20Dashboard, V20Archive, V20Stats, V20Workbench } from "./v20/modules4"
+import GlobalAiCopilot from "./v20/GlobalAiCopilot"
 import { IdentityPicker } from "./modules/gc/IdentityPicker"
 import { loadIdentity, resolveIdentity, saveIdentity, type IdentityState } from "./modules/gc/identity"
 import {
@@ -1527,6 +1528,10 @@ function TomorrowForecast({
   const v20Ctx = useV20()
   const tier = spatialTierOf(v20Ctx.t?.meta)
   const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
+  const [planOpen, setPlanOpen] = useState(false)
+  const [adviceDraft, setAdviceDraft] = useState("")
+  const [openAppOnSend, setOpenAppOnSend] = useState(true)
+  const latestDir = v20Ctx.t?.aiDirectives?.[0]
 
   const overview =
     tier === "flat"
@@ -1661,6 +1666,40 @@ function TomorrowForecast({
   const maxIssue = Math.max(1, ...issueRows.map((r) => r.count))
   const restIssueSum = Math.max(0, overview.total - issueRows.reduce((s, x) => s + x.count, 0))
 
+  const targetAreas = areaRows.slice(0, 3).map((r) => r.name)
+  const issueSummary = issueRows.slice(0, 3).map((r) => `${r.name}（${r.count}件）`).join("、")
+  const scopeLabel = activeDistrict || v20Ctx.t?.meta.rootArea || "全域"
+  const directiveTitle = `${scopeLabel} ${TOMORROW_LABEL} 高峰预置巡查行动单`
+
+  const buildDefaultAdvice = () => {
+    if (tier === "flat") {
+      return `预计明日 ${overview.peakRange} 为游览高峰（预计 ${overview.peakCount} 件，全天 ${overview.total} 件），重点集中在 ${targetAreas.join("、")} 等高频相机点位。建议环卫保洁部与旅游秩序部提前 30 分钟前置驻点巡查，重点防范${issueRows[0]?.name ?? "垃圾满溢"}与${issueRows[1]?.name ?? "店外经营"}，确保景区主游道洁净畅通。`
+    }
+    if (tier === "subarea") {
+      return `预计明日 ${overview.peakRange} 出现早高峰（预计 ${overview.peakCount} 件，全天 ${overview.total} 件），高发集中在 ${targetAreas.join("、")}。建议属地${unitTerm}提前 30 分钟加密前端相机周边清运与市容巡查频次，重点压降${issueRows[0]?.name ?? "生活垃圾"}与${issueRows[1]?.name ?? "垃圾满溢"}，缩短首响处置时长。`
+    }
+    return `预计明日 ${overview.peakRange} 迎来早高峰（预计 ${overview.peakCount} 件，全天 ${overview.total} 件），热点集中在 ${targetAreas.join("、")}。建议属地提前 30 分钟调度网格巡查与环卫清运专班前置布防，重点压缩${issueRows[0]?.name ?? "生活垃圾"}、${issueRows[1]?.name ?? "垃圾满溢"}及沿街秩序类问题积压。`
+  }
+
+  const openPlanModal = () => {
+    setAdviceDraft(buildDefaultAdvice())
+    setPlanOpen(true)
+  }
+
+  const handleDispatchDirective = () => {
+    v20Ctx.act.sendAiDirective({
+      title: directiveTitle,
+      peakRange: overview.peakRange,
+      targetAreas,
+      issueSummary,
+      advice: adviceDraft.trim() || buildDefaultAdvice(),
+    })
+    setPlanOpen(false)
+    if (openAppOnSend) {
+      v20Ctx.act.toggleApp(true)
+    }
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", minHeight: 0, paddingRight: 1 }}>
       <Card style={{ padding: "11px 13px", flexShrink: 0 }}>
@@ -1706,6 +1745,61 @@ function TomorrowForecast({
             </div>
             <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 1 }}>{overview.topShare}</div>
           </div>
+        </div>
+
+        {/* 预测 → 主动行动闭环入口 */}
+        <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+          <button
+            type="button"
+            onClick={openPlanModal}
+            style={{
+              width: "100%",
+              padding: "8px 10px",
+              borderRadius: 9,
+              border: "1px solid rgba(165,180,252,0.45)",
+              background: "linear-gradient(135deg, #326DFF 0%, #6366F1 58%, #7C3AED 100%)",
+              color: "#FFFFFF",
+              fontSize: 11.5,
+              fontWeight: 800,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+              boxShadow: "0 6px 16px rgba(50,109,255,0.28)",
+            }}
+          >
+            <span>✦</span>
+            <span>AI 生成明日预置巡查方案</span>
+          </button>
+
+          {latestDir && (
+            <div
+              onClick={() => v20Ctx.act.toggleApp(true)}
+              title="点击打开右侧治理 App 查看指令签收状态"
+              style={{
+                padding: "5px 8px",
+                borderRadius: 8,
+                cursor: "pointer",
+                backgroundColor: latestDir.ackedAt ? "rgba(16,185,129,0.11)" : "rgba(99,102,241,0.10)",
+                border: `1px solid ${latestDir.ackedAt ? "rgba(16,185,129,0.34)" : "rgba(99,102,241,0.30)"}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 6,
+                fontSize: 10.5,
+                fontWeight: 700,
+                color: latestDir.ackedAt ? "#059669" : T.primary,
+              }}
+            >
+              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {latestDir.ackedAt
+                  ? `✓ 已下发预置指令（已签收 · ${latestDir.ackedBy}）`
+                  : "✓ 已下发预置指令（待签收）"}
+              </span>
+              <span style={{ flexShrink: 0, fontSize: 10 }}>App ›</span>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -1809,6 +1903,199 @@ function TomorrowForecast({
           </div>
         )}
       </Card>
+
+      {/* 居中玻璃态弹窗：✦ AI 明日高峰预置巡查行动单 */}
+      {planOpen && (
+        <div
+          onClick={() => setPlanOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 96,
+            backgroundColor: "rgba(10,22,40,0.48)",
+            backdropFilter: "blur(5px)",
+            WebkitBackdropFilter: "blur(5px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 520,
+              maxWidth: "100%",
+              borderRadius: 16,
+              background: "var(--glass-bg-strong, var(--panel-solid, #FFFFFF))",
+              backdropFilter: "blur(20px)",
+              WebkitBackdropFilter: "blur(20px)",
+              border: "1px solid rgba(99,102,241,0.34)",
+              boxShadow: "0 24px 64px rgba(15,23,42,0.28)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                padding: "14px 18px 12px",
+                background: "linear-gradient(135deg, rgba(50,109,255,0.12) 0%, rgba(124,58,237,0.12) 100%)",
+                borderBottom: `1px solid ${T.border}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: T.text, display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ color: T.primary }}>✦</span>
+                  <span>AI 明日高峰预置巡查行动单</span>
+                </div>
+                <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>
+                  {directiveTitle} · 智能预测驱动前置布防
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlanOpen(false)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: T.textMuted,
+                  fontSize: 18,
+                  cursor: "pointer",
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ padding: "14px 18px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div style={{ padding: "9px 11px", borderRadius: 10, backgroundColor: "var(--row-bg)", border: `1px solid ${T.border}` }}>
+                  <div style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 600 }}>预测峰值时段</div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: T.primary, fontFamily: T.mono, marginTop: 2 }}>
+                    {overview.peakRange}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2 }}>
+                    峰值预计 {overview.peakCount} 件 · 全天 {overview.total} 件
+                  </div>
+                </div>
+                <div style={{ padding: "9px 11px", borderRadius: 10, backgroundColor: "var(--row-bg)", border: `1px solid ${T.border}` }}>
+                  <div style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 600 }}>
+                    {tier === "flat" ? "重点布防相机点位" : tier === "subarea" ? `重点布防${unitTerm}/相机` : "重点布防街道/网格"}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
+                    {targetAreas.map((a) => (
+                      <span
+                        key={a}
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          padding: "2px 7px",
+                          borderRadius: 6,
+                          backgroundColor: "rgba(50,109,255,0.10)",
+                          color: T.primary,
+                          border: "1px solid rgba(50,109,255,0.22)",
+                        }}
+                      >
+                        {a}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ padding: "8px 11px", borderRadius: 10, backgroundColor: "var(--row-bg)", border: `1px solid ${T.border}` }}>
+                <div style={{ fontSize: 10.5, color: T.textMuted, fontWeight: 600, marginBottom: 3 }}>主发预测问题</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: T.text }}>{issueSummary}</div>
+              </div>
+
+              <div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 5 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: T.text }}>AI 预置调度建议（支持编辑微调）</span>
+                  <span style={{ fontSize: 10.5, color: T.textMuted }}>下发后负责人 App 首页与预警中心置顶提醒</span>
+                </div>
+                <textarea
+                  value={adviceDraft}
+                  onChange={(e) => setAdviceDraft(e.target.value)}
+                  rows={4}
+                  style={{
+                    width: "100%",
+                    boxSizing: "border-box",
+                    borderRadius: 10,
+                    border: `1px solid ${T.borderStrong}`,
+                    backgroundColor: "var(--card)",
+                    color: T.text,
+                    padding: "9px 11px",
+                    fontSize: 12,
+                    lineHeight: 1.6,
+                    resize: "vertical",
+                    outline: "none",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </div>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  fontSize: 11.5,
+                  color: T.textSub,
+                  cursor: "pointer",
+                  userSelect: "none",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={openAppOnSend}
+                  onChange={(e) => setOpenAppOnSend(e.target.checked)}
+                />
+                <span>下发后立即打开右侧「治理 App」演示负责人实时查收与签收</span>
+              </label>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 2 }}>
+                <button
+                  type="button"
+                  onClick={() => setPlanOpen(false)}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: 9,
+                    border: `1px solid ${T.border}`,
+                    backgroundColor: "transparent",
+                    color: T.textSub,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDispatchDirective}
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: 9,
+                    border: "none",
+                    background: "linear-gradient(135deg, #326DFF 0%, #6366F1 58%, #7C3AED 100%)",
+                    color: "#FFFFFF",
+                    fontSize: 12.5,
+                    fontWeight: 800,
+                    cursor: "pointer",
+                    boxShadow: "0 8px 20px rgba(50,109,255,0.32)",
+                  }}
+                >
+                  ⚡ 一键下发预警指令至负责人 App
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -20547,7 +20834,13 @@ function AppShell() {
         - display:none 会让 iframe 视口塌成 0，重新显示时文档二次排版，产生闪烁。
         因此用 inset:0 + visibility 切换；GC 页自带 56px 顶栏，正好接续此前 TopNav 的位置。
       */}
-
+      <GlobalAiCopilot
+        activeModule={activeModule}
+        onNavigate={(mod) => {
+          setActiveModule(mod)
+          setPresentationMode(false)
+        }}
+      />
     </div>
   )
 }

@@ -2486,12 +2486,163 @@ function RuleSimDrawer({ onClose }: { onClose: () => void }) {
   )
 }
 
+interface RuleEvolutionSuggestion {
+  id: string
+  tag: string
+  impact: string
+  summary: string
+  rule: {
+    source: string
+    minor: string
+    area: string
+    path: LoopPath
+    org: string
+    orgLabel: string
+  }
+}
+
+function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[] {
+  const findOrg = (id: string, fallbackName: string) => {
+    const o = t.orgs.find((x) => x.id === id) ?? t.orgs.find((x) => x.name.includes(fallbackName)) ?? t.orgs.find((x) => x.parentId !== null) ?? t.orgs[0]
+    return { id: o?.id ?? "auto_spatial", name: o?.name ?? fallbackName }
+  }
+
+  if (t.meta.id === "dc") {
+    const yw = findOrg("o-yw", "永外街道")
+    const dhs = findOrg("o-dhs", "东花市街道")
+    return [
+      {
+        id: "evo-dc-1",
+        tag: "属地直派沉淀",
+        impact: "预计减少 18% 受理耗时",
+        summary: `近 14 天有 6 起「群众上报 · 永外街道 · 店外经营」经受理员手工改派至${yw.name}，建议一键沉淀为属地小循环规则，预计减少 18% 受理耗时。`,
+        rule: { source: "群众上报", minor: "店外经营", area: "永外街道", path: "小循环", org: yw.id, orgLabel: yw.name },
+      },
+      {
+        id: "evo-dc-2",
+        tag: "人工改派收敛",
+        impact: "预计缩短 24% 响应时长",
+        summary: `近 14 天有 8 起「监督员上报 · 东花市街道 · 共享单车占道」均由人工指定派发至${dhs.name}，建议一键沉淀为属地直派小循环规则，预计缩短 24% 响应时长。`,
+        rule: { source: "监督员上报", minor: "共享单车占道", area: "东花市街道", path: "小循环", org: dhs.id, orgLabel: dhs.name },
+      },
+    ]
+  }
+
+  if (t.meta.id === "jhs") {
+    const hw = findOrg("o-j-hw", "环卫保洁部")
+    const zx = findOrg("o-j-zx", "旅游秩序部")
+    return [
+      {
+        id: "evo-jhs-1",
+        tag: "高频改派沉淀",
+        impact: "预计减少 22% 调度耗时",
+        summary: `近 14 天有 5 起「游客投诉上报 · 枯枝落叶堆积」由人工改派至${hw.name}，建议一键沉淀自动派发规则，预计减少 22% 调度耗时。`,
+        rule: { source: "游客投诉上报", minor: "枯枝落叶堆积", area: t.meta.rootArea, path: "小循环", org: hw.id, orgLabel: hw.name },
+      },
+      {
+        id: "evo-jhs-2",
+        tag: "部门直派提速",
+        impact: "预计缩短 19% 闭环耗时",
+        summary: `近 14 天有 7 起「片区日常巡检 · 店外经营」持续由中心手工转发至${zx.name}，建议一键沉淀为部门自闭环规则，预计缩短 19% 闭环耗时。`,
+        rule: { source: "片区日常巡检", minor: "店外经营", area: t.meta.rootArea, path: "小循环", org: zx.id, orgLabel: zx.name },
+      },
+    ]
+  }
+
+  if (t.meta.id === "jn") {
+    const hw = findOrg("o-n-hw", "江宁环卫集团")
+    const ml = findOrg("o-n-ml", "秣陵街道")
+    return [
+      {
+        id: "evo-jn-1",
+        tag: "专项直派优化",
+        impact: "预计减少 21% 受理耗时",
+        summary: `近 14 天有 9 起「摄像头识别 · 东山街道 · 垃圾满溢」经受理员手工改派至${hw.name}，建议一键沉淀专项直派规则，预计减少 21% 受理耗时。`,
+        rule: { source: "摄像头识别", minor: "垃圾满溢", area: "东山街道", path: "小循环", org: hw.id, orgLabel: hw.name },
+      },
+      {
+        id: "evo-jn-2",
+        tag: "属地直派沉淀",
+        impact: "预计缩短 17% 派单时长",
+        summary: `近 14 天有 6 起「群众上报 · 秣陵街道 · 店外经营」连续由人工派发至${ml.name}，建议一键沉淀为属地小循环规则，预计缩短 17% 派单时长。`,
+        rule: { source: "群众上报", minor: "店外经营", area: "秣陵街道", path: "小循环", org: ml.id, orgLabel: ml.name },
+      },
+    ]
+  }
+
+  // 其他新建租户动态生成 2 条贴合当前组织与事件标准的优化建议
+  const enabledStds = t.stds.filter((s) => s.status === "启用")
+  const execOrgs = t.orgs.filter((o) => o.parentId !== null)
+  const org1 = execOrgs[0] ?? t.orgs[0]
+  const org2 = execOrgs[1] ?? org1
+  const minor1 = enabledStds[0]?.minor ?? "垃圾满溢"
+  const minor2 = enabledStds[1]?.minor ?? enabledStds[0]?.minor ?? "店外经营"
+  const subAreas = tenantSpatialOptions(t).filter((x) => x !== t.meta.rootArea)
+  const area1 = subAreas[0] ?? t.meta.rootArea
+  const area2 = subAreas[1] ?? area1
+  return [
+    {
+      id: `evo-${t.meta.id}-1`,
+      tag: "属地直派沉淀",
+      impact: "预计减少 18% 受理耗时",
+      summary: `近 14 天有 6 起「群众上报 · ${area1} · ${minor1}」经受理员手工改派至${org1?.name ?? "属地单位"}，建议一键沉淀为属地小循环规则。`,
+      rule: { source: "群众上报", minor: minor1, area: area1, path: "小循环", org: org1?.id ?? "auto_spatial", orgLabel: org1?.name ?? "按属地自动匹配" },
+    },
+    {
+      id: `evo-${t.meta.id}-2`,
+      tag: "高频改派收敛",
+      impact: "预计缩短 20% 响应时长",
+      summary: `近 14 天有 5 起「监督员上报 · ${area2} · ${minor2}」均由人工指定派发至${org2?.name ?? "责任部门"}，建议一键沉淀为自动派发规则。`,
+      rule: { source: "监督员上报", minor: minor2, area: area2, path: "小循环", org: org2?.id ?? "auto_spatial", orgLabel: org2?.name ?? "按属地自动匹配" },
+    },
+  ]
+}
+
 function RulePage() {
   const { t, act } = useV20()
   const [kw, setKw] = useState("")
   const [openId, setOpenId] = useState<string | null>(null)
   const [simOpen, setSimOpen] = useState(false)
   const [delId, setDelId] = useState<string | null>(null)
+  const [insightCollapsed, setInsightCollapsed] = useState(false)
+  const [adoptedIds, setAdoptedIds] = useState<string[]>([])
+  const [aiGeneratedRuleIds, setAiGeneratedRuleIds] = useState<string[]>([])
+
+  const suggestions = useMemo(() => buildRuleEvolutionSuggestions(t), [t])
+
+  const isSuggestionAdopted = (sug: RuleEvolutionSuggestion) => {
+    if (adoptedIds.includes(sug.id)) return true
+    return t.rules.some(
+      (r) =>
+        r.source === sug.rule.source &&
+        r.area === sug.rule.area &&
+        r.path === sug.rule.path &&
+        r.org === sug.rule.org &&
+        ruleEventsOf(r).some((e) => e.level === "minor" && e.value === sug.rule.minor),
+    )
+  }
+
+  const adoptSuggestion = (sug: RuleEvolutionSuggestion) => {
+    if (isSuggestionAdopted(sug)) return
+    const newId = nid()
+    const ev: EventRef = { level: "minor", value: sug.rule.minor }
+    act.editConfig((tt) => {
+      tt.rules.unshift({
+        id: newId,
+        source: sug.rule.source,
+        event: ev,
+        events: [ev],
+        area: sug.rule.area,
+        path: sug.rule.path,
+        org: sug.rule.org,
+      })
+    })
+    setAdoptedIds((prev) => (prev.includes(sug.id) ? prev : [...prev, sug.id]))
+    setAiGeneratedRuleIds((prev) => [newId, ...prev])
+  }
+
+  const pendingCount = suggestions.filter((sug) => !isSuggestionAdopted(sug)).length
+
   const rows = t.rules.filter((r) => {
     const q = kw.trim()
     if (!q) return true
@@ -2499,82 +2650,235 @@ function RulePage() {
   })
   const del = delId ? t.rules.find((r) => r.id === delId) ?? null : null
   return (
-    <div style={S.card}>
-      <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
-          <div style={S.cardTitle}>派发规则</div>
-          <div style={S.cardNote}>支持按「来源 × 多选事件大类/小类 × 空间单元」配置流转模式与默认承办单位（更具体者优先命中）</div>
-        </div>
-      </div>
-      <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap" }}>
-        <input style={S.search} placeholder="搜索来源 / 事件 / 空间 / 默认承办单位…" value={kw} onChange={(e) => setKw(e.target.value)} />
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button type="button" style={S.btnSecondary} onClick={() => setSimOpen(true)}>
-            规则命中试算 / 体检
-          </button>
-          <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
-            + 新建派发规则
-          </button>
-        </div>
-      </div>
-      <div style={{ overflowX: "auto" }}>
-        <table style={S.table}>
-          <thead>
-            <tr>
-              <th style={S.th}>线索来源</th>
-              <th style={S.th}>适用事件（大类/小类）</th>
-              <th style={S.th}>适用空间单元</th>
-              <th style={S.th}>流转模式</th>
-              <th style={S.th}>默认承办单位（派发目标）</th>
-              <th style={{ ...S.th, textAlign: "right" }}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{r.source}</td>
-                <td style={{ ...S.td, maxWidth: "300px" }}>{ruleEventsLabel(r)}</td>
-                <td style={{ ...S.td, whiteSpace: "nowrap" }}>{r.area}</td>
-                <td style={{ ...S.td, whiteSpace: "nowrap" }}>
-                  {r.path === "小循环"
-                    ? chipOf("属地直派闭环", "#0B9289", "rgba(36,214,210,0.14)")
-                    : chipOf("经中心受理派发", "var(--primary)", "rgba(50,109,255,0.10)")}
-                </td>
-                <td style={S.td}>
-                  <span style={{ fontWeight: r.org === "manual" ? 400 : 600, color: r.org === "manual" ? "var(--muted-foreground)" : "var(--foreground)" }}>
-                    {ruleOrgDisplay(t, r.org)}
-                  </span>
-                </td>
-                <td style={{ ...S.td, ...S.tdActions }}>
-                  <button type="button" style={S.btnLink} onClick={() => setOpenId(r.id)}>
-                    编辑
-                  </button>
-                  <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(r.id)}>
-                    删除
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 ? <div style={S.empty}>暂无派发规则</div> : null}
-      </div>
-      {openId !== null ? <RuleDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
-      {simOpen ? <RuleSimDrawer onClose={() => setSimOpen(false)} /> : null}
-      {del ? (
-        <ConfirmModal
-          title="删除派发规则"
-          body="确认删除该派发规则？删除后相关事件将进入中心待受理池由人工研判指定。"
-          confirmText="删除"
-          onConfirm={() => {
-            act.editConfig((tt) => {
-              tt.rules = tt.rules.filter((x) => x.id !== del.id)
-            })
-            setDelId(null)
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      {/* ✦ AI 运行洞察 · 规则自进化建议卡 */}
+      <div
+        style={{
+          borderRadius: "12px",
+          border: "1px solid rgba(50,109,255,0.26)",
+          background: "linear-gradient(135deg, rgba(50,109,255,0.08) 0%, rgba(16,185,129,0.08) 52%, rgba(139,92,246,0.07) 100%)",
+          boxShadow: "0 4px 18px rgba(50,109,255,0.07)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            padding: "12px 16px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+            borderBottom: insightCollapsed ? "none" : "1px solid rgba(50,109,255,0.14)",
           }}
-          onClose={() => setDelId(null)}
-        />
-      ) : null}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                fontSize: "13.5px",
+                fontWeight: 800,
+                color: "var(--foreground)",
+              }}
+            >
+              <span style={{ color: "var(--primary)" }}>✦</span>
+              <span>AI 运行洞察 · 规则自进化建议</span>
+            </span>
+            {pendingCount > 0
+              ? chipOf(`发现 ${pendingCount} 条可沉淀规则`, "var(--primary)", "rgba(50,109,255,0.12)", "rgba(50,109,255,0.25)")
+              : chipOf("✓ 本期建议已全部采纳生效", "#059669", "rgba(16,185,129,0.14)", "rgba(16,185,129,0.32)")}
+            <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>
+              基于「{t.meta.name}」近 14 天人工改派与办结耗时样本自动提炼
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInsightCollapsed((v) => !v)}
+            style={{
+              padding: "4px 10px",
+              borderRadius: "6px",
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--card)",
+              color: "var(--muted-foreground)",
+              fontSize: "11.5px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {insightCollapsed ? "展开建议 ▾" : "收起 ▴"}
+          </button>
+        </div>
+
+        {!insightCollapsed && (
+          <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+            {suggestions.map((sug) => {
+              const adopted = isSuggestionAdopted(sug)
+              return (
+                <div
+                  key={sug.id}
+                  style={{
+                    padding: "11px 14px",
+                    borderRadius: "10px",
+                    backgroundColor: "var(--card)",
+                    border: adopted ? "1px solid rgba(16,185,129,0.38)" : "1px solid var(--border)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: "260px", display: "flex", flexDirection: "column", gap: "5px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                      {chipOf(sug.tag, "var(--primary)", "rgba(50,109,255,0.10)")}
+                      {chipOf(sug.impact, "#059669", "rgba(16,185,129,0.12)")}
+                      <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                        拟生成：{sug.rule.source} × {sug.rule.minor} × {sug.rule.area} → {sug.rule.path === "小循环" ? "属地直派闭环" : "经中心受理派发"}（{sug.rule.orgLabel}）
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.55, fontWeight: 500 }}>
+                      {sug.summary}
+                    </div>
+                  </div>
+                  <div style={{ flexShrink: 0 }}>
+                    {adopted ? (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "7px 13px",
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                          fontWeight: 700,
+                          color: "#059669",
+                          backgroundColor: "rgba(16,185,129,0.12)",
+                          border: "1px solid rgba(16,185,129,0.34)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        ✓ 已采纳并生效
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => adoptSuggestion(sug)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "7px 14px",
+                          borderRadius: "8px",
+                          border: "none",
+                          background: "linear-gradient(135deg, #326DFF 0%, #0EA5E9 100%)",
+                          color: "#FFFFFF",
+                          fontSize: "12px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          boxShadow: "0 4px 12px rgba(50,109,255,0.28)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        ✦ 一键采纳并生成规则
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div style={S.card}>
+        <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
+            <div style={S.cardTitle}>派发规则</div>
+            <div style={S.cardNote}>支持按「来源 × 多选事件大类/小类 × 空间单元」配置流转模式与默认承办单位（更具体者优先命中）</div>
+          </div>
+        </div>
+        <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap" }}>
+          <input style={S.search} placeholder="搜索来源 / 事件 / 空间 / 默认承办单位…" value={kw} onChange={(e) => setKw(e.target.value)} />
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button type="button" style={S.btnSecondary} onClick={() => setSimOpen(true)}>
+              规则命中试算 / 体检
+            </button>
+            <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
+              + 新建派发规则
+            </button>
+          </div>
+        </div>
+        <div style={{ overflowX: "auto" }}>
+          <table style={S.table}>
+            <thead>
+              <tr>
+                <th style={S.th}>线索来源</th>
+                <th style={S.th}>适用事件（大类/小类）</th>
+                <th style={S.th}>适用空间单元</th>
+                <th style={S.th}>流转模式</th>
+                <th style={S.th}>默认承办单位（派发目标）</th>
+                <th style={{ ...S.th, textAlign: "right" }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const isAiNew = aiGeneratedRuleIds.includes(r.id)
+                return (
+                  <tr key={r.id} style={isAiNew ? { backgroundColor: "rgba(16,185,129,0.06)" } : undefined}>
+                    <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>
+                      <span>{r.source}</span>
+                      {isAiNew && (
+                        <span style={{ marginLeft: "6px" }}>
+                          {chipOf("✦ AI 采纳新增", "#059669", "rgba(16,185,129,0.14)")}
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ ...S.td, maxWidth: "300px" }}>{ruleEventsLabel(r)}</td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>{r.area}</td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>
+                      {r.path === "小循环"
+                        ? chipOf("属地直派闭环", "#0B9289", "rgba(36,214,210,0.14)")
+                        : chipOf("经中心受理派发", "var(--primary)", "rgba(50,109,255,0.10)")}
+                    </td>
+                    <td style={S.td}>
+                      <span style={{ fontWeight: r.org === "manual" ? 400 : 600, color: r.org === "manual" ? "var(--muted-foreground)" : "var(--foreground)" }}>
+                        {ruleOrgDisplay(t, r.org)}
+                      </span>
+                    </td>
+                    <td style={{ ...S.td, ...S.tdActions }}>
+                      <button type="button" style={S.btnLink} onClick={() => setOpenId(r.id)}>
+                        编辑
+                      </button>
+                      <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(r.id)}>
+                        删除
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 ? <div style={S.empty}>暂无派发规则</div> : null}
+        </div>
+        {openId !== null ? <RuleDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
+        {simOpen ? <RuleSimDrawer onClose={() => setSimOpen(false)} /> : null}
+        {del ? (
+          <ConfirmModal
+            title="删除派发规则"
+            body="确认删除该派发规则？删除后相关事件将进入中心待受理池由人工研判指定。"
+            confirmText="删除"
+            onConfirm={() => {
+              act.editConfig((tt) => {
+                tt.rules = tt.rules.filter((x) => x.id !== del.id)
+              })
+              setDelId(null)
+            }}
+            onClose={() => setDelId(null)}
+          />
+        ) : null}
+      </div>
     </div>
   )
 }
