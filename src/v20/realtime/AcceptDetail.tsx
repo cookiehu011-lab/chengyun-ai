@@ -516,7 +516,7 @@ export default function AcceptDetail({
                   backgroundColor: mergeMsg.ok ? withAlpha(T.green, 0.09) : withAlpha(T.amber, 0.10),
                   border: `1px solid ${mergeMsg.ok ? withAlpha(T.green, 0.30) : withAlpha(T.amber, 0.32)}`,
                   color: mergeMsg.ok ? T.green : T.amber,
-                  display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+                  display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexShrink: 0,
                 }}
               >
                 <span>{mergeMsg.ok ? "✓ " : "⚠️ "}{mergeMsg.text}</span>
@@ -536,7 +536,7 @@ export default function AcceptDetail({
                   marginBottom: 8, borderRadius: 8,
                   border: `1px solid ${withAlpha(T.purple, 0.28)}`,
                   backgroundColor: withAlpha(T.purple, 0.05),
-                  overflow: "hidden",
+                  overflow: "hidden", flexShrink: 0,
                 }}
               >
                 <div
