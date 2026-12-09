@@ -155,9 +155,10 @@ export default function AcceptDetail({
     locationDesc: string
     urls: string[]
     canMerge: boolean
+    mergeDirection?: "into_current" | "current_into_target"
   }>(null)
   const [previewTarget, setPreviewTarget] = useState<null | (
-    | { kind: "case"; rec: CaseRec; canMerge: boolean }
+    | { kind: "case"; rec: CaseRec; canMerge: boolean; mergeDirection?: "into_current" | "current_into_target" }
     | { kind: "clue"; rec: ClueRec }
   )>(null)
   const [mergeMsg, setMergeMsg] = useState<null | { ok: boolean; text: string }>(null)
@@ -232,6 +233,10 @@ export default function AcceptDetail({
     act.mergeCase(c.id, subId)
     setMergedExpanded(true)
     setMergeMsg({ ok: true, text: `已将重复件 #${subId} 并入本主案，总办件只计 1 件（可在上方「已并入本案」随时查看或撤销）。` })
+  }
+  const doMergeCurrentInto = (targetMainId: string) => {
+    act.mergeCase(targetMainId, c.id)
+    onActionDone?.(`本案 #${c.id} 已作为补充来源并入在途主案 #${targetMainId}（双源留证，不重复派单）`)
   }
   const doMergeClue = (clueId: string) => {
     const r = act.mergeClueIntoCase(clueId, c.id, "同片区人工核对并入主案")
@@ -650,7 +655,13 @@ export default function AcceptDetail({
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {sameCases.map(s => {
                   const isSuspect = suspectSet.has(s.id)
-                  const canMergeCase = s.status === "PENDING_ACCEPT" || isSuspect
+                  const canMergeIntoCurrent = s.status === "PENDING_ACCEPT" || isSuspect
+                  const canMergeCurrentIntoTarget = !canMergeIntoCurrent && s.status !== "ENDED"
+                  const mergeDir: "into_current" | "current_into_target" | undefined = canMergeIntoCurrent
+                    ? "into_current"
+                    : canMergeCurrentIntoTarget
+                      ? "current_into_target"
+                      : undefined
                   return (
                     <div
                       key={s.id}
@@ -664,12 +675,12 @@ export default function AcceptDetail({
                         src={assetUrl(s.sources[0]?.imgs[0] ?? eventImage(s.type.minor))}
                         alt=""
                         onError={handleImgError}
-                        onClick={() => setPreviewTarget({ kind: "case", rec: s, canMerge: canMergeCase })}
+                        onClick={() => setPreviewTarget({ kind: "case", rec: s, canMerge: !!mergeDir, mergeDirection: mergeDir })}
                         title="点击查看详情"
                         style={{ width: 44, height: 32, borderRadius: 5, objectFit: "cover", flexShrink: 0, cursor: "pointer" }}
                       />
                       <div
-                        onClick={() => setPreviewTarget({ kind: "case", rec: s, canMerge: canMergeCase })}
+                        onClick={() => setPreviewTarget({ kind: "case", rec: s, canMerge: !!mergeDir, mergeDirection: mergeDir })}
                         title="点击查看事件详情"
                         style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
                       >
@@ -688,7 +699,7 @@ export default function AcceptDetail({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setPreviewTarget({ kind: "case", rec: s, canMerge: canMergeCase })}
+                        onClick={() => setPreviewTarget({ kind: "case", rec: s, canMerge: !!mergeDir, mergeDirection: mergeDir })}
                         style={{ padding: "3px 8px", borderRadius: 5, border: `1px solid ${T.border}`, backgroundColor: T.card, color: T.textSub, fontSize: 11, fontWeight: 600, cursor: "pointer", flexShrink: 0 }}
                       >查看详情</button>
                       <button
@@ -702,16 +713,31 @@ export default function AcceptDetail({
                           at: s.sources[0]?.at ?? s.createdAt,
                           locationDesc: s.locationDesc,
                           urls: s.sources[0]?.imgs ?? [],
-                          canMerge: canMergeCase,
+                          canMerge: !!mergeDir,
+                          mergeDirection: mergeDir,
                         })}
                         style={{ padding: "3px 9px", borderRadius: 5, border: `1px solid ${withAlpha(T.primary, 0.35)}`, backgroundColor: "transparent", color: T.primary, fontSize: 11, cursor: "pointer", flexShrink: 0 }}
                       >同屏比图</button>
-                      {canMergeCase && can(t, meId, "accept:dispatch") && (
+                      {canMergeIntoCurrent && can(t, meId, "accept:dispatch") && (
                         <button
                           type="button"
                           onClick={() => doMergeCase(s.id)}
+                          title="将此未立案重复件并入当前主案，当前主案继续派发"
                           style={{ padding: "3px 9px", borderRadius: 5, border: "none", backgroundColor: T.primary, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}
-                        >并入主案</button>
+                        >并入本案</button>
+                      )}
+                      {canMergeCurrentIntoTarget && can(t, meId, "accept:dispatch") && (
+                        <button
+                          type="button"
+                          onClick={() => doMergeCurrentInto(s.id)}
+                          title="该案已在途办理中：将当前未立案的新单作为补充来源并入该主案，不重复派单"
+                          style={{
+                            padding: "3px 9px", borderRadius: 5,
+                            border: `1px solid ${withAlpha(T.purple, 0.42)}`,
+                            backgroundColor: withAlpha(T.purple, 0.08),
+                            color: T.purple, fontSize: 11, fontWeight: 700, cursor: "pointer", flexShrink: 0,
+                          }}
+                        >本案并入该案</button>
                       )}
                     </div>
                   )
@@ -1202,6 +1228,7 @@ export default function AcceptDetail({
               const coverImg = imgs[0] ?? eventImage(minorName)
               const isAlreadyMerged = isCase ? !!recCase!.mergedInto : !!recClue!.mergedInto
               const canMergeNow = !isAlreadyMerged && can(t, meId, "accept:dispatch") && (isCase ? previewTarget.canMerge : true)
+              const mergeDir = isCase ? previewTarget.mergeDirection : "into_current"
 
               return (
                 <>
@@ -1280,6 +1307,7 @@ export default function AcceptDetail({
                           locationDesc: isCase ? recCase!.locationDesc : recClue!.locationDesc,
                           urls: imgs,
                           canMerge: canMergeNow,
+                          mergeDirection: mergeDir,
                         })
                       }}
                       style={{
@@ -1293,16 +1321,24 @@ export default function AcceptDetail({
                       <button
                         type="button"
                         onClick={() => {
-                          if (isCase) doMergeCase(itemId)
-                          else doMergeClue(itemId)
-                          setPreviewTarget(null)
+                          if (isCase && mergeDir === "current_into_target") {
+                            setPreviewTarget(null)
+                            doMergeCurrentInto(itemId)
+                          } else {
+                            if (isCase) doMergeCase(itemId)
+                            else doMergeClue(itemId)
+                            setPreviewTarget(null)
+                          }
                         }}
                         style={{
-                          padding: "6px 14px", borderRadius: 7, border: "none",
-                          backgroundColor: T.primary, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                          padding: "6px 14px", borderRadius: 7,
+                          border: mergeDir === "current_into_target" ? `1px solid ${withAlpha(T.purple, 0.42)}` : "none",
+                          backgroundColor: mergeDir === "current_into_target" ? withAlpha(T.purple, 0.10) : T.primary,
+                          color: mergeDir === "current_into_target" ? T.purple : "#fff",
+                          fontSize: 12, fontWeight: 700, cursor: "pointer",
                         }}
                       >
-                        并入主案
+                        {mergeDir === "current_into_target" ? "本案并入该案" : "并入本案"}
                       </button>
                     )}
                     <button
@@ -1405,16 +1441,25 @@ export default function AcceptDetail({
                 <button
                   type="button"
                   onClick={() => {
-                    if (cmpTarget.kind === "case") doMergeCase(cmpTarget.id)
-                    else doMergeClue(cmpTarget.id)
-                    setCmpTarget(null)
+                    if (cmpTarget.kind === "case" && cmpTarget.mergeDirection === "current_into_target") {
+                      const targetId = cmpTarget.id
+                      setCmpTarget(null)
+                      doMergeCurrentInto(targetId)
+                    } else {
+                      if (cmpTarget.kind === "case") doMergeCase(cmpTarget.id)
+                      else doMergeClue(cmpTarget.id)
+                      setCmpTarget(null)
+                    }
                   }}
                   style={{
-                    padding: "7px 16px", borderRadius: 7, border: "none",
-                    backgroundColor: T.primary, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                    padding: "7px 16px", borderRadius: 7,
+                    border: cmpTarget.mergeDirection === "current_into_target" ? `1px solid ${withAlpha(T.purple, 0.42)}` : "none",
+                    backgroundColor: cmpTarget.mergeDirection === "current_into_target" ? withAlpha(T.purple, 0.10) : T.primary,
+                    color: cmpTarget.mergeDirection === "current_into_target" ? T.purple : "#fff",
+                    fontSize: 12, fontWeight: 700, cursor: "pointer",
                   }}
                 >
-                  并入主案
+                  {cmpTarget.mergeDirection === "current_into_target" ? "本案并入该案" : "并入本案"}
                 </button>
               )}
               <button
