@@ -389,7 +389,7 @@ export function seedDC(): TenantState {
       disposeRounds: 1,
       rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(3.2), note: "大件垃圾专车已到场装运完毕，人行道恢复畅通。", imgs: [img("furniture-after")], aiDrafted: true }],
       fieldReturns: [{ byId: "u-lichao", byName: "李超", at: hAgo(1.5), note: "外场到点实勘确认：旧床垫与破损沙发均已彻底清运，周边无残留。", imgs: [img("furniture-after")] }],
-      aiVerdict: { text: "综合发生原图、处置后上传图与外场核查员实勘图比对：大件废弃物已 100% 清离，点位地貌吻合。", suggestion: "建议核查通过并结案", at: hAgo(1.5) },
+      aiVerdict: { text: "综合发生原图、处置后上传图与外场核查员实勘图比对：大件废弃物已全部清离，点位地貌吻合。", suggestion: "建议核查通过并结案", at: hAgo(1.5) },
       sla: [
         seg("处置", "处置轮次1", hAgo(5.8), hAgo(3.2)),
         seg("核查", "外场核查暂停", hAgo(2.8), hAgo(1.5), "外场核查"),

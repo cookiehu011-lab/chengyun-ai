@@ -95,7 +95,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     }
   }, [t, tier])
 
-  // 切换租户时重置欢迎语，确保口径与实时数据一致
+  // 切换租户或账号时重置欢迎语，确保口径与实时数据一致
   useEffect(() => {
     const scopeHint =
       tier === "flat"
@@ -105,7 +105,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
           : "街道 + 责任网格全景模式"
     setMessages([
       {
-        id: `welcome-${t.meta.id}`,
+        id: `welcome-${t.meta.id}-${me?.id ?? "guest"}`,
         role: "assistant",
         text: `你好${me ? `，${me.name}` : ""}！我已同步「${t.meta.name}」实时台账（${scopeHint}）。当前在途 ${metrics.activeCount} 件、待核查 ${metrics.pendingVerify} 件、待审线索 ${metrics.pendingClues} 条，随时为你研判与执行调度。`,
         actions: [
@@ -116,7 +116,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
       },
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t.meta.id])
+  }, [t.meta.id, me?.id])
 
   useEffect(() => {
     if (open && listRef.current) {
@@ -334,6 +334,23 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     setMessages(prev => [...prev, userMsg, reply])
     setInput("")
   }
+
+  const handleAskRef = useRef(handleAsk)
+  handleAskRef.current = handleAsk
+
+  // 监听全局跨组件唤起事件（如详情页「✦ 问问 AI」按钮）
+  useEffect(() => {
+    const onOpenCopilot = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ prompt?: string }>).detail
+      setHovered(false)
+      setOpen(true)
+      if (detail?.prompt && detail.prompt.trim()) {
+        handleAskRef.current(detail.prompt)
+      }
+    }
+    window.addEventListener("v20-open-copilot", onOpenCopilot)
+    return () => window.removeEventListener("v20-open-copilot", onOpenCopilot)
+  }, [])
 
   function runAction(a: ActionChip) {
     if (a.kind === "app") {

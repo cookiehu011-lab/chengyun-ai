@@ -1,5 +1,5 @@
 // 多租户自适应位置地图组件 + 详情页顶栏队列进度/认领倒计时套件 + 临期 ≤60s 办理中顺延守护横幅
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { spatialTierOf, type CaseRec, type TenantState } from "../types"
 import { T, withAlpha } from "../native"
 import { claimRemainingMs, fmtCountdown } from "./shared"
@@ -25,6 +25,31 @@ export function DetailQueueStrip({
   const isCritical = remMs !== null && remMs <= 60_000
   const isWarn = remMs !== null && remMs <= 5 * 60_000
 
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  const canSim = remMs !== null && remMs > 60_000 && Boolean(onSimulateNearExpiry)
+  const canRel = remMs !== null && Boolean(onRelease)
+  const hasMoreMenu = Boolean(onRelease || onSimulateNearExpiry) && (canSim || canRel)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onDown)
+    return () => document.removeEventListener("mousedown", onDown)
+  }, [menuOpen])
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [c.id])
+
+  const hasPrev = idx > 0
+  const hasNext = idx >= 0 && idx < total - 1
+
   return (
     <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <style>{`
@@ -32,12 +57,59 @@ export function DetailQueueStrip({
           0%, 100% { box-shadow: 0 0 0 0 rgba(228,94,88,0.45); transform: scale(1); }
           50% { box-shadow: 0 0 0 6px rgba(228,94,88,0.06); transform: scale(1.02); }
         }
+        .v20-queue-nav-btn {
+          border: none;
+          background: transparent;
+          font-size: 11.5px;
+          font-weight: 700;
+          padding: 3px 8px;
+          border-radius: 5px;
+          transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .v20-queue-nav-btn:not(:disabled):hover {
+          background-color: rgba(50,109,255,0.10);
+        }
+        .v20-more-trigger {
+          width: 28px;
+          height: 26px;
+          border-radius: 7px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 15px;
+          font-weight: 800;
+          cursor: pointer;
+          transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .v20-more-trigger:hover {
+          background-color: rgba(50,109,255,0.08);
+        }
+        .v20-more-item {
+          width: 100%;
+          border: none;
+          background: transparent;
+          text-align: left;
+          padding: 7px 10px;
+          border-radius: 6px;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          white-space: nowrap;
+          transition: background-color 0.15s ease;
+        }
+        .v20-more-item:hover {
+          background-color: rgba(15,23,42,0.06);
+        }
       `}</style>
+
       {remMs !== null && (
         <span
           style={{
-            display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 800,
-            padding: "3px 10px", borderRadius: 6,
+            display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 800,
+            padding: "3px 9px", borderRadius: 6,
             color: isCritical ? "#fff" : isWarn ? T.red : T.primary,
             backgroundColor: isCritical ? T.red : withAlpha(isWarn ? T.red : T.primary, 0.09),
             border: `1px solid ${isCritical ? T.red : withAlpha(isWarn ? T.red : T.primary, 0.28)}`,
@@ -45,34 +117,10 @@ export function DetailQueueStrip({
             animation: isCritical ? "urgentClaimPulse 1.15s ease-in-out infinite" : "none",
           }}
         >
-          {isCritical ? `⚠️ 即将收回 ${fmtCountdown(remMs)}` : `⏱ 认领保护 ${fmtCountdown(remMs)}`}
+          {isCritical ? `⚠️ 即将收回 ${fmtCountdown(remMs)}` : `⏱ 保护 ${fmtCountdown(remMs)}`}
         </span>
       )}
-      {remMs !== null && remMs > 60_000 && onSimulateNearExpiry && (
-        <button
-          type="button"
-          onClick={onSimulateNearExpiry}
-          title="演示辅助：将本案拨至剩余 52 秒，体验临期提醒与顺延守护"
-          style={{
-            fontSize: 10.5, fontWeight: 700, padding: "3px 8px", borderRadius: 6, cursor: "pointer",
-            color: T.amber, backgroundColor: withAlpha(T.amber, 0.08), border: `1px solid ${withAlpha(T.amber, 0.32)}`,
-          }}
-        >
-          模拟剩50s
-        </button>
-      )}
-      {remMs !== null && onRelease && (
-        <button
-          type="button"
-          onClick={onRelease}
-          style={{
-            fontSize: 11, fontWeight: 600, padding: "3px 9px", borderRadius: 6, cursor: "pointer",
-            color: T.textSub, backgroundColor: "transparent", border: `1px solid ${T.border}`,
-          }}
-        >
-          释放回池
-        </button>
-      )}
+
       {c.isReflow && (
         <span
           style={{
@@ -83,36 +131,114 @@ export function DetailQueueStrip({
           ↩ {c.reflowLabel || "回流直达"} · 免回收
         </span>
       )}
+
       {total > 0 && idx >= 0 && (
         <div
           style={{
-            display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 6px",
-            borderRadius: 7, backgroundColor: T.card2, border: `1px solid ${T.border}`,
+            display: "inline-flex", alignItems: "center", gap: 2, padding: "2px 3px",
+            borderRadius: 8, backgroundColor: T.card2, border: `1px solid ${T.border}`,
           }}
         >
           <button
             type="button"
-            disabled={idx <= 0}
-            onClick={() => idx > 0 && queueIds && onSelectCase?.(queueIds[idx - 1])}
+            className="v20-queue-nav-btn"
+            disabled={!hasPrev}
+            onClick={() => hasPrev && queueIds && onSelectCase?.(queueIds[idx - 1])}
             style={{
-              border: "none", background: "transparent", fontSize: 12, fontWeight: 700,
-              color: idx > 0 ? T.primary : T.textMuted, cursor: idx > 0 ? "pointer" : "not-allowed",
-              opacity: idx > 0 ? 1 : 0.4, padding: "1px 5px",
+              color: hasPrev ? T.primary : T.textMuted,
+              cursor: hasPrev ? "pointer" : "not-allowed",
+              opacity: hasPrev ? 1 : 0.42,
             }}
-          >‹</button>
-          <span style={{ fontSize: 11, fontFamily: T.mono, fontWeight: 700, color: T.textSub }}>
-            第 {idx + 1} / {total} 件
+          >
+            ‹ 上一单
+          </button>
+          <span style={{ width: 1, height: 12, backgroundColor: T.border }} />
+          <span style={{ fontSize: 11, fontFamily: T.mono, fontWeight: 700, color: T.textSub, padding: "0 7px", whiteSpace: "nowrap" }}>
+            待办 {idx + 1}/{total}
           </span>
+          <span style={{ width: 1, height: 12, backgroundColor: T.border }} />
           <button
             type="button"
-            disabled={idx >= total - 1}
-            onClick={() => idx < total - 1 && queueIds && onSelectCase?.(queueIds[idx + 1])}
+            className="v20-queue-nav-btn"
+            disabled={!hasNext}
+            onClick={() => hasNext && queueIds && onSelectCase?.(queueIds[idx + 1])}
             style={{
-              border: "none", background: "transparent", fontSize: 12, fontWeight: 700,
-              color: idx < total - 1 ? T.primary : T.textMuted, cursor: idx < total - 1 ? "pointer" : "not-allowed",
-              opacity: idx < total - 1 ? 1 : 0.4, padding: "1px 5px",
+              color: hasNext ? T.primary : T.textMuted,
+              cursor: hasNext ? "pointer" : "not-allowed",
+              opacity: hasNext ? 1 : 0.42,
             }}
-          >›</button>
+          >
+            下一单 ›
+          </button>
+        </div>
+      )}
+
+      {hasMoreMenu && (
+        <div ref={menuRef} style={{ position: "relative", display: "inline-flex" }}>
+          <button
+            type="button"
+            className="v20-more-trigger"
+            title="更多操作"
+            aria-label="更多操作"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(v => !v)}
+            style={{
+              border: `1px solid ${menuOpen ? withAlpha(T.primary, 0.45) : T.border}`,
+              backgroundColor: menuOpen ? withAlpha(T.primary, 0.08) : T.card2,
+              color: menuOpen ? T.primary : T.textSub,
+            }}
+          >
+            ⋯
+          </button>
+          {menuOpen && (
+            <div
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                right: 0,
+                zIndex: 60,
+                minWidth: 168,
+                padding: 5,
+                borderRadius: 10,
+                backgroundColor: T.panelSolid,
+                border: `1px solid ${T.border}`,
+                boxShadow: T.shadowLg,
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+              }}
+            >
+              {canSim && onSimulateNearExpiry && (
+                <button
+                  type="button"
+                  className="v20-more-item"
+                  title="演示辅助：将本案拨至剩余 52 秒，体验临期提醒与顺延守护"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onSimulateNearExpiry()
+                  }}
+                  style={{ color: T.amber }}
+                >
+                  <span>⏱</span>
+                  <span>模拟剩50s</span>
+                </button>
+              )}
+              {canRel && onRelease && (
+                <button
+                  type="button"
+                  className="v20-more-item"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onRelease()
+                  }}
+                  style={{ color: T.textSub }}
+                >
+                  <span>↩</span>
+                  <span>释放回池</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -30,14 +30,6 @@ const TAB_DEFS: { id: TopTab; label: string; color: string }[] = [
   { id: "voidreview", label: "待作废审核", color: T.amber },
 ]
 
-const TAB_DESC: Record<TopTab, string> = {
-  recognition: "点击任意线索从右侧滑出详情抽屉审核 · 支持发生前 / 发生中 / 当前相机三态核实",
-  accept: "点击右侧「领取待办」从 Agent 池发牌领单 · 超时未办自动收回重分",
-  dispose: "现场拍照处置统一在「治理 App」执行 · Web 端支持查看在途详情与异常退回/申作废",
-  verify: "终审默认领取待办 · 单位自核 / 属地闭环 / 回流件直达列表",
-  voidreview: "点击右侧「领取待办」认领作废申请 · 审批期间时限自动暂停",
-}
-
 const SEARCH_PH: Record<TopTab, string> = {
   recognition: "搜索线索号 / 类型 / 位置",
   accept: "搜索已领案号 / 类型 / 位置",
@@ -196,7 +188,9 @@ function CellGallery({ urls, type, w = 68, h = 44 }: { urls: string[] | undefine
         backgroundColor: T.card2, border: `1px solid ${T.border}`, boxShadow: "0 2px 6px rgba(22,45,77,0.06)",
       }}
     >
-      <ImageGallery urls={safe} compact />
+      <div style={{ width: "100%", height: "100%", filter: "brightness(1.06) contrast(1.03)" }}>
+        <ImageGallery urls={safe} compact />
+      </div>
     </div>
   )
 }
@@ -215,7 +209,7 @@ function EvidenceThumb({ url, label, badgeColor }: { url: string | null; label: 
           src={assetUrl(url)}
           alt={label}
           onError={handleImgError}
-          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", filter: "brightness(1.06) contrast(1.03)" }}
         />
       ) : (
         <div
@@ -630,6 +624,7 @@ export default function V20Realtime() {
   const [batchModalOpen, setBatchModalOpen] = useState(false)
   const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(() => new Set())
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "warn" | "ai" } | null>(null)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [, setTick] = useState(0)
 
   // 发牌飞入动效 & 回收飞出动效状态
@@ -640,6 +635,7 @@ export default function V20Realtime() {
 
   const pendingDispatch = useRef<{ clueId: string; orgId: string } | null>(null)
   const toastTimer = useRef<number | null>(null)
+  const moreMenuRef = useRef<HTMLDivElement | null>(null)
 
   const pushToast = (text: string, tone: "ok" | "warn" | "ai" = "ok") => {
     setToast({ text, tone })
@@ -653,11 +649,23 @@ export default function V20Realtime() {
   }, [])
 
   useEffect(() => {
+    if (!moreMenuOpen) return
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onDocMouseDown)
+    return () => document.removeEventListener("mousedown", onDocMouseDown)
+  }, [moreMenuOpen])
+
+  useEffect(() => {
     setView({ k: "list" })
     setClueId(null)
     setAiTier("all")
     setBatchModalOpen(false)
     setBatchSelectedIds(new Set())
+    setMoreMenuOpen(false)
     setToast(null)
   }, [s.currentTenantId, s.webAccountId])
 
@@ -845,6 +853,7 @@ export default function V20Realtime() {
     setAiTier("all")
     setBatchModalOpen(false)
     setBatchSelectedIds(new Set())
+    setMoreMenuOpen(false)
   }
 
   /* ── AI 置信度智能分层（仅在列表视图 + 识别/受理/核查三页签 + 有权限时启用） ── */
@@ -1539,9 +1548,13 @@ export default function V20Realtime() {
           0%, 100% { box-shadow: 0 0 0 0 rgba(228,94,88,0.45); }
           50% { box-shadow: 0 0 0 5px rgba(228,94,88,0.06); }
         }
+        @keyframes aiPulse {
+          0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(99,102,241,0.55); }
+          50% { opacity: 0.72; transform: scale(1.16); box-shadow: 0 0 0 5px rgba(99,102,241,0); }
+        }
         @keyframes aiShimmerGlow {
-          0%, 100% { box-shadow: 0 4px 14px rgba(50,109,255,0.28), 0 0 0 0 rgba(16,185,129,0.24); }
-          50% { box-shadow: 0 6px 20px rgba(50,109,255,0.40), 0 0 0 4px rgba(16,185,129,0.08); }
+          0%, 100% { box-shadow: 0 4px 14px rgba(79,70,229,0.32), 0 0 0 0 rgba(124,58,237,0.24); }
+          50% { box-shadow: 0 6px 20px rgba(79,70,229,0.44), 0 0 0 4px rgba(124,58,237,0.08); }
         }
       `}</style>
 
@@ -1582,53 +1595,17 @@ export default function V20Realtime() {
         </div>
       )}
 
-      {/* 56px 顶部条：右上角保留轻量、安心的 Agent 实时跟踪监督入口 */}
-      <div
-        style={{
-          padding: "0 20px", height: 56, flexShrink: 0, display: "flex", alignItems: "center", gap: 12,
-          borderBottom: `1px solid ${T.border}`, backgroundColor: "var(--glass-bg-strong)",
-          backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)",
-          boxShadow: "0 8px 28px rgba(22,45,77,0.07)", zIndex: 5,
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          <div style={{ fontSize: 16, fontWeight: 800, color: T.text, letterSpacing: "0.01em" }}>
-            {activeIsRec ? "全量识别" : "AI 实时治理 · 我的待办"}
-          </div>
-          <div style={{ fontSize: 11, color: T.textMuted }}>
-            {activeIsRec
-              ? "相机与多源接入全量线索 · 点击线索从右侧推出抽屉核实「发生前 / 发生中 / 当前」"
-              : "在各页签内直接向 Agent 领取待办 · 临期自动提醒、超时未办自动收回重分"}
-          </div>
-        </div>
-        <span style={{ flex: 1 }} />
-        <button
-          onClick={() => setView({ k: "pool" })}
-          title="查看 Agent 全流程实时跟踪与监督明细"
+      {/* 主工作区：2层清爽结构（顶层页签+轻量Agent巡检胶囊 / 单行融合工具栏） */}
+      <div style={{ flex: 1, display: "flex", overflow: "hidden", padding: 12, minHeight: 0 }}>
+        <Card
           style={{
-            color: T.accent, border: `1px solid ${withAlpha(T.accent, 0.30)}`, backgroundColor: withAlpha(T.accent, 0.08),
-            padding: "6px 14px", borderRadius: 9, cursor: "pointer", display: "flex", alignItems: "center", gap: 9,
-            textAlign: "left",
-            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 14px ${withAlpha(T.accent, 0.10)}`,
+            flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minHeight: 0, minWidth: 0, padding: 0,
+            border: "1px solid rgba(99,102,241,0.18)",
+            boxShadow: "0 6px 24px rgba(37,99,235,0.05), 0 1px 3px rgba(79,70,229,0.06), inset 0 1px 0 rgba(255,255,255,0.75)",
           }}
         >
-          <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: T.accent, display: "block", boxShadow: `0 0 8px ${T.accent}`, flexShrink: 0 }} />
-          <span style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            <span style={{ fontSize: 12, fontWeight: 800, color: T.text, whiteSpace: "nowrap" }}>
-              ✦ Agent 实时跟踪监督 · {poolTotal} 件在途
-            </span>
-            <span style={{ fontFamily: T.mono, fontSize: 9.5, fontWeight: 600, color: T.textMuted, whiteSpace: "nowrap" }}>
-              自动流转盯办与时限预警中 · 点击查看全景 ›
-            </span>
-          </span>
-        </button>
-      </div>
-
-      {/* 主工作区 */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden", padding: 12, minHeight: 0 }}>
-        <Card style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minHeight: 0, minWidth: 0, padding: 0 }}>
-          {/* 顶层状态机页签 */}
-          <div style={{ display: "flex", borderBottom: `1px solid ${T.border}`, flexShrink: 0, padding: "0 8px", gap: 4 }}>
+          {/* 第 1 层：顶层状态机页签 + 右侧轻量 Agent 巡检极光胶囊 */}
+          <div style={{ display: "flex", alignItems: "center", borderBottom: `1px solid ${T.border}`, flexShrink: 0, padding: "0 12px 0 8px", gap: 4 }}>
             {visibleTabs.map(d => (
               <button
                 key={d.id}
@@ -1654,6 +1631,38 @@ export default function V20Realtime() {
                 >{tabCount(d.id)}</span>
               </button>
             ))}
+
+            <span style={{ flex: 1 }} />
+
+            <button
+              type="button"
+              onClick={() => setView({ k: "pool" })}
+              title="查看 Agent 全流程实时跟踪与监督明细"
+              style={{
+                border: "1px solid rgba(99,102,241,0.28)",
+                background: "linear-gradient(135deg, rgba(59,130,246,0.07) 0%, rgba(124,58,237,0.08) 100%)",
+                padding: "5px 12px", borderRadius: 999, cursor: "pointer",
+                display: "inline-flex", alignItems: "center", gap: 7,
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.65), 0 2px 8px rgba(79,70,229,0.08)",
+                whiteSpace: "nowrap", flexShrink: 0,
+              }}
+            >
+              <span
+                style={{
+                  width: 6, height: 6, borderRadius: "50%", display: "block", flexShrink: 0,
+                  background: "linear-gradient(135deg, #3B82F6, #7C3AED)",
+                  animation: "aiPulse 2.2s ease-in-out infinite",
+                }}
+              />
+              <span style={{ fontSize: 12, fontWeight: 700, color: T.text, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span style={{ color: "#4F46E5" }}>✦</span>
+                <span>Agent 实时巡检中</span>
+                <span style={{ color: T.borderStrong, fontWeight: 400 }}>|</span>
+                <span style={{ fontFamily: T.mono, color: "#4F46E5", fontWeight: 800 }}>{poolTotal}</span>
+                <span style={{ color: T.textSub, fontWeight: 600 }}>件在途</span>
+                <span style={{ color: T.textMuted, fontSize: 13, lineHeight: 1 }}>›</span>
+              </span>
+            </button>
           </div>
 
           {/* 全量识别判定状态过滤胶囊 */}
@@ -1683,8 +1692,8 @@ export default function V20Realtime() {
             </div>
           )}
 
-          {/* 工具栏：左检索说明 · 右侧黄金操作位常驻「Agent 待办发牌舱 + 领取待办」按钮 */}
-          <div style={{ padding: "10px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flexShrink: 0 }}>
+          {/* 第 2 层：单行清爽融合工具栏（检索 + AI 分段控件 · 精简计数/? + 唯一高光AI按钮 + 领取待办 + ⋯演示菜单） */}
+          <div style={{ padding: "9px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flexShrink: 0 }}>
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
@@ -1694,75 +1703,188 @@ export default function V20Realtime() {
                 backgroundColor: T.card, color: T.text, fontSize: 12, outline: "none",
               }}
             />
-            <span style={{ fontSize: 11, color: T.textMuted }}>
-              {TAB_DESC[effTab]}
-            </span>
+
+            {aiBucket && (
+              <div
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 2, padding: 3, borderRadius: 9,
+                  backgroundColor: T.card2, border: `1px solid ${T.border}`, flexShrink: 0,
+                }}
+              >
+                {([
+                  { key: "all" as const, label: `全部 (${aiBucket.totalCount})` },
+                  { key: "high" as const, label: `✦ AI 高置信推荐 (${aiBucket.highIds.size})` },
+                  { key: "manual" as const, label: `需人工研判 (${aiBucket.manualIds.size})` },
+                ]).map(seg => {
+                  const active = aiTier === seg.key
+                  const isHigh = seg.key === "high"
+                  return (
+                    <button
+                      key={seg.key}
+                      type="button"
+                      onClick={() => setAiTier(seg.key)}
+                      style={{
+                        height: 26, padding: "0 10px", borderRadius: 7, fontSize: 11.5,
+                        fontWeight: active ? 700 : 600, cursor: "pointer", whiteSpace: "nowrap",
+                        transition: "all 0.16s ease",
+                        backgroundColor: active ? T.panelSolid : "transparent",
+                        color: active
+                          ? isHigh ? "#4F46E5" : seg.key === "manual" ? T.amber : T.text
+                          : T.textMuted,
+                        border: active
+                          ? isHigh
+                            ? "1px solid rgba(99,102,241,0.38)"
+                            : `1px solid ${withAlpha(T.textMuted, 0.16)}`
+                          : "1px solid transparent",
+                        boxShadow: active
+                          ? isHigh
+                            ? "0 1px 4px rgba(79,70,229,0.14), 0 0 0 1px rgba(124,58,237,0.06)"
+                            : "0 1px 3px rgba(15,23,42,0.08)"
+                          : "none",
+                      }}
+                    >
+                      {seg.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
             <span style={{ flex: 1 }} />
 
-            {/* 页签右侧黄金位：Agent 待办发牌舱 */}
             {claimInfo && claimInfo.canClaim && (
-              <div
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 6px 4px 12px",
-                  borderRadius: 10, backgroundColor: withAlpha(T.primary, 0.05),
-                  border: `1px solid ${withAlpha(T.primary, 0.20)}`, flexWrap: "wrap",
-                }}
-              >
-                <span style={{ fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap" }}>
-                  池内待领 <b style={{ color: T.primary, fontFamily: T.mono }}>{claimInfo.poolCount}</b> 件 · 在办{" "}
-                  <b style={{ fontFamily: T.mono }}>{claimInfo.myClaimedCount}/{claimInfo.cfg.count}</b>
-                  <span style={{ color: T.textMuted }}>（超 {claimInfo.cfg.reclaimMinutes}m 收回）</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap" }}>
+                <span>
+                  待领 <b style={{ color: T.primary, fontFamily: T.mono }}>{claimInfo.poolCount}</b>
+                  {" · "}在办 <b style={{ color: T.text, fontFamily: T.mono }}>{claimInfo.myClaimedCount}/{claimInfo.cfg.count}</b>
                 </span>
-
-                {claimInfo.myClaimedCount > 0 && claimInfo.cfg.autoReclaim && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleSimulateNearExpiry}
-                      title="演示测试：将已认领案件拨至仅剩 52 秒，体验临期闪烁提醒与详情页顺延守护"
-                      style={{
-                        height: 26, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer",
-                        border: `1px solid ${withAlpha(T.red, 0.38)}`, backgroundColor: withAlpha(T.red, 0.07), color: T.red,
-                      }}
-                    >
-                      ⏱ 模拟剩50s
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSimulateTimeout}
-                      title="演示测试：立即模拟超时并播放 Agent 收回动效"
-                      style={{
-                        height: 26, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer",
-                        border: `1px solid ${withAlpha(T.amber, 0.42)}`, backgroundColor: withAlpha(T.amber, 0.08), color: T.amber,
-                      }}
-                    >
-                      ⚡ 模拟超时回收
-                    </button>
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  disabled={claimInfo.nextTake <= 0}
-                  onClick={handleClaimBatch}
+                <span
+                  title={`领取规则：点击「领取待办」从 Agent 池批量认领（单次上限 ${claimInfo.cfg.count} 件）；认领后超 ${claimInfo.cfg.reclaimMinutes} 分钟未办自动收回重分；单位自核 / 属地闭环 / 回流件直达列表无需认领。`}
                   style={{
-                    height: 30, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 800,
-                    cursor: claimInfo.nextTake > 0 ? "pointer" : "not-allowed",
-                    border: "none",
-                    backgroundColor: claimInfo.nextTake > 0 ? T.primary : T.border,
-                    color: claimInfo.nextTake > 0 ? "#fff" : T.textMuted,
-                    boxShadow: claimInfo.nextTake > 0 ? `0 4px 12px ${withAlpha(T.primary, 0.28)}` : "none",
-                    display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+                    width: 16, height: 16, borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 10, fontWeight: 700, color: T.textMuted, border: `1px solid ${T.borderStrong}`,
+                    backgroundColor: T.card2, cursor: "help", flexShrink: 0,
                   }}
                 >
-                  <span>🃏 领取待办</span>
-                  {claimInfo.nextTake > 0 && (
-                    <span style={{ fontSize: 11, fontFamily: T.mono, opacity: 0.92 }}>({claimInfo.nextTake}件)</span>
-                  )}
-                </button>
-              </div>
+                  ?
+                </span>
+              </span>
             )}
+
+            {aiBucket && aiBucket.highItems.length > 0 && (
+              <button
+                type="button"
+                onClick={openBatchModal}
+                style={{
+                  height: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 800,
+                  cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
+                  background: "linear-gradient(135deg, #2563EB, #4F46E5, #7C3AED)",
+                  display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+                  animation: "aiShimmerGlow 2.4s ease-in-out infinite",
+                }}
+              >
+                ✦ 一键采纳 AI 建议 ({aiBucket.highItems.length})
+              </button>
+            )}
+
+            {claimInfo && claimInfo.canClaim && (() => {
+              const hasAiBatchBtn = !!(aiBucket && aiBucket.highItems.length > 0)
+              const canTake = claimInfo.nextTake > 0
+              return (
+                <>
+                  <button
+                    type="button"
+                    disabled={!canTake}
+                    onClick={handleClaimBatch}
+                    style={{
+                      height: 32, padding: "0 13px", borderRadius: 8, fontSize: 12, fontWeight: 700,
+                      cursor: canTake ? "pointer" : "not-allowed",
+                      border: canTake
+                        ? hasAiBatchBtn ? `1px solid ${withAlpha(T.primary, 0.36)}` : "none"
+                        : `1px solid ${T.border}`,
+                      backgroundColor: canTake
+                        ? hasAiBatchBtn ? T.panelSolid : T.primary
+                        : T.card2,
+                      color: canTake
+                        ? hasAiBatchBtn ? T.primary : "#fff"
+                        : T.textMuted,
+                      boxShadow: canTake
+                        ? hasAiBatchBtn ? "0 1px 2px rgba(15,23,42,0.05)" : `0 4px 12px ${withAlpha(T.primary, 0.28)}`
+                        : "none",
+                      display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+                    }}
+                  >
+                    <span>领取待办</span>
+                    {canTake && (
+                      <span style={{ fontSize: 11, fontFamily: T.mono, opacity: 0.9 }}>({claimInfo.nextTake})</span>
+                    )}
+                  </button>
+
+                  {claimInfo.myClaimedCount > 0 && claimInfo.cfg.autoReclaim && (
+                    <div ref={moreMenuRef} style={{ position: "relative", flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => setMoreMenuOpen(v => !v)}
+                        title="更多演示操作"
+                        style={{
+                          width: 32, height: 32, borderRadius: 8, fontSize: 15, fontWeight: 800, cursor: "pointer",
+                          border: `1px solid ${moreMenuOpen ? withAlpha(T.primary, 0.42) : T.border}`,
+                          backgroundColor: moreMenuOpen ? withAlpha(T.primary, 0.06) : T.panelSolid,
+                          color: moreMenuOpen ? T.primary : T.textSub,
+                          display: "inline-flex", alignItems: "center", justifyContent: "center",
+                          lineHeight: 1,
+                        }}
+                      >
+                        ⋯
+                      </button>
+                      {moreMenuOpen && (
+                        <div
+                          style={{
+                            position: "absolute", top: "calc(100% + 6px)", right: 0, zIndex: 50,
+                            minWidth: 168, padding: 5, borderRadius: 10,
+                            backgroundColor: T.panelSolid, border: `1px solid ${T.border}`,
+                            boxShadow: "0 10px 28px rgba(15,23,42,0.14), 0 2px 6px rgba(15,23,42,0.06)",
+                            display: "flex", flexDirection: "column", gap: 2,
+                          }}
+                        >
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: T.textMuted, padding: "4px 8px 3px" }}>
+                            演示调试
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => { setMoreMenuOpen(false); handleSimulateNearExpiry() }}
+                            title="演示测试：将已认领案件拨至仅剩 52 秒，体验临期闪烁提醒与详情页顺延守护"
+                            style={{
+                              width: "100%", padding: "7px 9px", borderRadius: 7, border: "none",
+                              backgroundColor: "transparent", color: T.red, fontSize: 12, fontWeight: 700,
+                              cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 6,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <span>⏱</span>
+                            <span>模拟剩50s</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setMoreMenuOpen(false); handleSimulateTimeout() }}
+                            title="演示测试：立即模拟超时并播放 Agent 收回动效"
+                            style={{
+                              width: "100%", padding: "7px 9px", borderRadius: 7, border: "none",
+                              backgroundColor: "transparent", color: T.amber, fontSize: 12, fontWeight: 700,
+                              cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 6,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <span>⚡</span>
+                            <span>模拟超时回收</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )
+            })()}
 
             {effTab === "dispose" && (
               <button
@@ -1777,69 +1899,6 @@ export default function V20Realtime() {
               </button>
             )}
           </div>
-
-          {/* AI 置信度智能分层 + 一键批量采纳条（仅识别/受理/核查三页签且有权限时展示） */}
-          {aiBucket && (
-            <div
-              style={{
-                padding: "8px 16px",
-                borderBottom: `1px solid ${withAlpha(T.accent, 0.22)}`,
-                background: `linear-gradient(90deg, ${withAlpha(T.accent, 0.07)} 0%, ${withAlpha(T.primary, 0.05)} 55%, ${withAlpha(T.purple, 0.04)} 100%)`,
-                display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flexShrink: 0,
-              }}
-            >
-              <span
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 5,
-                  fontSize: 11.5, fontWeight: 800, color: T.accent, letterSpacing: "0.02em", whiteSpace: "nowrap",
-                }}
-              >
-                ✦ AI 智能分流
-              </span>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                {([
-                  { key: "all" as const, label: `全部 (${aiBucket.totalCount})`, color: T.primary },
-                  { key: "high" as const, label: `✦ 高置信推荐 (≥95%) · ${aiBucket.highIds.size}件`, color: T.accent },
-                  { key: "manual" as const, label: `⚠️ 需人工重点研判 · ${aiBucket.manualIds.size}件`, color: T.amber },
-                ]).map(pill => {
-                  const active = aiTier === pill.key
-                  return (
-                    <button
-                      key={pill.key}
-                      type="button"
-                      onClick={() => setAiTier(pill.key)}
-                      style={{
-                        fontSize: 11.5, fontWeight: active ? 800 : 600, padding: "3px 11px", borderRadius: 999,
-                        cursor: "pointer", lineHeight: 1.55, whiteSpace: "nowrap", transition: "all 0.16s ease",
-                        color: active ? "#fff" : pill.key === "all" ? T.textSub : pill.color,
-                        backgroundColor: active ? pill.color : withAlpha(pill.color, 0.07),
-                        border: `1px solid ${active ? pill.color : withAlpha(pill.color, 0.28)}`,
-                        boxShadow: active ? `0 3px 10px ${withAlpha(pill.color, 0.28)}` : "none",
-                      }}
-                    >
-                      {pill.label}
-                    </button>
-                  )
-                })}
-              </div>
-              <span style={{ flex: 1 }} />
-              {aiBucket.highItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={openBatchModal}
-                  style={{
-                    height: 30, padding: "0 14px", borderRadius: 999, fontSize: 12, fontWeight: 800,
-                    cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
-                    background: `linear-gradient(135deg, ${T.primary} 0%, ${T.accent} 100%)`,
-                    display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
-                    animation: "aiShimmerGlow 2.4s ease-in-out infinite",
-                  }}
-                >
-                  ✦ 一键采纳 AI 建议（{aiBucket.highItems.length} 件）
-                </button>
-              )}
-            </div>
-          )}
 
           {/* 表体 + 全量识别右侧推出抽屉分屏容器 */}
           <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>

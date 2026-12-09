@@ -2799,7 +2799,7 @@ function RulePage() {
             <div style={S.cardNote}>支持按「来源 × 多选事件大类/小类 × 空间单元」配置流转模式与默认承办单位（更具体者优先命中）</div>
           </div>
         </div>
-        <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap", paddingRight: "48px" }}>
           <input style={S.search} placeholder="搜索来源 / 事件 / 空间 / 默认承办单位…" value={kw} onChange={(e) => setKw(e.target.value)} />
           <div style={{ display: "flex", gap: "8px" }}>
             <button type="button" style={S.btnSecondary} onClick={() => setSimOpen(true)}>

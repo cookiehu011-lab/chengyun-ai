@@ -1792,12 +1792,12 @@ function TomorrowForecast({
                 color: latestDir.ackedAt ? "#059669" : T.primary,
               }}
             >
-              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
                 {latestDir.ackedAt
-                  ? `✓ 已下发预置指令（已签收 · ${latestDir.ackedBy}）`
-                  : "✓ 已下发预置指令（待签收）"}
+                  ? `✓ 已下发 · ${latestDir.ackedBy}已签收`
+                  : "✓ 已下发 · 待签收"}
               </span>
-              <span style={{ flexShrink: 0, fontSize: 10 }}>App ›</span>
+              <span style={{ flexShrink: 0, fontSize: 10, whiteSpace: "nowrap" }}>App ›</span>
             </div>
           )}
         </div>
