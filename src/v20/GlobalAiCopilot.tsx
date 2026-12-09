@@ -1,4 +1,4 @@
-// V2.0 全局随行「✦ SeeTime AI」副驾驶（全模块上下文感知 + 真实台账问答 + Chat-to-Action 执行芯片）
+// V2.0 全局随行「✦ SeeTime 智能体」（全模块上下文感知 + 真实台账问答 + Chat-to-Action 执行芯片）
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useV20, isOverdue, accountOrgLabel } from "./store"
 import { spatialTierOf } from "./types"
@@ -379,7 +379,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
         }
       `}</style>
 
-      {/* 展开后的 372px 浮动玻璃态 AI 副驾驶面板 */}
+      {/* 展开后的 372px 浮动玻璃态 SeeTime 智能体面板 */}
       {open && (
         <div
           style={{
@@ -432,7 +432,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
                 </span>
                 <div>
                   <div style={{ fontSize: 13.5, fontWeight: 800, color: "var(--foreground)", lineHeight: 1.15 }}>
-                    SeeTime AI 副驾驶
+                    SeeTime 智能体
                   </div>
                   <div style={{ fontSize: 10, color: "var(--muted-foreground)", marginTop: 1 }}>
                     全局感知 · 实时台账问答 · Chat-to-Action
@@ -459,7 +459,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
                 </button>
                 <button
                   type="button"
-                  title="收起副驾驶"
+                  title="收起 SeeTime 智能体"
                   onClick={() => setOpen(false)}
                   style={{
                     width: 26,
@@ -609,7 +609,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
                       textAlign: m.role === "user" ? "right" : "left",
                     }}
                   >
-                    {m.role === "assistant" ? "✦ SeeTime AI · " : ""}
+                    {m.role === "assistant" ? "✦ SeeTime 智能体 · " : ""}
                     {fmtClock(m.at)}
                   </div>
                 </div>
@@ -663,7 +663,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
               onKeyDown={e => {
                 if (e.key === "Enter") handleAsk(input)
               }}
-              placeholder={`向 SeeTime AI 提问${t.meta.name}态势或下达指令…`}
+              placeholder={`向 SeeTime 智能体提问${t.meta.name}态势或下达指令…`}
               style={{
                 flex: 1,
                 height: 34,
@@ -712,7 +712,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
           }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
-          title={`问 SeeTime AI（当前在途 ${metrics.activeCount} 件）`}
+          title={`问 SeeTime 智能体（当前在途 ${metrics.activeCount} 件）`}
           style={{
             position: "fixed",
             right: tabRightOffset,

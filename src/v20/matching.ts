@@ -171,6 +171,7 @@ export interface PostResolutionResult {
   defaultPost?: ResolvedPostCandidate
   candidates: ResolvedPostCandidate[]
   mismatchWarning?: string
+  crossAreaNotice?: string
 }
 
 function postEventScore(p: Post, type?: { category: string; major: string; minor: string }): { ok: boolean; score: number; label: string } {
@@ -242,7 +243,13 @@ export function resolveReceivingPosts(
       coversArea: ar.ok,
       activeUserCount: activeUsers,
       score: tierBonus + userBonus + ev.score + ar.score,
-      matchReason: ev.ok && ar.ok ? `${ev.label} · 空间匹配` : "职责范围未覆盖",
+      matchReason: ev.ok && ar.ok
+        ? `${ev.label} · 空间匹配`
+        : ev.ok
+          ? `${ev.label} · 跨辖区承接`
+          : ar.ok
+            ? "事件类型未覆盖 · 空间匹配"
+            : "职责范围未覆盖",
     })
   }
 
@@ -252,10 +259,23 @@ export function resolveReceivingPosts(
   if (validCandidates.length > 0) {
     // 若同时存在一线处置岗与主管审核岗，默认优先展示一线处置岗候选（主管岗作为同单位可选兜底）
     const execValid = validCandidates.filter(c => c.tier === "exec")
-    const candidates = execValid.length > 0 ? validCandidates : validCandidates
     return {
-      defaultPost: (execValid[0] ?? validCandidates[0]),
-      candidates,
+      defaultPost: execValid[0] ?? validCandidates[0],
+      candidates: validCandidates,
+    }
+  }
+
+  // 事件类型覆盖但仅辖区不匹配：属于跨辖区人工改派，不报事件类型错误，保留承接岗并给出柔和跨辖区提示
+  const eventValidCandidates = allScored.filter(c => c.coversEvent)
+  if (eventValidCandidates.length > 0) {
+    const execEventValid = eventValidCandidates.filter(c => c.tier === "exec")
+    const chosen = execEventValid[0] ?? eventValidCandidates[0]
+    const samplePost = rawPosts.find(p => p.id === chosen.postId)
+    const areas = samplePost && samplePost.areas.length > 0 ? samplePost.areas.join("、") : "其他辖区"
+    return {
+      defaultPost: chosen,
+      candidates: eventValidCandidates,
+      crossAreaNotice: `跨辖区派发提示：本案位于「${spatialUnit ?? "当前辖区"}」，「${org?.name ?? "所选单位"} · ${chosen.postName}」默认负责「${areas}」，确认跨区改派请填写派发备注`,
     }
   }
 

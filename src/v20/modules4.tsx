@@ -1,6 +1,6 @@
 // V2.0 四大模块组件：Dashboard / Archive / Stats / Workbench
 // 严格复用 store.tsx 纯函数、ui.tsx 基础件、types.ts 类型。图片统一走 assetUrl()。
-import React, { useRef, useState } from "react"
+import React, { useState } from "react"
 import {
   useV20, naturalMs, effectiveMs, fmtDur,
   casesInScope, workbenchGuard, slaSummary, accountOrgLabel, isOrgWide,
@@ -250,374 +250,65 @@ function ArchiveSuperAdmin({ t }: { t: TenantState }) {
   )
 }
 
-/* ────── 档案详情用前后影像卷帘/并排比对器（对齐 emcc-qa 测试环境） ────── */
+/* ────── 档案详情用极简双图并排对照（纯净画面 + 仅四角轻量角标） ────── */
 
-function ArchiveCompareStage({
+function ArchivePhotoPair({
   leftUrl,
   rightUrl,
   leftLabel,
   rightLabel,
-  eventMinor,
   leftTime,
   rightTime,
-  mode,
-  split,
-  onSplitChange,
-  showMappedBox,
-  leftHasCamera = true,
-  showAiDiff = true,
-  hasResidualRisk = false,
   onZoomImg,
-  height = 292,
+  height = 210,
 }: {
   leftUrl: string
   rightUrl: string
   leftLabel: string
   rightLabel: string
-  eventMinor: string
   leftTime?: string
   rightTime?: string
-  mode: "slider" | "side"
-  split: number
-  onSplitChange: (pct: number) => void
-  showMappedBox: boolean
-  leftHasCamera?: boolean
-  showAiDiff?: boolean
-  hasResidualRisk?: boolean
   onZoomImg: (src: string) => void
   height?: number
 }) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const draggingRef = useRef(false)
-
-  const updateFromClientX = (clientX: number) => {
-    const el = wrapRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    if (rect.width <= 0) return
-    const pct = Math.max(6, Math.min(94, ((clientX - rect.left) / rect.width) * 100))
-    onSplitChange(Math.round(pct * 10) / 10)
-  }
-
-  if (mode === "side") {
-    return (
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <style>{`@keyframes v20ArcDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
-        {[
-          { url: leftUrl, label: leftLabel, time: leftTime, isLeft: true },
-          { url: rightUrl, label: rightLabel, time: rightTime, isLeft: false },
-        ].map((item, idx) => (
-          <div
-            key={idx}
-            onClick={() => onZoomImg(item.url)}
-            style={{
-              position: "relative", borderRadius: 10, overflow: "hidden", height: height - 20,
-              border: "1px solid var(--border)", backgroundColor: "#0F172A", cursor: "zoom-in",
-            }}
-          >
-            <img
-              src={assetUrl(item.url)}
-              alt={item.label}
-              onError={handleImgError}
-              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-            />
-            {item.isLeft && leftHasCamera && showAiDiff && (
-              <div
-                style={{
-                  position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-                  border: "2px solid #EF4444", borderRadius: 5,
-                  boxShadow: "inset 0 0 12px rgba(239,68,68,0.22)", pointerEvents: "none",
-                }}
-              >
-                <span style={{
-                  position: "absolute", top: -19, left: -2, padding: "1px 6px", borderRadius: 4,
-                  backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-                }}>
-                  {eventMinor}
-                </span>
-              </div>
-            )}
-            {!item.isLeft && showAiDiff && showMappedBox ? (
-              <>
-                <div
-                  style={{
-                    position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-                    border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
-                    backgroundColor: "rgba(16,185,129,0.18)",
-                    backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.28) 0px, rgba(16,185,129,0.28) 5px, transparent 5px, transparent 10px)",
-                  }}
-                >
-                  <span style={{
-                    position: "absolute", top: -21, left: -2, padding: "1px 6px", borderRadius: 4,
-                    backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-                  }}>
-                    ✓ 原识别位已恢复常态
-                  </span>
-                </div>
-                {hasResidualRisk && (
-                  <div
-                    style={{
-                      position: "absolute", left: "66%", top: "58%", width: "13%", height: "16%",
-                      border: "2px dashed #F59E0B", borderRadius: 5, pointerEvents: "none",
-                      backgroundColor: "rgba(245,158,11,0.18)",
-                      animation: "v20ArcDiffPulse 1.8s ease-in-out infinite",
-                    }}
-                  >
-                    <span style={{
-                      position: "absolute", top: -21, left: -2, padding: "1px 6px", borderRadius: 4,
-                      backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-                    }}>
-                      ⚠️ 复检疑似残留
-                    </span>
-                  </div>
-                )}
-                <div style={{
-                  position: "absolute", bottom: 32, left: 8, right: 8,
-                  padding: "3px 8px", borderRadius: 6, pointerEvents: "none",
-                  backgroundColor: "rgba(15,23,42,0.82)",
-                  backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-                  border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
-                  color: "#F8FAFC", fontSize: 10, fontWeight: 600,
-                  display: "inline-flex", alignItems: "center", gap: 4,
-                }}>
-                  <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
-                  <span>
-                    {hasResidualRisk
-                      ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
-                      : "AI 同机位复核：原识别位目标已消失，路面恢复常态"}
-                  </span>
-                </div>
-              </>
-            ) : !item.isLeft && showAiDiff && !showMappedBox ? (
-              <div style={{
-                position: "absolute", bottom: 32, left: 8, right: 8,
-                padding: "3px 8px", borderRadius: 6, pointerEvents: "none",
-                backgroundColor: "rgba(15,23,42,0.82)",
-                backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-                border: "1px solid rgba(16,185,129,0.50)",
-                color: "#F8FAFC", fontSize: 10, fontWeight: 600,
-                display: "inline-flex", alignItems: "center", gap: 4,
-              }}>
-                <span style={{ color: "#34D399", fontWeight: 800 }}>✦</span>
-                <span>AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理</span>
-              </div>
-            ) : !item.isLeft && showMappedBox ? (
-              <div
-                style={{
-                  position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-                  border: "1.8px dashed rgba(53,185,133,0.92)", borderRadius: 5, pointerEvents: "none",
-                }}
-              >
-                <span style={{
-                  position: "absolute", top: -19, left: -2, padding: "1px 6px", borderRadius: 4,
-                  backgroundColor: "rgba(16,185,129,0.92)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-                }}>
-                  原识别位已恢复常态
-                </span>
-              </div>
-            ) : null}
-            <span style={{
-              position: "absolute", top: 8, left: 8, padding: "2px 8px", borderRadius: 5,
-              backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11, fontWeight: 700,
-            }}>
-              {item.label}
-            </span>
-            {item.time && (
-              <span style={{
-                position: "absolute", bottom: 8, right: 8, padding: "2px 7px", borderRadius: 4,
-                backgroundColor: "rgba(15,23,42,0.68)", color: "#E2E8F0",
-                fontFamily: "JetBrains Mono, monospace", fontSize: 10.5,
-              }}>
-                {item.time}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-    )
-  }
-
   return (
-    <div
-      ref={wrapRef}
-      onPointerDown={e => {
-        draggingRef.current = true
-        ;(e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId)
-        updateFromClientX(e.clientX)
-      }}
-      onPointerMove={e => {
-        if (draggingRef.current) updateFromClientX(e.clientX)
-      }}
-      onPointerUp={() => { draggingRef.current = false }}
-      onPointerCancel={() => { draggingRef.current = false }}
-      style={{
-        position: "relative", borderRadius: 10, overflow: "hidden", height,
-        border: "1px solid var(--border)", backgroundColor: "#0F172A",
-        cursor: "ew-resize", userSelect: "none", touchAction: "none",
-      }}
-    >
-      <style>{`@keyframes v20ArcDiffPulse { 0%, 100% { opacity: 0.96; box-shadow: 0 0 0 0 rgba(245,158,11,0.42); } 50% { opacity: 0.68; box-shadow: 0 0 0 6px rgba(245,158,11,0.0); } }`}</style>
-
-      {/* 底层右侧结案/处置画面 */}
-      <img
-        src={assetUrl(rightUrl)}
-        alt={rightLabel}
-        onError={handleImgError}
-        draggable={false}
-        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-      />
-      {/* 仅同机位固定相机（showMappedBox）允许在右侧映射原坐标框；非同机位手机实拍严禁叠框 */}
-      {showMappedBox && showAiDiff ? (
-        <>
-          <div
-            style={{
-              position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-              border: "1.8px dashed #10B981", borderRadius: 5, pointerEvents: "none",
-              backgroundColor: "rgba(16,185,129,0.18)",
-              backgroundImage: "repeating-linear-gradient(-45deg, rgba(16,185,129,0.28) 0px, rgba(16,185,129,0.28) 5px, transparent 5px, transparent 10px)",
-              boxShadow: "inset 0 0 12px rgba(16,185,129,0.20)",
-            }}
-          >
-            <span style={{
-              position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
-              backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-              boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
-            }}>
-              ✓ 原识别位已恢复常态
-            </span>
-          </div>
-          {hasResidualRisk && (
-            <div
-              style={{
-                position: "absolute", left: "66%", top: "58%", width: "13%", height: "16%",
-                border: "2px dashed #F59E0B", borderRadius: 5, pointerEvents: "none",
-                backgroundColor: "rgba(245,158,11,0.18)",
-                animation: "v20ArcDiffPulse 1.8s ease-in-out infinite",
-              }}
-            >
-              <span style={{
-                position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
-                backgroundColor: "rgba(217,119,6,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
-                boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
-              }}>
-                ⚠️ 复检疑似残留
-              </span>
-            </div>
-          )}
-        </>
-      ) : showMappedBox ? (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      {[
+        { url: leftUrl, label: leftLabel, time: leftTime },
+        { url: rightUrl, label: rightLabel, time: rightTime },
+      ].map((item, idx) => (
         <div
+          key={idx}
+          onClick={() => onZoomImg(item.url)}
           style={{
-            position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-            border: "1.8px dashed rgba(53,185,133,0.95)", borderRadius: 5, pointerEvents: "none",
+            position: "relative", borderRadius: 8, overflow: "hidden", height,
+            border: "1px solid var(--border)", backgroundColor: "#0F172A", cursor: "zoom-in",
           }}
         >
+          <img
+            src={assetUrl(item.url)}
+            alt={item.label}
+            onError={handleImgError}
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
           <span style={{
-            position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
-            backgroundColor: "rgba(16,185,129,0.92)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+            position: "absolute", top: 8, left: 8, padding: "2px 7px", borderRadius: 4,
+            backgroundColor: "rgba(15,23,42,0.58)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)",
+            color: "#FFFFFF", fontSize: 11, fontWeight: 600, pointerEvents: "none",
           }}>
-            原识别位已恢复常态
+            {item.label}
           </span>
-        </div>
-      ) : null}
-
-      {/* 顶层左侧发生中画面（按滑块比例裁切） */}
-      <div style={{ position: "absolute", inset: 0, clipPath: `inset(0 ${100 - split}% 0 0)`, pointerEvents: "none" }}>
-        <img
-          src={assetUrl(leftUrl)}
-          alt={leftLabel}
-          onError={handleImgError}
-          draggable={false}
-          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-        />
-        {leftHasCamera && showMappedBox && (
-          <div
-            style={{
-              position: "absolute", left: "44%", top: "42%", width: "20%", height: "26%",
-              border: "2.2px solid #EF4444", borderRadius: 5,
-              boxShadow: "inset 0 0 14px rgba(239,68,68,0.24)",
-            }}
-          >
+          {item.time && (
             <span style={{
-              position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
-              backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+              position: "absolute", bottom: 8, right: 8, padding: "2px 6px", borderRadius: 4,
+              backgroundColor: "rgba(15,23,42,0.52)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)",
+              color: "rgba(255,255,255,0.92)", fontFamily: "JetBrains Mono, monospace", fontSize: 10.5, pointerEvents: "none",
             }}>
-              {eventMinor}
+              {item.time}
             </span>
-          </div>
-        )}
-      </div>
-
-      {/* 左右图源标签与时间戳 */}
-      <span style={{
-        position: "absolute", top: 10, left: 10, padding: "3px 10px", borderRadius: 6,
-        backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11, fontWeight: 700, pointerEvents: "none",
-      }}>
-        {leftLabel}
-      </span>
-      <span style={{
-        position: "absolute", top: 10, right: 10, padding: "3px 10px", borderRadius: 6,
-        backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11, fontWeight: 700, pointerEvents: "none",
-      }}>
-        {rightLabel}
-      </span>
-
-      {/* 底部 AI 复核磨砂芯片（严禁虚假百分比；同机位 vs 跨视角严格区分） */}
-      {showAiDiff && (
-        <div
-          style={{
-            position: "absolute", bottom: 34, left: 10, zIndex: 4,
-            padding: "4px 10px", borderRadius: 7, pointerEvents: "none",
-            backgroundColor: "rgba(15,23,42,0.82)",
-            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-            border: showMappedBox && hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
-            color: "#F8FAFC", fontSize: 11, fontWeight: 600,
-            display: "inline-flex", alignItems: "center", gap: 6,
-            boxShadow: "0 4px 14px rgba(15,23,42,0.36)",
-            maxWidth: "calc(100% - 20px)",
-          }}
-        >
-          <span style={{ color: showMappedBox && hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
-          <span>
-            {showMappedBox
-              ? hasResidualRisk
-                ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
-                : "AI 同机位复核：原识别位目标已消失，路面恢复常态"
-              : "AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理"}
-          </span>
+          )}
         </div>
-      )}
-
-      <span style={{
-        position: "absolute", bottom: 8, left: 10, padding: "2px 8px", borderRadius: 5,
-        backgroundColor: "rgba(15,23,42,0.56)", color: "rgba(255,255,255,0.88)", fontSize: 10.5, pointerEvents: "none",
-      }}>
-        {leftTime ? `发现 ${leftTime} · ` : ""}左右拖动分割线比对前后现场
-      </span>
-      {rightTime && (
-        <span style={{
-          position: "absolute", bottom: 8, right: 10, padding: "2px 8px", borderRadius: 5,
-          backgroundColor: "rgba(15,23,42,0.56)", color: "rgba(255,255,255,0.88)",
-          fontFamily: "JetBrains Mono, monospace", fontSize: 10.5, pointerEvents: "none",
-        }}>
-          结案 {rightTime}
-        </span>
-      )}
-
-      {/* 中间竖向分割线 + 手柄 */}
-      <div style={{
-        position: "absolute", top: 0, bottom: 0, left: `${split}%`, transform: "translateX(-1px)",
-        width: 2, backgroundColor: "#FFFFFF", boxShadow: "0 0 8px rgba(15,23,42,0.45)", pointerEvents: "none", zIndex: 5,
-      }}>
-        <div style={{
-          position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
-          width: 30, height: 30, borderRadius: "50%", backgroundColor: "#FFFFFF", color: "#334155",
-          display: "grid", placeItems: "center", fontSize: 13, fontWeight: 900,
-          boxShadow: "0 4px 14px rgba(15,23,42,0.34)", border: "1px solid rgba(148,163,184,0.4)",
-        }}>
-          ↔
-        </div>
-      </div>
+      ))}
     </div>
   )
 }
@@ -638,43 +329,26 @@ function ArchiveDetailDrawer({
   const hasMapEntry = c.hasCoords !== false && Boolean(c.locationDesc && c.locationDesc.trim())
   const hasCamera = Boolean(c.camera)
 
-  // 判断是否有前后对比证据（结案/小循环闭环 且 存在处置回传、外场回传或相机结案图）
-  const hasAfterEvidence =
-    c.rounds.length > 0 ||
-    c.fieldReturns.length > 0 ||
-    ((c.result === "CLOSED" || c.result === "LOCAL_CLOSED") && c.closeKind !== "自然消散" && hasCamera)
+  const accountName = (id?: string) => (id ? (t.accounts.find(a => a.id === id)?.name ?? "") : "")
+  const orgName = (id?: string) => (id ? (t.orgs.find(o => o.id === id)?.name ?? "") : "")
+  const postName = (id?: string) => (id ? (t.posts.find(p => p.id === id)?.name ?? "") : "")
 
-  const initialRightSource: "camera" | "dispose" | "field" =
-    hasCamera && c.rounds.length === 0
-      ? "camera"
-      : c.rounds.length > 0
-        ? "dispose"
-        : c.fieldReturns.length > 0
-          ? "field"
-          : "camera"
-  const [rightSource, setRightSource] = useState<"camera" | "dispose" | "field">(initialRightSource)
-  const [compareMode, setCompareMode] = useState<"slider" | "side">(
-    hasCamera && initialRightSource === "camera" ? "slider" : "side",
-  )
+  // 可用对比右侧源（仅基于真实存在的证据动态生成）
+  const compareOptions: { k: "dispose" | "camera" | "field"; label: string }[] = []
+  if (c.rounds.length > 0) compareOptions.push({ k: "dispose", label: "发生 vs 处置" })
+  if (hasCamera && ((c.result === "CLOSED" || c.result === "LOCAL_CLOSED") || c.rounds.length > 0)) {
+    compareOptions.push({ k: "camera", label: "发生 vs 相机最新" })
+  }
+  if (c.fieldReturns.length > 0) compareOptions.push({ k: "field", label: "发生 vs 外场实勘" })
+
+  const hasAfterEvidence = compareOptions.length > 0
+  const initialRightSource: "dispose" | "camera" | "field" = compareOptions[0]?.k ?? "camera"
+
+  const [rightSource, setRightSource] = useState<"dispose" | "camera" | "field">(initialRightSource)
   const [selectedRoundNo, setSelectedRoundNo] = useState<number>(Math.max(1, c.rounds.length))
-  const [splitPct, setSplitPct] = useState(50)
-  const [aiDiffOverlay, setAiDiffOverlay] = useState(true)
   const [singleStage, setSingleStage] = useState<"before" | "during" | "after">("during")
   const [showMapModal, setShowMapModal] = useState(false)
   const [zoomCompareOpen, setZoomCompareOpen] = useState(false)
-  const [traceTab, setTraceTab] = useState<"rounds" | "sources">("rounds")
-  const hasResidualRisk = c.returnedCount > 0 && c.status !== "ENDED"
-  const isSameCamera = rightSource === "camera" && hasCamera
-
-  // 切换右侧图源：切到非同机位手机实拍（处置图/外场图）时自动切为并排双图，避免卷帘错位
-  const switchRightSource = (target: "camera" | "dispose" | "field") => {
-    setRightSource(target)
-    if (target === "camera" && hasCamera) {
-      setCompareMode("slider")
-    } else {
-      setCompareMode("side")
-    }
-  }
 
   // SLA 账本统一走 slaSummary：自然总历时 / 有效办理耗时 / 暂停扣除与明细
   const sla = slaSummary(c)
@@ -691,6 +365,8 @@ function ArchiveDetailDrawer({
   const latestField = c.fieldReturns[c.fieldReturns.length - 1]
   const activeFieldUrl = latestField?.imgs[latestField.imgs.length - 1]
 
+  const effectiveLeftLabel = hasCamera ? "发生原图" : "上报发生原图"
+
   const effectiveRightUrl =
     rightSource === "camera" && hasCamera
       ? afterCameraUrl
@@ -700,23 +376,171 @@ function ArchiveDetailDrawer({
 
   const effectiveRightLabel =
     rightSource === "camera" && hasCamera
-      ? "结案相机画面"
+      ? "相机最新画面"
       : rightSource === "field" && activeFieldUrl
         ? `外场实勘 (${latestField?.byName ?? "核查员"})`
         : activeRoundObj
-          ? `第 ${activeRoundObj.round} 轮处置图`
-          : "结案复核画面"
+          ? `第${activeRoundObj.round}轮处置图`
+          : "结案画面"
 
   const effectiveRightTime =
     rightSource === "field" && latestField
       ? fmtTime(latestField.at)
-      : activeRoundObj
+      : rightSource === "dispose" && activeRoundObj
         ? fmtTime(activeRoundObj.at)
         : c.endedAt
           ? fmtTime(c.endedAt)
           : undefined
 
-  const logsByRound = (roundNo: number) => c.verifyLogs.filter(vl => vl.round === roundNo)
+  const singleImgUrl = !hasCamera
+    ? occurUrl
+    : singleStage === "before"
+      ? beforeSceneUrl
+      : singleStage === "after"
+        ? afterCameraUrl
+        : occurUrl
+
+  const singleImgLabel = !hasCamera
+    ? "上报发生原图"
+    : singleStage === "before"
+      ? "发生前"
+      : singleStage === "after"
+        ? (c.closeKind === "自然消散" ? "已消散复核图" : "归档画面")
+        : "发生原图"
+
+  /* ── 事件全生命周期数据提取（5 阶段完全基于 CaseRec 动态派生） ── */
+
+  const primarySource = c.sources[0]
+  const dispatchTrace = c.timeline.find(tr =>
+    /受理|派发|立案|直派/.test(tr.action) && !/作废/.test(tr.action),
+  )
+  const firstDisposeSla = c.sla.find(s => s.kind === "处置")
+  const dispatchTime = dispatchTrace?.at ?? c.acceptClaimedAt ?? firstDisposeSla?.start
+  const dispatchActor = dispatchTrace?.actorName || accountName(c.acceptorId) || (c.path === "小循环" ? "规则引擎" : "")
+  const dispatchOrg = orgName(c.orgId)
+  const dispatchPost = postName(c.postId)
+  const isNoDispatchBranch =
+    c.closeKind === "自然消散" ||
+    c.result === "INVALID" ||
+    c.result === "SPECIAL_NO_ISSUE" ||
+    (c.result === "VOIDED" && !dispatchOrg && c.rounds.length === 0)
+
+  const noDispatchLabel =
+    c.closeKind === "自然消散"
+      ? "自然消散 · 未立案派发"
+      : c.result === "INVALID"
+        ? "不予立案 · 判无效"
+        : c.result === "SPECIAL_NO_ISSUE"
+          ? "专项核查无问题 · 不予立案"
+          : "受理期作废 · 未派发承办单位"
+
+  // 核查验收明细：合并 verifyLogs + fieldReturns；若均为空则从 timeline 补全核查/审批轨迹
+  const fallbackVerifyTraces =
+    c.verifyLogs.length === 0 && c.fieldReturns.length === 0
+      ? c.timeline.filter(tr => /核查|审核|退回|补齐|申请结案|结案通过|结案归档|属地闭环|作废/.test(tr.action))
+      : []
+  const hasVerifyActivity =
+    c.verifyLogs.length > 0 ||
+    c.fieldReturns.length > 0 ||
+    fallbackVerifyTraces.length > 0 ||
+    Boolean(c.verifyReviewerId) ||
+    Boolean(c.voidReviewerId)
+
+  const latestVerifyAt = (() => {
+    const times: number[] = []
+    for (const vl of c.verifyLogs) times.push(vl.at)
+    for (const fr of c.fieldReturns) times.push(fr.at)
+    for (const tr of fallbackVerifyTraces) times.push(tr.at)
+    return times.length > 0 ? Math.max(...times) : undefined
+  })()
+
+  // 归档终态徽标文案与经办人
+  const closeBadgeText =
+    c.result === "CLOSED"
+      ? (c.closeKind === "自然消散" ? "自然消散" : "正常结案")
+      : c.result === "LOCAL_CLOSED"
+        ? localLabel
+        : c.result === "VOIDED"
+          ? "已作废"
+          : c.result === "INVALID"
+            ? "判无效"
+            : c.result === "SPECIAL_NO_ISSUE"
+              ? "专项无问题"
+              : "已归档"
+
+  const closeBadgeColor =
+    c.closeKind === "自然消散"
+      ? "#8B5CF6"
+      : c.result
+        ? resultColor[c.result]
+        : "#6E8197"
+
+  const endedByName =
+    accountName(c.endedById) ||
+    c.timeline[c.timeline.length - 1]?.actorName ||
+    ""
+
+  const renderTimelineNode = (
+    stepNo: number,
+    state: "done" | "muted" | "final",
+    isLast: boolean,
+    title: string,
+    badge: React.ReactNode,
+    timeText: string | undefined,
+    body: React.ReactNode,
+  ) => {
+    const circleBg =
+      state === "final"
+        ? closeBadgeColor
+        : state === "done"
+          ? "#326DFF"
+          : "var(--card-2)"
+    const circleColor = state === "muted" ? "var(--muted-foreground)" : "#FFFFFF"
+    const circleBorder = state === "muted" ? "1px solid var(--border)" : "none"
+
+    return (
+      <div style={{ display: "flex", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 22, flexShrink: 0 }}>
+          <div style={{
+            width: 20, height: 20, borderRadius: "50%",
+            background: circleBg, color: circleColor, border: circleBorder,
+            display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700,
+            fontFamily: "JetBrains Mono, monospace", flexShrink: 0, marginTop: 1,
+          }}>
+            {stepNo}
+          </div>
+          {!isLast && (
+            <div style={{
+              width: 1.5, flex: 1, minHeight: 16, marginTop: 4, marginBottom: 4,
+              background: "var(--border)",
+            }} />
+          )}
+        </div>
+        <div style={{ flex: 1, minWidth: 0, paddingBottom: isLast ? 0 : 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 5 }}>
+            <span style={{
+              fontSize: 13, fontWeight: 700,
+              color: state === "muted" ? "var(--muted-foreground)" : "var(--foreground)",
+            }}>
+              {title}
+            </span>
+            {badge}
+            {timeText && (
+              <span style={{
+                marginLeft: "auto", fontSize: 11.5, color: "var(--muted-foreground)",
+                fontFamily: "JetBrains Mono, monospace",
+              }}>
+                {timeText}
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 12.5, color: "var(--foreground)", lineHeight: 1.55 }}>
+            {body}
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <Drawer w={740} onClose={onClose} title={
@@ -782,194 +606,133 @@ function ArchiveDetailDrawer({
           </div>
         )}
 
-        {/* ① 置顶主视觉：前后影像对照舞台（对齐测试环境 emcc-qa） */}
+        {/* ① 置顶主视觉：现场影像对照（极简克制，无 AI 压条与冗余开关） */}
         <Card>
           <SectionTitle extra={
-            hasAfterEvidence ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                {/* 右侧画面源切换 */}
-                {hasCamera && (
-                  <button
-                    type="button"
-                    onClick={() => switchRightSource("camera")}
-                    style={pillSwitchStyle(rightSource === "camera")}
-                  >
-                    相机结案图
-                  </button>
-                )}
-                {c.rounds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => switchRightSource("dispose")}
-                    style={pillSwitchStyle(rightSource === "dispose")}
-                  >
-                    处置上传图
-                  </button>
-                )}
-                {c.fieldReturns.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => switchRightSource("field")}
-                    style={pillSwitchStyle(rightSource === "field")}
-                  >
-                    外场实勘图
-                  </button>
-                )}
-                <span style={{ width: 1, height: 14, background: "var(--border)", margin: "0 2px" }} />
-                {/* AI 比对层开关（区分同机位 vs 跨视角） */}
-                <button
-                  type="button"
-                  onClick={() => setAiDiffOverlay(v => !v)}
-                  style={{
-                    padding: "3px 9px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, cursor: "pointer",
-                    border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.45)" : "var(--border)"}`,
-                    backgroundColor: aiDiffOverlay ? "rgba(16,185,129,0.13)" : "var(--card-2)",
-                    color: aiDiffOverlay ? "#059669" : "var(--muted-foreground)",
-                  }}
-                >
-                  {isSameCamera
-                    ? `✦ AI 同机位比对层：${aiDiffOverlay ? "开" : "关"}`
-                    : `✦ AI 跨视角核验：${aiDiffOverlay ? "开" : "关"}`}
-                </button>
-                {/* 拖拉 / 并排切换（无相机时锁定并排双图） */}
-                {hasCamera && (
-                  <button
-                    type="button"
-                    onClick={() => setCompareMode("slider")}
-                    style={pillSwitchStyle(compareMode === "slider")}
-                  >
-                    ↔ 拖拉对比
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setCompareMode("side")}
-                  style={pillSwitchStyle(compareMode === "side" || !hasCamera)}
-                >
-                  ▥ 并排对比
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoomCompareOpen(true)}
-                  style={pillSwitchStyle(false)}
-                >
-                  ⛶ 放大对照
-                </button>
-              </div>
-            ) : hasCamera ? (
-              <div style={{ display: "flex", gap: 6 }}>
-                {([
-                  { k: "before", label: "发生前" },
-                  { k: "during", label: "发生中" },
-                  { k: "after", label: c.closeKind === "自然消散" ? "已消散" : "归档画面" },
-                ] as const).map(st => (
-                  <button
-                    key={st.k}
-                    type="button"
-                    onClick={() => setSingleStage(st.k)}
-                    style={pillSwitchStyle(singleStage === st.k)}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <Tag c="var(--primary)">人工上报凭证</Tag>
-            )
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {hasAfterEvidence ? (
+                compareOptions.length > 1 ? (
+                  <div style={segmentedTrackStyle}>
+                    {compareOptions.map(opt => (
+                      <button
+                        key={opt.k}
+                        type="button"
+                        onClick={() => setRightSource(opt.k)}
+                        style={segmentedBtnStyle(rightSource === opt.k)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>
+                    {rightSource === "dispose"
+                      ? "发生原图 vs 处置图"
+                      : rightSource === "field"
+                        ? "发生原图 vs 外场实勘图"
+                        : "发生原图 vs 相机最新"}
+                  </span>
+                )
+              ) : hasCamera ? (
+                <div style={segmentedTrackStyle}>
+                  {([
+                    { k: "before", label: "发生前" },
+                    { k: "during", label: "发生中" },
+                    { k: "after", label: c.closeKind === "自然消散" ? "已消散" : "归档画面" },
+                  ] as const).map(st => (
+                    <button
+                      key={st.k}
+                      type="button"
+                      onClick={() => setSingleStage(st.k)}
+                      style={segmentedBtnStyle(singleStage === st.k)}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>上报发生原图</span>
+              )}
+
+              <button
+                type="button"
+                title="放大对照查看"
+                aria-label="放大对照查看"
+                onClick={() => {
+                  if (hasAfterEvidence) setZoomCompareOpen(true)
+                  else setViewer(singleImgUrl)
+                }}
+                style={{
+                  width: 28, height: 28, borderRadius: 6,
+                  display: "inline-grid", placeItems: "center",
+                  border: "1px solid var(--border)", background: "var(--card)",
+                  color: "var(--muted-foreground)", fontSize: 14, lineHeight: 1, cursor: "pointer",
+                }}
+              >
+                ⤢
+              </button>
+            </div>
           }>
             现场影像对照
           </SectionTitle>
 
-          {/* 多轮切换条（仅当多轮处置且当前右侧看处置图时显示） */}
+          {/* 多轮处置切换（仅当存在多轮且当前查看处置图时展示） */}
           {hasAfterEvidence && rightSource === "dispose" && c.rounds.length > 1 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>处置轮次：</span>
-              {c.rounds.map(r => (
-                <button
-                  key={r.round}
-                  type="button"
-                  onClick={() => setSelectedRoundNo(r.round)}
-                  style={pillSwitchStyle(selectedRoundNo === r.round)}
-                >
-                  第 {r.round} 轮{r.round === c.rounds.length ? "（终轮）" : ""}
-                </button>
-              ))}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+              <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>处置轮次</span>
+              <div style={segmentedTrackStyle}>
+                {c.rounds.map(r => (
+                  <button
+                    key={r.round}
+                    type="button"
+                    onClick={() => setSelectedRoundNo(r.round)}
+                    style={segmentedBtnStyle(selectedRoundNo === r.round)}
+                  >
+                    第{r.round}轮{r.round === c.rounds.length ? "（终轮）" : ""}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {hasAfterEvidence ? (
-            <ArchiveCompareStage
+            <ArchivePhotoPair
               leftUrl={occurUrl}
               rightUrl={effectiveRightUrl}
-              leftLabel={hasCamera ? "发生中" : "上报发生原图"}
+              leftLabel={effectiveLeftLabel}
               rightLabel={effectiveRightLabel}
-              eventMinor={c.type.minor}
               leftTime={fmtTime(c.createdAt)}
               rightTime={effectiveRightTime}
-              mode={hasCamera ? compareMode : "side"}
-              split={splitPct}
-              onSplitChange={setSplitPct}
-              showMappedBox={isSameCamera}
-              leftHasCamera={hasCamera}
-              showAiDiff={aiDiffOverlay}
-              hasResidualRisk={hasResidualRisk}
               onZoomImg={src => setViewer(src)}
+              height={210}
             />
           ) : (
             <div
-              onClick={() => setViewer(
-                !hasCamera
-                  ? occurUrl
-                  : singleStage === "before"
-                    ? beforeSceneUrl
-                    : singleStage === "after"
-                      ? afterCameraUrl
-                      : occurUrl,
-              )}
+              onClick={() => setViewer(singleImgUrl)}
               style={{
-                position: "relative", borderRadius: 10, overflow: "hidden", height: 276,
+                position: "relative", borderRadius: 8, overflow: "hidden", height: 210,
                 border: "1px solid var(--border)", backgroundColor: "#0F172A", cursor: "zoom-in",
               }}
             >
               <img
-                src={assetUrl(
-                  !hasCamera
-                    ? occurUrl
-                    : singleStage === "before"
-                      ? beforeSceneUrl
-                      : singleStage === "after"
-                        ? afterCameraUrl
-                        : occurUrl,
-                )}
+                src={assetUrl(singleImgUrl)}
                 alt={c.type.minor}
                 onError={handleImgError}
                 style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
               />
-              {hasCamera && singleStage === "during" && (
-                <div style={{
-                  position: "absolute", left: "42%", top: "40%", width: "22%", height: "28%",
-                  border: "2px solid #EF4444", borderRadius: 5, pointerEvents: "none",
-                }}>
-                  <span style={{
-                    position: "absolute", top: -19, left: -2, padding: "1px 7px", borderRadius: 4,
-                    backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700,
-                  }}>
-                    {c.type.minor}
-                  </span>
-                </div>
-              )}
               <span style={{
-                position: "absolute", top: 10, left: 10, padding: "3px 10px", borderRadius: 6,
-                backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11, fontWeight: 700,
+                position: "absolute", top: 8, left: 8, padding: "2px 7px", borderRadius: 4,
+                backgroundColor: "rgba(15,23,42,0.58)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)",
+                color: "#FFFFFF", fontSize: 11, fontWeight: 600, pointerEvents: "none",
               }}>
-                {!hasCamera ? "上报原图" : singleStage === "before" ? "发生前" : singleStage === "after" ? (c.closeKind === "自然消散" ? "已消散复核图" : "归档画面") : "发生中"}
+                {singleImgLabel}
               </span>
               <span style={{
-                position: "absolute", bottom: 8, right: 10, padding: "2px 8px", borderRadius: 5,
-                backgroundColor: "rgba(15,23,42,0.68)", color: "#E2E8F0",
-                fontFamily: "JetBrains Mono, monospace", fontSize: 10.5,
+                position: "absolute", bottom: 8, right: 8, padding: "2px 6px", borderRadius: 4,
+                backgroundColor: "rgba(15,23,42,0.52)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)",
+                color: "rgba(255,255,255,0.92)", fontFamily: "JetBrains Mono, monospace", fontSize: 10.5, pointerEvents: "none",
               }}>
-                {fmtTime(singleStage === "after" && c.endedAt ? c.endedAt : c.createdAt)} · 点击查看大图
+                {fmtTime(singleStage === "after" && c.endedAt ? c.endedAt : c.createdAt)}
               </span>
             </div>
           )}
@@ -1002,11 +765,307 @@ function ArchiveDetailDrawer({
             <div><span style={{ color: "var(--muted-foreground)" }}>发现时间：</span><span style={{ fontFamily: "JetBrains Mono, monospace" }}>{fmtTime(c.createdAt)}</span></div>
             <div><span style={{ color: "var(--muted-foreground)" }}>归档时间：</span><span style={{ fontFamily: "JetBrains Mono, monospace" }}>{c.endedAt ? fmtTime(c.endedAt) : "—"}</span></div>
             <div><span style={{ color: "var(--muted-foreground)" }}>事件等级：</span>{c.level}</div>
-            <div><span style={{ color: "var(--muted-foreground)" }}>办理轮次：</span>{c.rounds.length > 0 ? `${c.rounds.length} 轮处置` : "未进入外勤处置"}</div>
+            <div><span style={{ color: "var(--muted-foreground)" }}>办理轮次：</span>{c.rounds.length > 0 ? `${c.rounds.length} 轮处置` : "未进入现场处置"}</div>
           </div>
         </Card>
 
-        {/* ③ SLA 账本（完整保留） */}
+        {/* ③ 事件全生命周期（识别 → 立案 → 处置 → 核查 → 结案） */}
+        <Card>
+          <SectionTitle extra={
+            <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>
+              {c.path === "小循环" ? "小循环·属地直派" : "大循环闭环"}
+            </span>
+          }>
+            事件全生命周期
+          </SectionTitle>
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            {/* 1. 发现 / 识别 */}
+            {renderTimelineNode(
+              1,
+              "done",
+              false,
+              "发现 / 识别",
+              <Tag c="#326DFF">{primarySource?.source ?? c.source}</Tag>,
+              fmtTime(c.createdAt),
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <div>
+                  <span style={{ color: "var(--muted-foreground)" }}>采集渠道：</span>
+                  <span>
+                    {c.camera
+                      ? c.camera
+                      : primarySource?.reporter
+                        ? `${primarySource.reporter}${primarySource.sourceNo ? `（${primarySource.sourceNo}）` : ""}`
+                        : (primarySource?.sourceNo || c.source)}
+                  </span>
+                  {c.sources.length > 1 && (
+                    <span style={{ color: "var(--muted-foreground)", marginLeft: 6 }}>
+                      · 合并 {c.sources.length} 路来源
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span style={{ color: "var(--muted-foreground)" }}>识别分类与位置：</span>
+                  <b>{c.type.major} · {c.type.minor}</b>
+                  {c.locationDesc ? ` · ${c.locationDesc}` : ""}
+                </div>
+                {primarySource?.desc && (
+                  <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>{primarySource.desc}</div>
+                )}
+              </div>,
+            )}
+
+            {/* 2. 立案派发 */}
+            {renderTimelineNode(
+              2,
+              isNoDispatchBranch ? "muted" : "done",
+              false,
+              "立案派发",
+              isNoDispatchBranch
+                ? <Tag c="#6E8197">{noDispatchLabel}</Tag>
+                : <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path === "小循环" ? "小循环·属地直派" : "大循环"}</Tag>,
+              !isNoDispatchBranch && dispatchTime ? fmtTime(dispatchTime) : undefined,
+              isNoDispatchBranch ? (
+                <span style={{ color: "var(--muted-foreground)" }}>
+                  {c.closeKind === "自然消散"
+                    ? (naturalReason || "现场目标自行消散，未触发人工立案派发。")
+                    : c.result === "INVALID"
+                      ? (invalidReason || "线索审核判定无效，未予立案。")
+                      : c.result === "VOIDED"
+                        ? (c.voidReason || "受理阶段申请作废并审批通过，未派发承办单位。")
+                        : "未进入立案派发环节。"}
+                </span>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div>
+                    <span style={{ color: "var(--muted-foreground)" }}>承办单位：</span>
+                    <b>{dispatchOrg || c.spatialUnit || "—"}</b>
+                    {dispatchPost && <span style={{ color: "var(--muted-foreground)" }}> · {dispatchPost}</span>}
+                  </div>
+                  <div style={{ color: "var(--muted-foreground)", fontSize: 12 }}>
+                    {dispatchActor ? `经办人：${dispatchActor}` : "系统自动派发"}
+                    {dispatchTrace?.detail ? ` · ${dispatchTrace.detail}` : ""}
+                  </div>
+                </div>
+              ),
+            )}
+
+            {/* 3. 现场处置 */}
+            {renderTimelineNode(
+              3,
+              c.rounds.length > 0 ? "done" : "muted",
+              false,
+              "现场处置",
+              c.rounds.length > 0
+                ? <Tag c="#F59E0B">共 {c.rounds.length} 轮</Tag>
+                : <Tag c="#6E8197">未进入处置</Tag>,
+              c.rounds.length > 0 ? fmtTime(c.rounds[c.rounds.length - 1].at) : undefined,
+              c.rounds.length === 0 ? (
+                <span style={{ color: "var(--muted-foreground)" }}>本案未进入一线现场处置环节。</span>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {c.rounds.map(r => {
+                    const hName = accountName(r.handlerId)
+                    return (
+                      <div key={r.round} style={{
+                        border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px",
+                        background: "var(--card-2)", display: "flex", flexDirection: "column", gap: 6,
+                      }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <Tag c="#F59E0B">第 {r.round} 轮</Tag>
+                          {hName && <span style={{ fontSize: 12, fontWeight: 600 }}>{hName}</span>}
+                          <span style={{
+                            marginLeft: "auto", fontSize: 11, color: "var(--muted-foreground)",
+                            fontFamily: "JetBrains Mono, monospace",
+                          }}>
+                            {fmtTime(r.at)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12.5, color: "var(--foreground)", lineHeight: 1.5 }}>{r.note}</div>
+                        {r.imgs.length > 0 && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+                            {r.imgs.map((imgUrl, idx) => (
+                              <ImgThumb
+                                key={idx}
+                                src={imgUrl}
+                                w={56}
+                                h={40}
+                                onClick={() => setViewer(imgUrl)}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              ),
+            )}
+
+            {/* 4. 核查验收 */}
+            {renderTimelineNode(
+              4,
+              hasVerifyActivity ? "done" : "muted",
+              false,
+              "核查验收",
+              hasVerifyActivity
+                ? (
+                  <div style={{ display: "inline-flex", gap: 4 }}>
+                    {c.returnedCount > 0 && <Tag c="#E45E58">退回 {c.returnedCount} 次</Tag>}
+                    {c.fieldReturns.length > 0 && <Tag c="#FF7A42">外场实勘 {c.fieldReturns.length} 次</Tag>}
+                  </div>
+                )
+                : <Tag c="#6E8197">未进入核查</Tag>,
+              latestVerifyAt ? fmtTime(latestVerifyAt) : undefined,
+              !hasVerifyActivity ? (
+                <span style={{ color: "var(--muted-foreground)" }}>
+                  {c.closeKind === "自然消散"
+                    ? (naturalReason || "相机连续巡检确认现场已自行恢复，免人工核查。")
+                    : "本案未进入核查验收环节。"}
+                </span>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {c.verifyLogs.map(vl => {
+                    const isReject = /退回|未完成|没办好|缺材料/.test(vl.action)
+                    return (
+                      <div key={vl.id} style={{
+                        border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px",
+                        background: "var(--card-2)", display: "flex", flexDirection: "column", gap: 4,
+                      }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <Tag c={isReject ? "#E45E58" : "#35B985"}>{vl.action}</Tag>
+                          <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                            第 {vl.round} 轮 · {vl.stage}{vl.actorName ? ` · ${vl.actorName}` : ""}
+                          </span>
+                          <span style={{
+                            marginLeft: "auto", fontSize: 11, color: "var(--muted-foreground)",
+                            fontFamily: "JetBrains Mono, monospace",
+                          }}>
+                            {fmtTime(vl.at)}
+                          </span>
+                        </div>
+                        {(vl.note || vl.aiComment) && (
+                          <div style={{ fontSize: 12, color: "var(--foreground)" }}>
+                            {vl.note || vl.aiComment}
+                          </div>
+                        )}
+                        {vl.imgs && vl.imgs.length > 0 && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+                            {vl.imgs.map((imgUrl, idx) => (
+                              <ImgThumb
+                                key={idx}
+                                src={imgUrl}
+                                w={56}
+                                h={40}
+                                onClick={() => setViewer(imgUrl)}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+
+                  {c.fieldReturns.map((fr, idx) => (
+                    <div key={idx} style={{
+                      border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px",
+                      background: "var(--card-2)", display: "flex", flexDirection: "column", gap: 5,
+                    }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <Tag c="#FF7A42">外场核查实勘</Tag>
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>{fr.byName}</span>
+                        <span style={{
+                          marginLeft: "auto", fontSize: 11, color: "var(--muted-foreground)",
+                          fontFamily: "JetBrains Mono, monospace",
+                        }}>
+                          {fmtTime(fr.at)}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: "var(--foreground)" }}>{fr.note}</div>
+                      {fr.imgs.length > 0 && (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+                          {fr.imgs.map((imgUrl, i) => (
+                            <ImgThumb
+                              key={i}
+                              src={imgUrl}
+                              w={56}
+                              h={40}
+                              onClick={() => setViewer(imgUrl)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {fallbackVerifyTraces.map(tr => {
+                    const isReject = /退回|未完成|缺材料/.test(tr.action)
+                    return (
+                      <div key={tr.id} style={{
+                        border: "1px solid var(--border)", borderRadius: 7, padding: "7px 10px",
+                        background: "var(--card-2)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
+                      }}>
+                        <Tag c={isReject ? "#E45E58" : "#35B985"}>{tr.action}</Tag>
+                        {tr.actorName && <span style={{ fontSize: 12, fontWeight: 600 }}>{tr.actorName}</span>}
+                        {tr.detail && <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>{tr.detail}</span>}
+                        <span style={{
+                          marginLeft: "auto", fontSize: 11, color: "var(--muted-foreground)",
+                          fontFamily: "JetBrains Mono, monospace",
+                        }}>
+                          {fmtTime(tr.at)}
+                        </span>
+                      </div>
+                    )
+                  })}
+
+                  {c.verifyLogs.length === 0 && c.fieldReturns.length === 0 && fallbackVerifyTraces.length === 0 && (
+                    <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                      核查人：{accountName(c.verifyReviewerId) || accountName(c.voidReviewerId) || "系统"} · 审核通过
+                    </div>
+                  )}
+                </div>
+              ),
+            )}
+
+            {/* 5. 归档结案 */}
+            {renderTimelineNode(
+              5,
+              "final",
+              true,
+              "归档结案",
+              <Tag c={closeBadgeColor}>{closeBadgeText}</Tag>,
+              c.endedAt ? fmtTime(c.endedAt) : undefined,
+              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                <div>
+                  <span style={{ color: "var(--muted-foreground)" }}>归档结论：</span>
+                  <b>{closeBadgeText}</b>
+                  {endedByName && (
+                    <span style={{ color: "var(--muted-foreground)", marginLeft: 8 }}>
+                      · 经办人：{endedByName}
+                    </span>
+                  )}
+                </div>
+                {c.result === "VOIDED" && c.voidReason && (
+                  <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                    作废理由：{c.voidReason}
+                    {c.repeatMainNo ? `（关联保留主案：${c.repeatMainNo}）` : ""}
+                  </div>
+                )}
+                {c.result === "INVALID" && invalidReason && (
+                  <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                    判定说明：{invalidReason}
+                  </div>
+                )}
+                {c.closeKind === "自然消散" && naturalReason && (
+                  <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                    复核说明：{naturalReason}
+                  </div>
+                )}
+              </div>,
+            )}
+          </div>
+        </Card>
+
+        {/* ④ SLA 账本（完整保留） */}
         <Card>
           <SectionTitle extra={
             <div style={{ display: "flex", gap: 14, fontSize: 12, flexWrap: "wrap" }}>
@@ -1069,88 +1128,14 @@ function ArchiveDetailDrawer({
           )}
         </Card>
 
-        {/* ④ 办理与多源留痕（页签收纳，清爽不堆砌缩略图） */}
-        <Card>
-          <SectionTitle extra={
-            <div style={{ display: "flex", gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => setTraceTab("rounds")}
-                style={pillSwitchStyle(traceTab === "rounds")}
-              >
-                处置与核查记录 ({c.rounds.length + c.fieldReturns.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTraceTab("sources")}
-                style={pillSwitchStyle(traceTab === "sources")}
-              >
-                多源接入凭证 ({c.sources.length})
-              </button>
-            </div>
-          }>
-            办理留痕明细
-          </SectionTitle>
-
-          {traceTab === "rounds" ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {c.rounds.length === 0 && c.fieldReturns.length === 0 && c.verifyLogs.length === 0 && (
-                <div style={{ fontSize: 12, color: "var(--muted-foreground)" }}>无外勤处置与复核记录</div>
-              )}
-              {c.rounds.map(r => {
-                const logs = logsByRound(r.round)
-                return (
-                  <div key={r.round} style={{
-                    border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px",
-                    background: "var(--card-2)", display: "flex", flexDirection: "column", gap: 6,
-                  }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <Tag c="#F59E0B">第 {r.round} 轮处置</Tag>
-                      <span style={{ fontSize: 11.5, color: "var(--muted-foreground)", fontFamily: "JetBrains Mono, monospace" }}>{fmtTime(r.at)}</span>
-                      {r.aiDrafted && <Tag c="#24D6D2">AI 辅助总结</Tag>}
-                      {r.imgs.length > 0 && (
-                        <Btn
-                          v="ghost"
-                          sm
-                          onClick={() => {
-                            switchRightSource("dispose")
-                            setSelectedRoundNo(r.round)
-                          }}
-                          style={{ marginLeft: "auto" }}
-                        >
-                          在上方对照查看 ({r.imgs.length}张)
-                        </Btn>
-                      )}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: "var(--foreground)", lineHeight: 1.55 }}>{r.note}</div>
-                    {logs.map(vl => (
-                      <div key={vl.id} style={{ fontSize: 11.5, color: "var(--muted-foreground)", paddingTop: 4, borderTop: "1px dashed var(--border)" }}>
-                        · [{vl.stage}] {vl.action}{vl.actorName ? `（${vl.actorName}）` : ""}{vl.note ? `：${vl.note}` : ""}
-                      </div>
-                    ))}
-                  </div>
-                )
-              })}
-
-              {c.fieldReturns.map((fr, i) => (
-                <div key={i} style={{
-                  border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px",
-                  background: "var(--card-2)", display: "flex", flexDirection: "column", gap: 4,
-                }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Tag c="#FF7A42">外场核查实勘</Tag>
-                    <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>{fmtTime(fr.at)} · {fr.byName}</span>
-                    {fr.imgs.length > 0 && (
-                      <Btn v="ghost" sm onClick={() => switchRightSource("field")} style={{ marginLeft: "auto" }}>
-                        在上方对照查看
-                      </Btn>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: "var(--foreground)" }}>{fr.note}</div>
-                </div>
-              ))}
-            </div>
-          ) : (
+        {/* ⑤ 多源接入凭证（仅合案多源时简洁只读展示，避免重复堆砌） */}
+        {c.sources.length > 1 && (
+          <Card>
+            <SectionTitle extra={
+              <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>共 {c.sources.length} 路来源</span>
+            }>
+              多源接入凭证
+            </SectionTitle>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {c.sources.map((src, i) => (
                 <div key={i} style={{
@@ -1163,18 +1148,18 @@ function ArchiveDetailDrawer({
                       <Tag c="#326DFF">{src.source}</Tag>
                       <span style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 11.5, color: "var(--muted-foreground)" }}>{src.sourceNo}</span>
                       {src.reporter && <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>· {src.reporter}</span>}
-                      <span style={{ fontSize: 11.5, color: "var(--muted-foreground)", marginLeft: "auto" }}>{fmtTime(src.at)}</span>
+                      <span style={{ fontSize: 11.5, color: "var(--muted-foreground)", marginLeft: "auto", fontFamily: "JetBrains Mono, monospace" }}>{fmtTime(src.at)}</span>
                     </div>
                     {src.desc && <div style={{ fontSize: 12, color: "var(--foreground)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{src.desc}</div>}
                   </div>
                 </div>
               ))}
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
       </div>
 
-      {/* 放大双图卷帘对照弹窗（对齐测试环境 emcc-qa 图1） */}
+      {/* 放大对照弹窗（纯净双图并排，无 AI 开关与压字） */}
       {zoomCompareOpen && hasAfterEvidence && (
         <div
           onClick={() => setZoomCompareOpen(false)}
@@ -1187,57 +1172,42 @@ function ArchiveDetailDrawer({
           <div
             onClick={e => e.stopPropagation()}
             style={{
-              width: "min(960px, 92vw)", borderRadius: 14, backgroundColor: "var(--card)",
+              width: "min(960px, 92vw)", borderRadius: 12, backgroundColor: "var(--card)",
               border: "1px solid var(--border)", boxShadow: "0 24px 64px rgba(0,0,0,0.42)",
               padding: "16px 20px 20px", display: "flex", flexDirection: "column", gap: 12,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: "var(--foreground)" }}>
-                  对照放大看 · {hasCamera ? "发生中" : "上报发生原图"} vs {effectiveRightLabel}
-                </div>
-                <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 2 }}>
-                  {isSameCamera
-                    ? "左右拖动中间分割线，左侧看发生中画面，右侧看同机位结案画面。"
-                    : "非同机位手机实拍采用高清并排双图对照，不映射固定相机坐标框。"}
-                </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--foreground)" }}>
+                现场影像对照 · {effectiveLeftLabel} vs {effectiveRightLabel}
               </div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={() => setAiDiffOverlay(v => !v)}
-                  style={{
-                    padding: "4px 10px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, cursor: "pointer",
-                    border: `1px solid ${aiDiffOverlay ? "rgba(16,185,129,0.45)" : "var(--border)"}`,
-                    backgroundColor: aiDiffOverlay ? "rgba(16,185,129,0.13)" : "var(--card-2)",
-                    color: aiDiffOverlay ? "#059669" : "var(--muted-foreground)",
-                  }}
-                >
-                  {isSameCamera
-                    ? `✦ AI 同机位比对层：${aiDiffOverlay ? "开" : "关"}`
-                    : `✦ AI 跨视角核验：${aiDiffOverlay ? "开" : "关"}`}
-                </button>
+                {compareOptions.length > 1 && (
+                  <div style={segmentedTrackStyle}>
+                    {compareOptions.map(opt => (
+                      <button
+                        key={opt.k}
+                        type="button"
+                        onClick={() => setRightSource(opt.k)}
+                        style={segmentedBtnStyle(rightSource === opt.k)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <Btn v="ghost" sm onClick={() => setZoomCompareOpen(false)}>关闭</Btn>
               </div>
             </div>
-            <ArchiveCompareStage
+            <ArchivePhotoPair
               leftUrl={occurUrl}
               rightUrl={effectiveRightUrl}
-              leftLabel={hasCamera ? "发生中" : "上报发生原图"}
+              leftLabel={effectiveLeftLabel}
               rightLabel={effectiveRightLabel}
-              eventMinor={c.type.minor}
               leftTime={fmtTime(c.createdAt)}
               rightTime={effectiveRightTime}
-              mode={isSameCamera ? "slider" : "side"}
-              split={splitPct}
-              onSplitChange={setSplitPct}
-              showMappedBox={isSameCamera}
-              leftHasCamera={hasCamera}
-              showAiDiff={aiDiffOverlay}
-              hasResidualRisk={hasResidualRisk}
               onZoomImg={src => setViewer(src)}
-              height={500}
+              height={420}
             />
           </div>
         </div>
@@ -1250,16 +1220,27 @@ function hasMapModalAndCoords(open: boolean, hasMapEntry: boolean): boolean {
   return open && hasMapEntry
 }
 
-function pillSwitchStyle(active: boolean): React.CSSProperties {
+const segmentedTrackStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 2,
+  padding: 2,
+  borderRadius: 7,
+  background: "var(--card-2)",
+  border: "1px solid var(--border)",
+}
+
+function segmentedBtnStyle(active: boolean): React.CSSProperties {
   return {
     padding: "3px 9px",
-    borderRadius: 6,
+    borderRadius: 5,
     fontSize: 11.5,
-    fontWeight: 600,
+    fontWeight: active ? 600 : 500,
     cursor: "pointer",
-    border: `1px solid ${active ? "var(--primary)" : "var(--border)"}`,
-    backgroundColor: active ? "rgba(50,109,255,0.12)" : "var(--card-2)",
-    color: active ? "var(--primary)" : "var(--muted-foreground)",
+    border: "none",
+    backgroundColor: active ? "var(--card)" : "transparent",
+    color: active ? "var(--foreground)" : "var(--muted-foreground)",
+    boxShadow: active ? "0 1px 2px rgba(15,23,42,0.08)" : "none",
   }
 }
 

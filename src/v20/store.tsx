@@ -851,6 +851,53 @@ function makeActions(mut: Mut) {
       })
       return out
     },
+    /** 轻量撤销并入：将已并入主案的重复案件或线索恢复至原待受理/待审核状态 */
+    unmergeFromCase(mainCaseId: string, targetKind: "case" | "clue", targetId: string): { ok: boolean; reason?: string } {
+      let out: { ok: boolean; reason?: string } = { ok: false, reason: "主案或目标单不存在" }
+      mut(s => {
+        const t = T(s)
+        const main = caseOf(t, mainCaseId)
+        if (!main) return
+        if (main.status === "ENDED" || main.result) {
+          out = { ok: false, reason: "主案已归档，无法撤销并入" }
+          return
+        }
+        if (targetKind === "case") {
+          const sub = caseOf(t, targetId)
+          if (!sub || sub.mergedInto !== main.id) {
+            out = { ok: false, reason: "该案件未并入本主案" }
+            return
+          }
+          const subSourceNos = new Set(sub.sources.map(x => x.sourceNo))
+          const remaining = main.sources.filter((src, idx) => idx === 0 || !subSourceNos.has(src.sourceNo))
+          main.sources = remaining.length > 0 ? remaining : main.sources.slice(0, 1)
+          sub.mergedInto = undefined
+          sub.status = "PENDING_ACCEPT"
+          sub.subStage = "ACCEPT_POOL"
+          sub.endedAt = undefined
+          sub.result = undefined
+          addTrace(sub, t, s.webAccountId, "撤销并入", `已从主案 ${main.id} 撤销并入，退回待受理池`)
+          addTrace(main, t, s.webAccountId, "撤销同案并入", `已将 ${sub.id} 从本案移出并恢复原状`)
+          out = { ok: true }
+        } else {
+          const cl = t.clues.find(x => x.id === targetId)
+          if (!cl || cl.mergedInto !== main.id) {
+            out = { ok: false, reason: "该线索未并入本主案" }
+            return
+          }
+          const clSourceNo = cl.sourceNo?.trim() || cl.id
+          const remaining = main.sources.filter((src, idx) => idx === 0 || src.sourceNo !== clSourceNo)
+          main.sources = remaining.length > 0 ? remaining : main.sources.slice(0, 1)
+          cl.mergedInto = undefined
+          cl.mergedNote = undefined
+          cl.status = "待审核"
+          cl.caseId = undefined
+          addTrace(main, t, s.webAccountId, "撤销线索并入", `已将线索 ${cl.id} 从本案移出并退回待审核`)
+          out = { ok: true }
+        }
+      })
+      return out
+    },
     naturalClose(caseId: string, reason: string): { ok: boolean; reason?: string } {
       let out: { ok: boolean; reason?: string } = { ok: false, reason: "案件不存在" }
       mut(s => {

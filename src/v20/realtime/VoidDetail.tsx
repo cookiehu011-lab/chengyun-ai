@@ -203,8 +203,24 @@ export default function VoidDetail({
 
         {/* 右栏：Agent 作废核查建议 + 裁定区 */}
         <Card style={{ display: "flex", flexDirection: "column", overflowY: "auto", padding: 14, gap: 10, minHeight: 0 }}>
-          <div style={{ fontSize: 11.5, padding: "8px 10px", borderRadius: 8, border: `1px solid ${withAlpha(T.amber, 0.25)}`, backgroundColor: withAlpha(T.amber, 0.06), color: T.amber, fontWeight: 600 }}>
-            ⏸ {pauseNote}
+          <div
+            style={{
+              display: "flex", alignItems: "flex-start", gap: 7,
+              fontSize: 11.5, lineHeight: 1.55, padding: "8px 10px", borderRadius: 8,
+              border: `1px solid ${T.border}`, backgroundColor: T.card2, color: T.textSub, fontWeight: 500,
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                width: 16, height: 16, borderRadius: "50%", flexShrink: 0, marginTop: 1,
+                backgroundColor: withAlpha(T.primary, 0.12), color: T.primary,
+                fontSize: 11, fontWeight: 800,
+              }}
+            >
+              ℹ
+            </span>
+            <span>{pauseNote}</span>
           </div>
 
           <AgentJudgment
