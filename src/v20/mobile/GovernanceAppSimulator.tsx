@@ -3,7 +3,7 @@
 //   ① 3 Tab 一线作业态（概览 | 任务 | 我的）：适用于纯处置人（王磊/陈晨/刘洋）与外场核查员（李超/郑凯）
 //   ② 5 Tab 管理/复合态（首页 | 预警 | Chat✦ | 统计 | 我的）：适用于中心坐席/管理层；复合角色（如街道负责人陈静）在「首页」顶部直达「事件处理」任务页
 // - 完整闭环支持：现场认领、现场处置反馈（拍照+AI代拟）、申请作废、外场「核查上报」（拍照回传 Web 终审页）
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   useV20, can, accountOrgLabel, accountRole, caseVisibleTo, draftDisposeNote, VOID_REASON_OPTIONS, isOrgWide, fmtDur,
 } from "../store"
@@ -20,6 +20,19 @@ function fmtFullTime(ts: number): string {
   const d = new Date(ts)
   const p = (n: number) => String(n).padStart(2, "0")
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+function cleanLocationPrefix(spatialUnit: string, locationDesc: string): string {
+  let loc = (locationDesc || "").trim()
+  const unit = (spatialUnit || "").trim()
+  if (unit) {
+    while (loc.startsWith(unit)) {
+      const rest = loc.slice(unit.length).replace(/^[\s\-·、:：]+/, "")
+      if (!rest) break
+      loc = rest
+    }
+  }
+  return loc
 }
 
 function maskPhone(ph?: string): string {
@@ -56,27 +69,28 @@ function IosStatusBar({
     <div
       style={{
         height: 34, flexShrink: 0, display: "flex", alignItems: "center",
-        justifyContent: "space-between", padding: "4px 16px 0",
+        justifyContent: "space-between", gap: 6, padding: "4px 12px 0",
         background: "transparent", color: "#111827", zIndex: 5,
       }}
     >
-      <span style={{ fontSize: 12.5, fontWeight: 800, letterSpacing: "-0.01em" }}>11:32</span>
+      <span style={{ fontSize: 12.5, fontWeight: 800, letterSpacing: "-0.01em", flexShrink: 0 }}>11:32</span>
       <button
         type="button"
         onClick={onTapIdentity}
         title="点击前往「我的」切换 App 工作身份"
         style={{
+          minWidth: 0, maxWidth: "100%", overflow: "hidden",
           border: "1px solid rgba(88,86,214,0.22)", backgroundColor: "rgba(255,255,255,0.82)",
-          borderRadius: 999, padding: "2px 9px", fontSize: 10.5, fontWeight: 700,
-          color: "#4338CA", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4,
-          boxShadow: "0 1px 4px rgba(15,23,42,0.05)",
+          borderRadius: 999, padding: "2px 8px", fontSize: 10.5, fontWeight: 700,
+          color: "#4338CA", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 3,
+          boxShadow: "0 1px 4px rgba(15,23,42,0.05)", whiteSpace: "nowrap",
         }}
       >
-        <span>📱 {userName}</span>
-        <span style={{ opacity: 0.72, fontWeight: 600 }}>· {roleName}</span>
-        <span style={{ fontSize: 9 }}>▾</span>
+        <span style={{ flexShrink: 0 }}>📱 {userName}</span>
+        <span style={{ opacity: 0.72, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>· {roleName}</span>
+        <span style={{ fontSize: 9, flexShrink: 0, lineHeight: 1 }}>▾</span>
       </button>
-      <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 800 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 800, flexShrink: 0 }}>
         <span>5G</span>
         <span style={{ padding: "1px 4px", borderRadius: 4, backgroundColor: "#111827", color: "#fff", fontSize: 9 }}>70</span>
       </div>
@@ -522,6 +536,15 @@ function AppWarnDetail({
   const [tracePct, setTracePct] = useState<number>(68)
   const [dispatchOpen, setDispatchOpen] = useState(false)
   const [dispatchToast, setDispatchToast] = useState<string | null>(null)
+  const dispatchFormRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (dispatchOpen) {
+      window.requestAnimationFrame(() => {
+        dispatchFormRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+      })
+    }
+  }, [dispatchOpen])
 
   // 计算当前登录人若具备 app:warn_dispatch，在自己所属组织树（街道+下辖社区）内可派发的处置岗
   const canWarnDispatch = can(t, meId, "app:warn_dispatch")
@@ -547,7 +570,12 @@ function AppWarnDetail({
     }
   }, [candidatePosts, selectedPostId])
 
-  const roadStem = item.locationDesc.replace(/^.*?(街道|片区|景区)[·\-]?/, "").slice(0, 6) || item.spatialUnit
+  const cleanLoc = cleanLocationPrefix(item.spatialUnit, item.locationDesc)
+  const fullAddr = [t.meta.rootArea, item.spatialUnit, cleanLoc]
+    .filter(Boolean)
+    .filter((p, i, arr) => i === 0 || p !== arr[i - 1])
+    .join("-")
+  const roadStem = cleanLoc.slice(0, 6) || item.spatialUnit
   const headerTitle = `${roadStem}-${item.minor}`
   const durationStr = fmtDur(Math.max(15 * 60_000, Date.now() - item.createdAt))
   const scopeWord = tier === "flat" ? t.meta.rootArea : item.spatialUnit
@@ -633,8 +661,11 @@ function AppWarnDetail({
           <div>
             <div style={{ fontSize: 18, fontWeight: 900, color: "#111827" }}>{headerTitle}</div>
             <div style={{ marginTop: 7, display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#64748B" }}>
-              <div>📍 {t.meta.rootArea}-{item.spatialUnit}-{item.locationDesc}</div>
-              <div>🕒 事件发生：{fmtTime(item.createdAt)} &nbsp; 持续时间：{durationStr}</div>
+              <div>📍 {fullAddr}</div>
+              <div>
+                🕒 事件发生：{fmtTime(item.createdAt)} &nbsp;{" "}
+                {item.sceneState === "已消散" ? "状态：已自然消散" : `持续时间：${durationStr}`}
+              </div>
               <div># 事件编号：{item.id}</div>
             </div>
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
@@ -758,23 +789,32 @@ function AppWarnDetail({
 
           <div style={{ height: 1, backgroundColor: "#F1F5F9" }} />
 
-          {/* 7. 处置建议（4条结构化建议，对齐图3） */}
+          {/* 7. 处置建议（发生中：4条结构化建议；已消散：无需派发备查提示） */}
           <div>
             <div style={{ fontSize: 15, fontWeight: 800, color: "#111827", marginBottom: 8 }}>处置建议</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5, color: "#1E293B", lineHeight: 1.6 }}>
-              <div>📍 <b>责任单位立即赴{item.locationDesc}现场核查</b>，确认<b>{item.minor}</b>体量与权属情况；</div>
-              <div>🧹 <b>属地力量（{scopeWord}）</b>牵头组织清运或劝导整改，确保通行空间快速恢复；</div>
-              <div>⚖️ <b>执法与巡查岗位依法核查源头行为</b>，对屡发点位开展溯源取证并依规处置；</div>
-              <div>📌 处置过程须落实<b>现场安全与保洁规范</b>，避免二次影响，同步加强该区域日常巡查。</div>
-            </div>
+            {item.sceneState === "已消散" ? (
+              <div style={{ fontSize: 12.5, color: "#475569", lineHeight: 1.65, backgroundColor: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 10, padding: "10px 12px" }}>
+                该事件已自然消散，无需现场派发，系统已留存影像备查。
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5, color: "#1E293B", lineHeight: 1.6 }}>
+                <div>📍 <b>责任单位立即赴{item.locationDesc}现场核查</b>，确认<b>{item.minor}</b>体量与权属情况；</div>
+                <div>🧹 <b>属地力量（{scopeWord}）</b>牵头组织清运或劝导整改，确保通行空间快速恢复；</div>
+                <div>⚖️ <b>执法与巡查岗位依法核查源头行为</b>，对屡发点位开展溯源取证并依规处置；</div>
+                <div>📌 处置过程须落实<b>现场安全与保洁规范</b>，避免二次影响，同步加强该区域日常巡查。</div>
+              </div>
+            )}
           </div>
 
           {/* 8. 掌上立案派发面板（内嵌展开） */}
           {dispatchOpen && allowDispatchAction && (
-            <div style={{
-              marginTop: 4, padding: 13, borderRadius: 14, backgroundColor: "#EEF2FF",
-              border: "1.5px solid #4F46E5", display: "flex", flexDirection: "column", gap: 9,
-            }}>
+            <div
+              ref={dispatchFormRef}
+              style={{
+                marginTop: 4, padding: 13, borderRadius: 14, backgroundColor: "#EEF2FF",
+                border: "1.5px solid #4F46E5", display: "flex", flexDirection: "column", gap: 9,
+              }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: 13.5, fontWeight: 800, color: "#312E81" }}>⚡ 掌上立案并派发（属地小循环）</span>
                 <span style={{ fontSize: 10.5, color: "#4F46E5", fontWeight: 700 }}>仅限本辖区岗位</span>
@@ -846,9 +886,16 @@ function AppWarnDetail({
            - 街道具备 app:warn_dispatch 权限角色：
              * 仅当「发生中」且未派发时显示 [⚡ 立案并派发处置]
              * 「已消散」事件绝不显示派发按钮，明确提示无需派发 */}
-      {canWarnDispatch && (
+      {(canWarnDispatch || item.sceneState === "已消散") && (
         <div style={{ padding: "10px 14px 14px", backgroundColor: "#FFFFFF", borderTop: "1px solid #EEF2F6", flexShrink: 0 }}>
-          {allowDispatchAction ? (
+          {item.sceneState === "已消散" ? (
+            <div style={{
+              width: "100%", textAlign: "center", fontSize: 12, color: "#64748B",
+              backgroundColor: "#F1F5F9", border: "1px solid #E2E8F0", borderRadius: 10, padding: "9px 0", fontWeight: 700,
+            }}>
+              已自然消散 · 不可立案派发
+            </div>
+          ) : allowDispatchAction ? (
             !dispatchOpen && (
               <button
                 type="button"
@@ -863,13 +910,6 @@ function AppWarnDetail({
                 ⚡ 立案并派发处置
               </button>
             )
-          ) : item.sceneState === "已消散" ? (
-            <div style={{
-              width: "100%", textAlign: "center", fontSize: 12, color: "#94A3B8",
-              backgroundColor: "#F8FAFC", borderRadius: 10, padding: "9px 0", fontWeight: 600,
-            }}>
-              现场已自然消散，无需立案派发
-            </div>
           ) : (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span style={{ fontSize: 12, color: "#15803D", fontWeight: 700 }}>
@@ -1024,7 +1064,7 @@ function AppEventDetail({
               { k: "事件编号", v: cur.id },
               { k: "事件分类", v: `${cur.type.major} / ${cur.type.minor}（${cur.level}）` },
               { k: "发生时间", v: fmtTime(occur?.at ?? cur.createdAt) },
-              { k: "任务派发", v: fmtTime(cur.createdAt) },
+              { k: cur.reporterAccountId === meId ? "上报时间" : "任务派发", v: fmtTime(cur.createdAt) },
               { k: "所属区域", v: `${cur.spatialUnit}${cur.gridName ? ` · ${cur.gridName}` : ""}` },
             ].map(r => (
               <div key={r.k} style={{ display: "flex", gap: 14 }}>
@@ -1431,8 +1471,11 @@ export default function GovernanceAppSimulator() {
     [myVisibleCases],
   )
   const todoVerifyList = useMemo(
-    () => myVisibleCases.filter(c => c.status === "PENDING_VERIFY"),
-    [myVisibleCases],
+    () =>
+      isFieldInspectorOnly
+        ? myVisibleCases.filter(c => c.subStage === "VERIFY_FIELD_CHECK")
+        : myVisibleCases.filter(c => c.status === "PENDING_VERIFY"),
+    [myVisibleCases, isFieldInspectorOnly],
   )
   const closedList = useMemo(
     () => myVisibleCases.filter(c => c.status === "ENDED"),
@@ -1901,7 +1944,7 @@ export default function GovernanceAppSimulator() {
                         📍 {c.locationDesc}
                       </div>
                       <div style={{ fontSize: 11, color: "#94A3B8", marginTop: 3 }}>
-                        派发 {fmtTime(c.createdAt)}
+                        {taskFilter === "reported" || c.reporterAccountId === meId ? "上报" : "派发"} {fmtTime(c.createdAt)}
                       </div>
                     </div>
                   </div>

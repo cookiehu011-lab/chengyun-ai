@@ -33,6 +33,22 @@ function scopeRangeLabel(t: TenantState, accountId: string | undefined): string 
   return t.meta.rootArea || "全域"
 }
 
+/** SLA 账本有效办理耗时单一真相源：严格等于明细表中所有非暂停段历时之和（无明细段时回退 effectiveMs） */
+function effectiveLedgerMs(c: CaseRec, nowTs = Date.now()): number {
+  if (c.sla.length === 0) return effectiveMs(c)
+  const nonPaused = c.sla.filter(s => !s.pausedBy)
+  if (nonPaused.length === 0) return 0
+  return nonPaused.reduce((acc, s) => {
+    const durMs = Math.max(0, (s.end ?? nowTs) - s.start)
+    return acc + Math.round(durMs / 60000) * 60000
+  }, 0)
+}
+
+/** 分类层级去重展示（消除 category === major 导致的「市容环境 · 市容环境 · 生活垃圾」重复） */
+function fmtCaseCategory(type: CaseRec["type"]): string {
+  return Array.from(new Set([type.category, type.major, type.minor].filter(Boolean))).join(" · ")
+}
+
 /* ─────────────────────── 1. V20Dashboard ─────────────────────── */
 
 export function V20Dashboard(props: { children: React.ReactNode }) {
@@ -206,7 +222,7 @@ function ArchiveRow({ c, localLabel, onOpen }: { c: CaseRec; localLabel: string;
             </span>
           : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>已归档</span>}
       </Td>
-      <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, whiteSpace: "nowrap" }}>{fmtDur(effectiveMs(c))}</Td>
+      <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, whiteSpace: "nowrap" }}>{fmtDur(effectiveLedgerMs(c))}</Td>
       <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 11.5, color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>{c.endedAt ? fmtTime(c.endedAt) : "—"}</Td>
       <Td onClick={e => { e.stopPropagation(); onOpen() }}><Btn v="soft" sm onClick={onOpen}>详情</Btn></Td>
     </tr>
@@ -350,8 +366,13 @@ function ArchiveDetailDrawer({
   const [showMapModal, setShowMapModal] = useState(false)
   const [zoomCompareOpen, setZoomCompareOpen] = useState(false)
 
-  // SLA 账本统一走 slaSummary：自然总历时 / 有效办理耗时 / 暂停扣除与明细
+  // SLA 账本：自然总历时走 slaSummary，有效办理耗时与明细表非暂停段历时之和 100% 严格一致
+  const ledgerNow = c.endedAt ?? Date.now()
   const sla = slaSummary(c)
+  const effLedgerMs = effectiveLedgerMs(c, ledgerNow)
+  const pausedLedgerMs = c.sla
+    .filter(s => Boolean(s.pausedBy))
+    .reduce((acc, s) => acc + Math.round(Math.max(0, (s.end ?? ledgerNow) - s.start) / 60000) * 60000, 0)
   const naturalReason = c.timeline.find(tr => tr.action.includes("自然消散"))?.detail
   const invalidReason = c.verifyLogs.find(vl => vl.action.includes("无效"))?.note || c.timeline.find(tr => tr.action.includes("无效"))?.detail
 
@@ -742,7 +763,7 @@ function ArchiveDetailDrawer({
         <Card>
           <SectionTitle>事件基本信息</SectionTitle>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "10px 18px", fontSize: 12.5 }}>
-            <div><span style={{ color: "var(--muted-foreground)" }}>事件分类：</span><b>{c.type.category} · {c.type.major} · {c.type.minor}</b></div>
+            <div><span style={{ color: "var(--muted-foreground)" }}>事件分类：</span><b>{fmtCaseCategory(c.type)}</b></div>
             <div><span style={{ color: "var(--muted-foreground)" }}>来源渠道：</span>{c.sources[0]?.source ?? c.source}{c.sources.length > 1 ? `（合案 ${c.sources.length} 源）` : ""}</div>
             <div>
               <span style={{ color: "var(--muted-foreground)" }}>发生位置：</span>
@@ -1075,11 +1096,11 @@ function ArchiveDetailDrawer({
               </div>
               <div>
                 <span style={{ color: "var(--muted-foreground)" }}>有效办理耗时：</span>
-                <b style={{ color: "#326DFF" }}>{sla.effectiveText}</b>
+                <b style={{ color: "#326DFF" }}>{fmtDur(effLedgerMs)}</b>
               </div>
               <div>
                 <span style={{ color: "var(--muted-foreground)" }}>已暂停扣除：</span>
-                <b style={{ color: "#FF7A42" }}>{sla.pausedText}</b>
+                <b style={{ color: "#FF7A42" }}>{fmtDur(pausedLedgerMs)}</b>
               </div>
             </div>
           }>
@@ -1105,7 +1126,7 @@ function ArchiveDetailDrawer({
               { k: "paused", label: "暂停扣除", w: 108 },
             ]}>
               {c.sla.map((seg, i) => {
-                const segDur = (seg.end ?? Date.now()) - seg.start
+                const segDur = Math.max(0, (seg.end ?? ledgerNow) - seg.start)
                 return (
                   <tr key={seg.id}>
                     <Td style={{ color: "var(--muted-foreground)" }}>{i + 1}</Td>
@@ -1303,8 +1324,8 @@ export function V20Workbench(props: { children: React.ReactNode }) {
           value={queryId}
           onChange={e => setQueryId(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter") onQuery() }}
-          placeholder="输入案件号，如 DC-2026-8001（支持跨辖区拦截校验）"
-          style={{ width: 290, height: 32 }}
+          placeholder="输入案件号，如 DC-2026-8001"
+          style={{ width: 260, minWidth: 220, height: 32 }}
         />
         <Btn v="primary" sm onClick={onQuery}>调阅案卷</Btn>
       </div>
@@ -1353,7 +1374,7 @@ export function V20Workbench(props: { children: React.ReactNode }) {
 
 function WorkbenchCasePanel({ c }: { c: CaseRec }) {
   const natMs = naturalMs(c)
-  const effMs = effectiveMs(c)
+  const effMs = effectiveLedgerMs(c)
   const localLabel = useV20().t.meta.localClosedLabel
 
   return (

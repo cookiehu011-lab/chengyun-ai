@@ -11,7 +11,7 @@ const hAgo = (n: number) => now() - n * H
 /** 事件图（public/event-images 静态样图，经 assetUrl 拼子路径） */
 const img = (n: string) => `/event-images/${n}.png`
 export const SAMPLE_IMGS = [
-  img("trash-before"), img("trash-during"), img("trash-after"), img("trash-after2"), img("trash-after3"),
+  img("trash-before"), img("trash-during"), img("trash-after"),
   img("stall-before"), img("stall-during"), img("stall-after"), img("stall-after2"),
   img("work-before"), img("work-during"), img("work-after"), img("work-after2"),
   img("bike-before"), img("bike-during"), img("bike-after"),
@@ -353,7 +353,7 @@ export function seedDC(): TenantState {
       disposeRounds: 2, returnedCount: 1,
       rounds: [
         { round: 1, handlerId: "u-wanglei", at: hAgo(4.6), note: "已安排清运车清掏主垃圾桶。", imgs: [img("trash-after")], aiDrafted: true },
-        { round: 2, handlerId: "u-wanglei", at: hAgo(1.4), note: "已按退回要求二次清扫桶站右侧散落垃圾袋，高压水枪冲洗地面并复位桶盖。", imgs: [img("trash-after2"), img("trash-after3")], aiDrafted: true },
+        { round: 2, handlerId: "u-wanglei", at: hAgo(1.4), note: "已按退回要求二次清扫桶站右侧散落垃圾袋，高压水枪冲洗地面并复位桶盖。", imgs: [img("trash-after")], aiDrafted: true },
       ],
       selfCheckById: "u-wanglei",
       aiVerdict: { text: "同机位「发生中 vs 相机最新」能量比对：原识别框位置垃圾满溢与右侧散落物已完全消失，与第 2 轮重办上传图一致。", suggestion: "建议确认完成并结案（可拖动左侧滑块核验原识别框位置）", at: hAgo(1.1) },
@@ -440,7 +440,7 @@ export function seedDC(): TenantState {
       createdAt: t, endedAt: hAgo(16.5), endedById: "u-linfeng",
       acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei", verifyReviewerId: "u-linfeng",
       disposeRounds: 1,
-      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(17.2), note: "已安排保洁三轮车清运编织袋垃圾，清扫干净人行道。", imgs: [img("trash-after2")], aiDrafted: true }],
+      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(17.2), note: "已安排保洁三轮车清运编织袋垃圾，清扫干净人行道。", imgs: [img("trash-after")], aiDrafted: true }],
       sla: [seg("处置", "处置轮次1", hAgo(19.5), hAgo(17.2)), seg("核查", "结案审核", hAgo(17.2), hAgo(16.5))],
       timeline: [
         trace(t, "u-lichao", "李超", "App 监督员巡查上报", "SRC-S108"),
@@ -454,7 +454,7 @@ export function seedDC(): TenantState {
   {
     const t = hAgo(8)
     cases.push(mk({
-      id: "DC-2026-8010", sources: [src("监督员上报", "SRC-S118", [img("furniture-before")], t, "监督员 026")],
+      id: "DC-2026-8010", sources: [src("监督员上报", "SRC-S118", [img("work-during")], t, "监督员 026")],
       source: "监督员上报", type: { category: "市容环境", major: "市容环境", minor: "绿地脏乱" },
       level: "一般", locationDesc: "南二环辅路绿地（市管养护界）", spatialUnit: "永外街道", gridName: "永外-03网格", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_VOID_REVIEW", createdAt: t,
@@ -547,7 +547,7 @@ export function seedDC(): TenantState {
       disposeRounds: 2, returnedCount: 1, verifyReviewerId: "u-linfeng", selfCheckById: "u-wanglei",
       rounds: [
         { round: 1, handlerId: "u-wanglei", at: hAgo(46), note: "已清运桶内满溢垃圾。", imgs: [img("trash-after")], aiDrafted: true },
-        { round: 2, handlerId: "u-wanglei", at: hAgo(44), note: "重新清运并将散落垃圾一并清离，冲洗地面。", imgs: [img("trash-after2")], aiDrafted: true },
+        { round: 2, handlerId: "u-wanglei", at: hAgo(44), note: "重新清运并将散落垃圾一并清离，冲洗地面。", imgs: [img("trash-after")], aiDrafted: true },
       ],
       supplementNote: "补拍右盲区：散落垃圾已清离，地面冲洗完成。",
       sla: [
@@ -570,7 +570,7 @@ export function seedDC(): TenantState {
       ],
       verifyLogs: [
         { id: nid("vl"), round: 1, stage: "区级审核结案", actorId: "u-linfeng", actorName: "林峰", action: "没办好，退回重办", note: "桶站后侧仍有散落垃圾。", at: hAgo(45) },
-        { id: nid("vl"), round: 2, stage: "补齐材料", actorId: "u-chenjing", actorName: "陈静", action: "提交补齐材料", note: "散落垃圾已清离，地面冲洗完成。", imgs: [img("trash-after3")], at: hAgo(41.9) },
+        { id: nid("vl"), round: 2, stage: "补齐材料", actorId: "u-chenjing", actorName: "陈静", action: "提交补齐材料", note: "散落垃圾已清离，地面冲洗完成。", imgs: [img("trash-after")], at: hAgo(41.9) },
         { id: nid("vl"), round: 2, stage: "区级审核结案", actorId: "u-linfeng", actorName: "林峰", action: "结案通过", note: "补齐材料比对一致，同意结案。", at: hAgo(41.5) },
       ],
     }))
@@ -687,7 +687,7 @@ export function seedJHS(): TenantState {
       acceptorId: "u-j-wugang", orgId: "o-j-hw", postId: "p-j-hw", handlerId: "u-j-hefang",
       camera: "化城广场东侧-02 相机", hasCoords: true,
       disposeRounds: 1,
-      rounds: [{ round: 1, handlerId: "u-j-hefang", at: hAgo(1.6), note: "已清运满溢垃圾并更换桶袋，冲洗地面油污。", imgs: [img("trash-after2")], aiDrafted: true }],
+      rounds: [{ round: 1, handlerId: "u-j-hefang", at: hAgo(1.6), note: "已清运满溢垃圾并更换桶袋，冲洗地面油污。", imgs: [img("trash-after")], aiDrafted: true }],
       aiVerdict: { text: "同机位比对：化城广场东侧桶站满溢物已清运干净，地面无残留。", suggestion: "建议确认完成并结案", at: hAgo(1.5) },
       sla: [seg("处置", "处置轮次1", hAgo(2.8), hAgo(1.6)), seg("核查", "结案审核", hAgo(1.5), null)],
       timeline: [
@@ -828,7 +828,7 @@ export function seedJN(): TenantState {
       acceptorId: "u-n-liufang", orgId: "o-n-ds", postId: "p-n-ds", handlerId: "u-n-liujun",
       camera: "金箔路-南-03 相机", hasCoords: true,
       disposeRounds: 1,
-      rounds: [{ round: 1, handlerId: "u-n-liujun", at: hAgo(1.5), note: "已安排环卫清运完毕，门前恢复整洁。", imgs: [img("trash-after2")], aiDrafted: true }],
+      rounds: [{ round: 1, handlerId: "u-n-liujun", at: hAgo(1.5), note: "已安排环卫清运完毕，门前恢复整洁。", imgs: [img("trash-after")], aiDrafted: true }],
       aiVerdict: { text: "同机位实时比对：金箔路 26 号门前垃圾已清离干净。", suggestion: "建议确认完成并结案", at: hAgo(1.4) },
       sla: [seg("处置", "处置轮次1", hAgo(2.5), hAgo(1.5)), seg("核查", "结案审核", hAgo(1.5), null)],
       timeline: [

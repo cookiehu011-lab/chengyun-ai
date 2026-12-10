@@ -37,7 +37,7 @@ function rejectTargetLabel(c: CaseRec): string {
   const repeat = c.voidOrigin === "FROM_REPEAT" ? "撤销重复关联并退回" : "退回"
   if (c.voidOrigin === "FROM_CLOSE_REVIEW") return `${repeat}原核查人继续结案审核`
   if (c.subStage === "ACCEPT_VOID_REVIEW") return `${repeat}原受理人继续派发`
-  return `${repeat}原处置人继续处置（恢复处置计时）`
+  return `${repeat}处置人继续处置并恢复计时`
 }
 
 export default function VoidDetail({

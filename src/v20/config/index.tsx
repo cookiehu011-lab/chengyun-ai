@@ -3831,7 +3831,7 @@ function SpaceModePage() {
       <div style={S.card}>
         <div style={S.cardHead}>
           <div style={S.cardTitle}>当前模式下全平台自适应联动表现</div>
-          <div style={S.cardNote}>切换上方模式或切换顶栏租户后，以下五大模块实时按此规格渲染</div>
+          <div style={S.cardNote}>切换上方模式或切换顶栏租户后，以下四大模块实时按此规格渲染</div>
         </div>
         <table style={S.table}>
           <thead>

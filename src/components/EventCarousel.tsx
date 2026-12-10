@@ -333,7 +333,7 @@ export default function EventCarousel({
                 <div
                   style={{
                     position: "absolute",
-                    bottom: 8,
+                    bottom: 6,
                     left: 12,
                     right: 12,
                   }}
@@ -341,8 +341,12 @@ export default function EventCarousel({
                   <div
                     style={{
                       fontSize: 10,
-                      color: "rgba(255,255,255,0.85)",
-                      fontWeight: 500,
+                      color: "rgba(255,255,255,0.92)",
+                      fontWeight: 600,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      textShadow: "0 1px 3px rgba(0,0,0,0.45)",
                     }}
                   >
                     {e.street} · {e.time}
@@ -401,17 +405,17 @@ export default function EventCarousel({
               onClick={() => goTo(index - 1)}
               style={{
                 position: "absolute",
-                left: 8,
-                top: "50%",
+                left: 6,
+                top: 48,
                 transform: "translateY(-50%)",
-                width: 26,
-                height: 26,
+                width: 22,
+                height: 22,
                 borderRadius: "50%",
-                backgroundColor: "rgba(0,0,0,0.45)",
+                backgroundColor: "rgba(0,0,0,0.42)",
                 border: "none",
                 color: "#fff",
                 cursor: "pointer",
-                fontSize: 14,
+                fontSize: 13,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -421,11 +425,11 @@ export default function EventCarousel({
                 transition: "all 0.2s ease",
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.65)"
-                e.currentTarget.style.transform = "translateY(-50%) scale(1.1)"
+                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.68)"
+                e.currentTarget.style.transform = "translateY(-50%) scale(1.08)"
               }}
               onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.45)"
+                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.42)"
                 e.currentTarget.style.transform = "translateY(-50%) scale(1)"
               }}
             >
@@ -435,17 +439,17 @@ export default function EventCarousel({
               onClick={() => goTo(index + 1)}
               style={{
                 position: "absolute",
-                right: 8,
-                top: "50%",
+                right: 6,
+                top: 48,
                 transform: "translateY(-50%)",
-                width: 26,
-                height: 26,
+                width: 22,
+                height: 22,
                 borderRadius: "50%",
-                backgroundColor: "rgba(0,0,0,0.45)",
+                backgroundColor: "rgba(0,0,0,0.42)",
                 border: "none",
                 color: "#fff",
                 cursor: "pointer",
-                fontSize: 14,
+                fontSize: 13,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -455,11 +459,11 @@ export default function EventCarousel({
                 transition: "all 0.2s ease",
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.65)"
-                e.currentTarget.style.transform = "translateY(-50%) scale(1.1)"
+                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.68)"
+                e.currentTarget.style.transform = "translateY(-50%) scale(1.08)"
               }}
               onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.45)"
+                e.currentTarget.style.backgroundColor = "rgba(0,0,0,0.42)"
                 e.currentTarget.style.transform = "translateY(-50%) scale(1)"
               }}
             >

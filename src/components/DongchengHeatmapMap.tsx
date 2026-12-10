@@ -40,16 +40,96 @@ const CLASSIC_RAMP = [
   "rgba(240, 80, 70, 0.82)",
 ] as unknown as Parameters<Map["setPaintProperty"]>[2]
 
-// 底图瓦片：Esri 灰度画布（免 API Key、稳定），常规 2D 地图
-// 清爽 = 浅灰画布，科技 = 深灰画布，各自叠加街道矢量层
+// 底图瓦片：Esri 街道/深灰底图（免 API Key、稳定），常规 2D 地图
+// 清爽 = World_Street_Map 降饱和柔亮画布（确保东城/江宁/九华山均渲染清晰城区路网，不再出现江宁纯白底图）
+// 科技 = 深灰画布，各自叠加矢量层
 const ESRI_LIGHT_TILES = [
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
 ]
 const ESRI_DARK_TILES = [
   "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
 ]
 const ESRI_ATTRIBUTION =
   "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, FAO, NOAA, USGS"
+
+// 江宁城区矢量路网与水系兜底底图（秦淮河、百家湖、双龙大道、天元路、金箔路、胜太路、麒麟智汇路等）
+// 与在线瓦片叠加融合，即使外部瓦片加载慢或离线，江宁依然呈现清晰城区路网与水系
+const JIANGNING_WATER_GEOJSON: GeoJSON.FeatureCollection = {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      properties: { kind: "lake", name: "百家湖" },
+      geometry: {
+        type: "Polygon",
+        coordinates: [[
+          [118.807, 31.936], [118.817, 31.938], [118.819, 31.930],
+          [118.812, 31.926], [118.805, 31.930], [118.807, 31.936],
+        ]],
+      },
+    },
+    {
+      type: "Feature",
+      properties: { kind: "lake", name: "九龙湖" },
+      geometry: {
+        type: "Polygon",
+        coordinates: [[
+          [118.809, 31.907], [118.822, 31.908], [118.824, 31.898],
+          [118.812, 31.896], [118.806, 31.901], [118.809, 31.907],
+        ]],
+      },
+    },
+    {
+      type: "Feature",
+      properties: { kind: "river", name: "秦淮新河" },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [118.765, 31.968], [118.795, 31.961], [118.828, 31.958],
+          [118.856, 31.955], [118.885, 31.946], [118.920, 31.935],
+        ],
+      },
+    },
+    {
+      type: "Feature",
+      properties: { kind: "river", name: "秦淮河" },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [118.838, 31.995], [118.836, 31.970], [118.839, 31.948],
+          [118.847, 31.925], [118.862, 31.900],
+        ],
+      },
+    },
+  ],
+}
+
+const JIANGNING_ROADS_GEOJSON: GeoJSON.FeatureCollection = {
+  type: "FeatureCollection",
+  features: [
+    // 纵向主干道：双龙大道、宁宣高速、东山北路/天印大道、绕城/麒麟纵线
+    { type: "Feature", properties: { cls: "major", name: "双龙大道" }, geometry: { type: "LineString", coordinates: [[118.818, 32.005], [118.820, 31.965], [118.822, 31.933], [118.825, 31.892]] } },
+    { type: "Feature", properties: { cls: "major", name: "机场高速" }, geometry: { type: "LineString", coordinates: [[118.796, 32.005], [118.798, 31.960], [118.800, 31.920], [118.802, 31.885]] } },
+    { type: "Feature", properties: { cls: "major", name: "天印大道" }, geometry: { type: "LineString", coordinates: [[118.846, 32.002], [118.847, 31.960], [118.850, 31.930], [118.854, 31.890]] } },
+    { type: "Feature", properties: { cls: "major", name: "宁杭高速" }, geometry: { type: "LineString", coordinates: [[118.875, 32.012], [118.870, 31.975], [118.872, 31.938], [118.882, 31.895]] } },
+    // 横向主干道：宏运大道、胜太路、天元中路/东路、诚信大道、金箔路、麒麟智汇路
+    { type: "Feature", properties: { cls: "major", name: "宏运大道" }, geometry: { type: "LineString", coordinates: [[118.770, 31.969], [118.820, 31.967], [118.865, 31.964], [118.918, 31.962]] } },
+    { type: "Feature", properties: { cls: "major", name: "胜太路" }, geometry: { type: "LineString", coordinates: [[118.775, 31.946], [118.826, 31.944], [118.865, 31.945], [118.910, 31.948]] } },
+    { type: "Feature", properties: { cls: "major", name: "天元中路" }, geometry: { type: "LineString", coordinates: [[118.772, 31.928], [118.822, 31.931], [118.868, 31.934], [118.916, 31.932]] } },
+    { type: "Feature", properties: { cls: "major", name: "诚信大道" }, geometry: { type: "LineString", coordinates: [[118.775, 31.908], [118.824, 31.910], [118.874, 31.912], [118.915, 31.914]] } },
+    { type: "Feature", properties: { cls: "major", name: "麒麟智汇路" }, geometry: { type: "LineString", coordinates: [[118.842, 31.986], [118.874, 31.984], [118.915, 31.982]] } },
+    // 次干道与城区支路网
+    { type: "Feature", properties: { cls: "minor", name: "金箔路" }, geometry: { type: "LineString", coordinates: [[118.820, 31.955], [118.844, 31.953], [118.874, 31.951]] } },
+    { type: "Feature", properties: { cls: "minor", name: "上元大街" }, geometry: { type: "LineString", coordinates: [[118.820, 31.949], [118.848, 31.948], [118.880, 31.947]] } },
+    { type: "Feature", properties: { cls: "minor", name: "竹山路" }, geometry: { type: "LineString", coordinates: [[118.834, 31.980], [118.835, 31.948], [118.837, 31.912]] } },
+    { type: "Feature", properties: { cls: "minor", name: "利源中路" }, geometry: { type: "LineString", coordinates: [[118.810, 31.965], [118.811, 31.935], [118.812, 31.905]] } },
+    { type: "Feature", properties: { cls: "minor", name: "文靖路" }, geometry: { type: "LineString", coordinates: [[118.822, 31.960], [118.855, 31.958], [118.890, 31.957]] } },
+    { type: "Feature", properties: { cls: "minor", name: "启迪大街" }, geometry: { type: "LineString", coordinates: [[118.858, 32.002], [118.886, 31.984], [118.908, 31.968]] } },
+    { type: "Feature", properties: { cls: "minor", name: "龙眠大道" }, geometry: { type: "LineString", coordinates: [[118.862, 31.962], [118.866, 31.932], [118.872, 31.902]] } },
+    { type: "Feature", properties: { cls: "minor", name: "潭园西路" }, geometry: { type: "LineString", coordinates: [[118.800, 31.939], [118.845, 31.938], [118.885, 31.937]] } },
+    { type: "Feature", properties: { cls: "minor", name: "吉印大道" }, geometry: { type: "LineString", coordinates: [[118.780, 31.895], [118.835, 31.898], [118.895, 31.900]] } },
+  ],
+}
 
 type SkinKind = "light" | "tech"
 type HeatMode = "classic" | "gaussian"
@@ -275,6 +355,7 @@ export default function DongchengHeatmapMap({
   tierRef.current = tier
   const tenantIdRef = useRef(tenantId)
   tenantIdRef.current = tenantId
+  const prevTenantIdRef = useRef(tenantId)
   const cbRef = useRef({ onDistrictClick, onDistrictHover, onGridClick })
   cbRef.current = { onDistrictClick, onDistrictHover, onGridClick }
 
@@ -391,9 +472,68 @@ export default function DongchengHeatmapMap({
           minzoom: 0,
           maxzoom: 22,
           paint: {
-            // 科技皮肤压暗降饱和偏蓝，与藏蓝 UI 融合；清爽皮肤原色
+            // 科技皮肤压暗降饱和偏蓝，与藏蓝 UI 融合；清爽皮肤柔亮低饱和，路网清晰且不抢热力前景
+            "raster-brightness-min": techInit ? 0 : 0.14,
             "raster-brightness-max": techInit ? 0.66 : 1,
-            "raster-saturation": techInit ? -0.32 : -0.05,
+            "raster-saturation": techInit ? -0.32 : -0.58,
+            "raster-contrast": techInit ? 0 : -0.1,
+            "raster-opacity": techInit ? 1 : 0.92,
+          },
+        })
+
+        // 1b. 江宁城区矢量路网与水系兜底层（仅 tenantId === "jn" 可见，保证路网始终清晰可见）
+        map.addSource("jn-water", {
+          type: "geojson",
+          data: JIANGNING_WATER_GEOJSON,
+        })
+        map.addSource("jn-roads", {
+          type: "geojson",
+          data: JIANGNING_ROADS_GEOJSON,
+        })
+        const jnVis = tenantIdRef.current === "jn" ? "visible" : "none"
+        map.addLayer({
+          id: "jn-water-fill",
+          type: "fill",
+          source: "jn-water",
+          filter: ["==", ["get", "kind"], "lake"],
+          layout: { visibility: jnVis },
+          paint: {
+            "fill-color": techInit ? "#0E2952" : "#CFE6F9",
+            "fill-opacity": 0.55,
+          },
+        })
+        map.addLayer({
+          id: "jn-water-line",
+          type: "line",
+          source: "jn-water",
+          filter: ["==", ["get", "kind"], "river"],
+          layout: { visibility: jnVis, "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": techInit ? "#133566" : "#C5E2FA",
+            "line-width": 4.5,
+            "line-opacity": 0.65,
+          },
+        })
+        map.addLayer({
+          id: "jn-roads-casing",
+          type: "line",
+          source: "jn-roads",
+          layout: { visibility: jnVis, "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": techInit ? "#163056" : "#CBD5E1",
+            "line-width": ["case", ["==", ["get", "cls"], "major"], 4.5, 2.6],
+            "line-opacity": 0.52,
+          },
+        })
+        map.addLayer({
+          id: "jn-roads-inner",
+          type: "line",
+          source: "jn-roads",
+          layout: { visibility: jnVis, "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": techInit ? "#23497D" : "#FFFFFF",
+            "line-width": ["case", ["==", ["get", "cls"], "major"], 2.8, 1.5],
+            "line-opacity": 0.68,
           },
         })
 
@@ -703,12 +843,29 @@ export default function DongchengHeatmapMap({
             type: "raster",
             source: "carto",
             paint: {
+              "raster-brightness-min": tech ? 0 : 0.14,
               "raster-brightness-max": tech ? 0.66 : 1,
-              "raster-saturation": tech ? -0.32 : -0.05,
+              "raster-saturation": tech ? -0.32 : -0.58,
+              "raster-contrast": tech ? 0 : -0.1,
+              "raster-opacity": tech ? 1 : 0.92,
             },
           },
-          "street-fills",
+          map.getLayer("jn-water-fill") ? "jn-water-fill" : "street-fills",
         )
+
+        // 江宁兜底矢量路网与水系同步皮肤配色
+        if (map.getLayer("jn-water-fill")) {
+          map.setPaintProperty("jn-water-fill", "fill-color", tech ? "#0E2952" : "#CFE6F9")
+        }
+        if (map.getLayer("jn-water-line")) {
+          map.setPaintProperty("jn-water-line", "line-color", tech ? "#133566" : "#C5E2FA")
+        }
+        if (map.getLayer("jn-roads-casing")) {
+          map.setPaintProperty("jn-roads-casing", "line-color", tech ? "#163056" : "#CBD5E1")
+        }
+        if (map.getLayer("jn-roads-inner")) {
+          map.setPaintProperty("jn-roads-inner", "line-color", tech ? "#23497D" : "#FFFFFF")
+        }
 
         // 高斯网格峰配色随皮肤刷新
         meshRef.current?.setSkin(skin)
@@ -803,10 +960,16 @@ export default function DongchengHeatmapMap({
     const map = mapRef.current
     if (!map) return
     const showPolys = tier === "grid"
+    const showJnBase = tenantId === "jn"
     try {
       for (const lid of ["street-fills", "street-lines", "street-hover", "grid-fills", "grid-lines", "grid-hover"]) {
         if (map.getLayer(lid)) {
           map.setLayoutProperty(lid, "visibility", showPolys ? "visible" : "none")
+        }
+      }
+      for (const lid of ["jn-water-fill", "jn-water-line", "jn-roads-casing", "jn-roads-inner"]) {
+        if (map.getLayer(lid)) {
+          map.setLayoutProperty(lid, "visibility", showJnBase ? "visible" : "none")
         }
       }
     } catch {
@@ -821,6 +984,7 @@ export default function DongchengHeatmapMap({
       pitch: pitched ? 55 : 0,
       bearing: 0,
     })
+    map.triggerRepaint()
   }, [tenantId, tier, layersReady])
 
   // Sync metric weight + playback day + tenant + hourly forecast factor
@@ -857,6 +1021,12 @@ export default function DongchengHeatmapMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
+
+    // 租户刚刚切换时，上方 jumpTo 已瞬间落位目标区域，跳过冗余 flyTo 避免瓦片重载竞态
+    if (prevTenantIdRef.current !== tenantId) {
+      prevTenantIdRef.current = tenantId
+      return
+    }
 
     const preset = TENANT_MAP_PRESETS[tenantId]
     if (preset) {
@@ -1065,7 +1235,7 @@ export default function DongchengHeatmapMap({
         <div
           style={{
             position: "absolute",
-            top: 56,
+            top: 72,
             left: 12,
             zIndex: 12,
             display: "inline-flex",

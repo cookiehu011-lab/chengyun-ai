@@ -344,7 +344,7 @@ function KpiCell({
     </>
   )
   const boxStyle: React.CSSProperties = {
-    padding: "3px 12px",
+    padding: "3px 9px",
     borderRadius: 8,
     textAlign: "left",
     transition: "background-color 0.15s ease",
@@ -451,18 +451,88 @@ function KpiStrip({
       )
     }
   const yesterdayDemo = DAY_HEAT[12] ?? 0
-  const aiCount = isScoped ? 42 : 261
-  const aiShare = isScoped ? "91.3%" : "92.6%"
+  // 严格按当前租户（东城 / 江宁 / 九华山）及钻取范围联动计算，确保 AI 自主发现 <= 今日接入
+  const kpiPreset =
+    tier === "flat"
+      ? {
+          aiCount: 60,
+          aiDelta: "▲2.8%",
+          inDelta: "▲6%",
+          rate: "96.4",
+          rateDelta: "▲1.6pt",
+          duration: "2.6",
+          durDelta: "▼22分",
+          timeout: "1",
+          timeoutDelta: "持平",
+          sparkScale: 0.23,
+        }
+      : tier === "subarea"
+        ? isScoped
+          ? {
+              aiCount: 29,
+              aiDelta: "▲1.8%",
+              inDelta: "▲5%",
+              rate: "95.2",
+              rateDelta: "▲1.4pt",
+              duration: "3.4",
+              durDelta: "▼15分",
+              timeout: "1",
+              timeoutDelta: "持平",
+              sparkScale: 0.12,
+            }
+          : {
+              aiCount: 127,
+              aiDelta: "▲2.4%",
+              inDelta: "▲9%",
+              rate: "93.5",
+              rateDelta: "▲1.3pt",
+              duration: "4.1",
+              durDelta: "▼16分",
+              timeout: "3",
+              timeoutDelta: "▲1",
+              sparkScale: 0.49,
+            }
+        : isScoped
+          ? {
+              aiCount: 42,
+              aiDelta: "▲2.1%",
+              inDelta: "▲8%",
+              rate: "94.1",
+              rateDelta: "▲1.2pt",
+              duration: "3.8",
+              durDelta: "▼18分",
+              timeout: "1",
+              timeoutDelta: "持平",
+              sparkScale: 0.16,
+            }
+          : {
+              aiCount: 261,
+              aiDelta: "▲2.1%",
+              inDelta: "▲12%",
+              rate: "92.3",
+              rateDelta: "▲1.2pt",
+              duration: "4.6",
+              durDelta: "▼18分",
+              timeout: "7",
+              timeoutDelta: "▲2",
+              sparkScale: 1,
+            }
+  const aiCount = Math.min(kpiPreset.aiCount, targetTotal)
+  const aiShare = `${((aiCount / Math.max(1, targetTotal)) * 100).toFixed(1)}%`
+  const sparkData =
+    kpiPreset.sparkScale === 1
+      ? DAY_HEAT
+      : DAY_HEAT.map((n) => Math.max(2, Math.round(n * kpiPreset.sparkScale)))
   const cells = [
     <KpiCell
       key="total"
       label="今日接入"
-      value={isScoped ? targetTotal : total}
+      value={isScoped ? String(targetTotal) : total}
       unit="件"
-      delta={yesterdayDemo > 0 ? (isScoped ? "▲8%" : "▲12%") : "—"}
+      delta={yesterdayDemo > 0 ? kpiPreset.inDelta : "—"}
       deltaColor={T.amber}
       title="今天新发现了多少件"
-      trailing={<HeatSparkline data={isScoped ? DAY_HEAT.map((n) => Math.max(2, Math.round(n * 0.16))) : DAY_HEAT} />}
+      trailing={<HeatSparkline data={sparkData} />}
       ruleId="kpi_in"
     />,
     <KpiCell
@@ -470,7 +540,7 @@ function KpiStrip({
       label="AI 自主发现"
       value={`${aiCount} 件 · 占 ${aiShare}`}
       plain
-      delta="▲2.1%"
+      delta={kpiPreset.aiDelta}
       deltaColor={T.green}
       title="相机自己识别出来的件数，不含人工上报"
       ruleId="kpi_ai"
@@ -478,9 +548,9 @@ function KpiStrip({
     <KpiCell
       key="rate"
       label="按期办结率"
-      value={isScoped ? "94.1" : "92.3"}
+      value={kpiPreset.rate}
       unit="%"
-      delta="▲1.2pt"
+      delta={kpiPreset.rateDelta}
       deltaColor={T.green}
       title="按时办完的比例"
       ruleId="kpi_rate"
@@ -488,9 +558,9 @@ function KpiStrip({
     <KpiCell
       key="duration"
       label="平均处置时长"
-      value={isScoped ? "3.8" : "4.6"}
+      value={kpiPreset.duration}
       unit="小时"
-      delta="▼18分"
+      delta={kpiPreset.durDelta}
       deltaColor={T.green}
       title="派发出去到办完，平均用了多久"
       ruleId="kpi_duration"
@@ -498,10 +568,10 @@ function KpiStrip({
     <KpiCell
       key="timeout"
       label="超时预警"
-      value={isScoped ? "1" : "7"}
+      value={kpiPreset.timeout}
       unit="件"
       valueColor={T.red}
-      delta={isScoped ? "持平" : "▲2"}
+      delta={kpiPreset.timeoutDelta}
       deltaColor={T.amber}
       title="接近或超过时限、还没办完的件数。只提醒，不改状态"
       ruleId="kpi_timeout"
@@ -534,6 +604,24 @@ const lifecycleData = [
   { label: "待作废审核", count: 12, color: T.orange },
   { label: "已结案(今)", count: 71, color: T.green },
 ]
+
+// 按当前租户空间档位与辖区钻取口径生成 5 项脉冲数据，合计严格等于顶部「今日接入」
+function buildLifecycleData(tier: "grid" | "subarea" | "flat", isScoped: boolean) {
+  const counts =
+    tier === "flat"
+      ? [8, 21, 14, 2, 19] // 九华山：合计 64
+      : tier === "subarea"
+        ? isScoped
+          ? [4, 11, 7, 1, 9] // 江宁单街道：合计 32
+          : [19, 46, 32, 6, 35] // 江宁全区：合计 138
+        : isScoped
+          ? [6, 15, 11, 2, 12] // 东城单街道：合计 46
+          : [38, 94, 67, 12, 71] // 东城全区：合计 282
+  return lifecycleData.map((item, idx) => ({
+    ...item,
+    count: counts[idx],
+  }))
+}
 const aiAttentionEvents = [
   {
     id: "DC-2026-08201",
@@ -2860,12 +2948,10 @@ function GovernanceDashboard({
         }))
 
   // 脉冲五格与 TOP 5（有网格排高发网格，无网格/无片区排高频告警相机！）
-  const scopedLifecycle = lockedDistrict && tier !== "flat"
-    ? lifecycleData.map((item) => ({
-        ...item,
-        count: Math.max(1, Math.round(item.count * 0.18)),
-      }))
-    : lifecycleData
+  const scopedLifecycle = useMemo(
+    () => buildLifecycleData(tier, Boolean(activeDistrict)),
+    [tier, activeDistrict],
+  )
   const maxPulseCount = Math.max(10, ...scopedLifecycle.map((x) => x.count))
   const filteredTopGrids: Array<{ grid: string; name: string; streetId: string; subLabel?: string; count: number; trend: string }> =
     tier === "grid"
@@ -3011,7 +3097,7 @@ function GovernanceDashboard({
         style={{
           flex: 1,
           display: "grid",
-          gridTemplateColumns: mapFullscreen ? "1fr" : "248px 1fr",
+          gridTemplateColumns: mapFullscreen ? "1fr" : "268px 1fr",
           gridTemplateRows: "1fr",
           gap: mapFullscreen ? 0 : 12,
           padding: mapFullscreen ? "0 0 12px" : "0 16px 12px",
@@ -3193,7 +3279,7 @@ function GovernanceDashboard({
             </Card>
             <Card
               style={{
-                padding: "12px 14px",
+                padding: "10px 10px",
                 flexShrink: 0,
                 display: "flex",
                 flexDirection: "column",
@@ -3259,8 +3345,8 @@ function GovernanceDashboard({
                           width: "100%",
                           display: "flex",
                           alignItems: "center",
-                          gap: 10,
-                          padding: "8px 6px",
+                          gap: 6,
+                          padding: "7px 6px",
                           border: `1px solid ${
                             on ? "rgba(91,141,255,0.30)" : "transparent"
                           }`,
@@ -3290,8 +3376,8 @@ function GovernanceDashboard({
                       >
                         <span
                           style={{
-                            width: 20,
-                            height: 20,
+                            width: 18,
+                            height: 18,
                             borderRadius: 5,
                             flexShrink: 0,
                             background:
@@ -3313,11 +3399,11 @@ function GovernanceDashboard({
                         >
                           {i + 1}
                         </span>
-                        <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ flex: 1, minWidth: 0 }} title={row.name}>
                           <span
                             style={{
                               display: "block",
-                              fontSize: 12,
+                              fontSize: 11.5,
                               color: T.text,
                               fontWeight: 600,
                               whiteSpace: "nowrap",
@@ -3335,10 +3421,13 @@ function GovernanceDashboard({
                         </span>
                         <span
                           style={{
-                            fontSize: 14,
+                            fontSize: 13.5,
                             fontWeight: 700,
                             color: T.text,
                             fontFamily: T.mono,
+                            flexShrink: 0,
+                            minWidth: 20,
+                            textAlign: "right",
                           }}
                         >
                           {row.count}
@@ -3347,6 +3436,9 @@ function GovernanceDashboard({
                           style={{
                             fontSize: 11,
                             fontWeight: 600,
+                            flexShrink: 0,
+                            minWidth: 18,
+                            textAlign: "right",
                             color: row.trend.startsWith("+")
                               ? T.red
                               : row.trend === "0"
@@ -3400,13 +3492,13 @@ function GovernanceDashboard({
               position: "absolute",
               top: 12,
               left: 12,
-              zIndex: 10,
+              zIndex: 14,
               width: "fit-content",
-              maxWidth: "calc(100% - 24px)",
-              padding: "8px 14px",
+              maxWidth: "calc(100% - 340px)",
+              padding: "7px 12px",
               display: "flex",
               alignItems: "center",
-              gap: 12,
+              gap: 10,
               justifyContent: "space-between",
               background: "var(--glass-bg-strong)",
               backdropFilter: "blur(12px)",
@@ -3417,8 +3509,8 @@ function GovernanceDashboard({
               pointerEvents: "none",
             }}
           >
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap" }}>
                 <div
                   className="pulse-dot"
                   style={{
@@ -3434,10 +3526,15 @@ function GovernanceDashboard({
                     fontSize: 11,
                     color: T.text,
                     fontWeight: 600,
-                    letterSpacing: "0.06em",
+                    letterSpacing: "0.05em",
+                    whiteSpace: "nowrap",
                   }}
                 >
                   识别中 · 扫描圈 = AI 当前关注
+                </span>
+                {/* 地图块算法口径（见 DASH_RULES.heat）：与主标题同行内联，避免孤立折行或被筛选条遮挡 */}
+                <span style={{ display: "inline-flex", alignItems: "center", pointerEvents: "auto", flexShrink: 0 }}>
+                  <RuleChip id="heat" />
                 </span>
               </div>
               <div
@@ -3445,6 +3542,9 @@ function GovernanceDashboard({
                   fontSize: 11,
                   color: T.textMuted,
                   pointerEvents: "auto",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                 }}
               >
                 <button
@@ -3513,18 +3613,6 @@ function GovernanceDashboard({
                     · 全景区直管 · 纯相机经纬度热力（未划分片区与网格）
                   </span>
                 )}
-              </div>
-              {/* 地图块算法口径（见 DASH_RULES.heat）：悬停弹出浮层 */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "flex-start",
-                  gap: 6,
-                  pointerEvents: "auto",
-                }}
-              >
-                <RuleChip id="heat" />
               </div>
             </div>
             <div style={{ display: "flex", gap: 6, pointerEvents: "auto" }}>
@@ -17382,7 +17470,10 @@ function AIWorkbench() {
 
   // 成稿 → 范围外问题：跳转业务问答（一次性拷贝意图，不共用上下文）
   function goQAFromReport() {
-    const today = "08-31"
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, "0")
+    const today = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    const nowClock = `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`
     const exist = dialogs.find((d) => d.type === "qa" && d.title === `业务问答 · ${today}`)
     if (exist) {
       setActiveDialogId(exist.id)
@@ -17390,7 +17481,7 @@ function AIWorkbench() {
     }
     const id = `d-${Date.now()}`
     setDialogs((prev) => [
-      { id, title: `业务问答 · ${today}`, time: `${today} 16:20`, type: "qa" },
+      { id, title: `业务问答 · ${today}`, time: nowClock, type: "qa" },
       ...prev,
     ])
     setConversations((prev) => ({
@@ -17408,12 +17499,16 @@ function AIWorkbench() {
 
   // 新建对话：直接创建（默认统一问答入口，不再弹类型选择）
   function createDialog(type: WbDialogType = "qa") {
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, "0")
+    const today = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    const nowClock = `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`
     const id = `d-${Date.now()}`
     setDialogs((prev) => [
       {
         id,
-        title: type === "qa" ? "业务问答 · 08-31" : "分析成稿 · 08-31",
-        time: "08-31 16:20",
+        title: type === "qa" ? `业务问答 · ${today}` : `分析成稿 · ${today}`,
+        time: nowClock,
         type,
       },
       ...prev,
@@ -17449,10 +17544,14 @@ function AIWorkbench() {
   function confirmExport() {
     if (!exportConfirm) return
     const title = exportConfirm.title.trim() || "分析摘要 · 问答纪要"
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, "0")
+    const today = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    const nowClock = `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`
     const id = `d-${Date.now()}`
     const fileId = `f-${Date.now()}`
     setDialogs((prev) => [
-      { id, title, time: "08-31 16:25", type: "report", fileId },
+      { id, title, time: nowClock, type: "report", fileId },
       ...prev,
     ])
     setFiles((prev) => [
@@ -17462,7 +17561,7 @@ function AIWorkbench() {
         type: "PDF",
         version: "v1",
         size: "0.9MB",
-        created: "08-31",
+        created: today,
         dialogId: id,
         scope: exportConfirm.useTemplate
           ? `纳入 ${exportConfirm.checked.length} 轮问答 · 按模板补全`
@@ -19635,8 +19734,8 @@ function TopNav({
         WebkitBackdropFilter: "blur(20px)",
         borderBottom: `1px solid var(--topbar-border)`,
         boxShadow: "var(--topbar-shadow)",
-        paddingLeft: 14,
-        paddingRight: 14,
+        paddingLeft: 10,
+        paddingRight: 10,
         gap: 0,
         overflow: "visible",
         position: "relative",
@@ -19648,16 +19747,16 @@ function TopNav({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 8,
-          marginRight: 10,
+          gap: 6,
+          marginRight: 8,
           flexShrink: 0,
         }}
       >
         <div
           style={{
-            width: 34,
-            height: 34,
-            borderRadius: 9,
+            width: 30,
+            height: 30,
+            borderRadius: 8,
             background: `linear-gradient(135deg,${T.primary} 0%,${T.accent} 100%)`,
             display: "flex",
             alignItems: "center",
@@ -19666,8 +19765,8 @@ function TopNav({
           }}
         >
           <svg
-            width="16"
-            height="16"
+            width="15"
+            height="15"
             viewBox="0 0 24 24"
             fill="none"
             stroke={T.cardSolid}
@@ -19682,7 +19781,7 @@ function TopNav({
           <div
             style={{
               fontWeight: 800,
-              fontSize: 15,
+              fontSize: 14,
               color: T.text,
               lineHeight: 1.15,
               letterSpacing: "0.02em",
@@ -19696,18 +19795,19 @@ function TopNav({
           </div>
         </div>
         <span
+          title={APP_VERSION}
           style={{
-            fontSize: 10,
+            fontSize: 9.5,
             fontWeight: 700,
             color: T.primary,
             backgroundColor: "var(--primary-light)",
             whiteSpace: "nowrap",
-            padding: "1px 7px",
+            padding: "1px 6px",
             borderRadius: 999,
             border: "1px solid rgba(50,109,255,0.22)",
           }}
         >
-          {APP_VERSION}
+          V2.0
         </span>
       </div>
 
@@ -19715,15 +19815,15 @@ function TopNav({
       <div
         style={{
           width: 1,
-          height: 22,
+          height: 20,
           backgroundColor: T.border,
-          marginRight: 8,
+          marginRight: 6,
           flexShrink: 0,
         }}
       />
 
       {/* 导航（6 模块 · 禁止挤压重叠） */}
-      <nav style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+      <nav style={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
         {(navList ?? []).map((item) => {
           const isActive = activeModule === item.id
           return (
@@ -19734,16 +19834,16 @@ function TopNav({
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 5,
-                padding: "6px 9px",
-                borderRadius: 9,
+                gap: 4,
+                padding: "5px 7px",
+                borderRadius: 8,
                 border: "none",
                 cursor: "pointer",
                 position: "relative",
                 backgroundColor: isActive ? "var(--nav-active-bg)" : "transparent",
                 color: isActive ? T.primary : T.textSub,
                 fontWeight: isActive ? 700 : 500,
-                fontSize: 12.5,
+                fontSize: 12,
                 whiteSpace: "nowrap",
                 flexShrink: 0,
                 transition: "all 0.2s ease",
@@ -19774,7 +19874,7 @@ function TopNav({
       </nav>
 
       {/* 右侧控制器组：一体化玻璃身份胶囊 → 治理App分屏 → 皮肤 → 重置 */}
-      <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto", flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 5, marginLeft: "auto", flexShrink: 0 }}>
         {/* 一体化玻璃拟态租户 & 身份切换器（对齐 V1.3 IdentityPicker，告别原生 select） */}
         <div
           ref={pickerRef}
@@ -19782,9 +19882,9 @@ function TopNav({
             position: "relative",
             display: "flex",
             alignItems: "center",
-            gap: 2,
+            gap: 1,
             padding: 2,
-            borderRadius: 11,
+            borderRadius: 10,
             border: `1px solid ${T.border}`,
             backgroundColor: "var(--chip-bg)",
             boxShadow: "inset 0 1px 0 var(--inset-hi)",
@@ -19798,8 +19898,8 @@ function TopNav({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 5,
-              padding: "4px 8px",
+              gap: 3,
+              padding: "4px 6px",
               borderRadius: 8,
               border: "none",
               background: openDrop === "tenant" ? "var(--nav-active-bg)" : "transparent",
@@ -19809,7 +19909,7 @@ function TopNav({
             }}
           >
             <span style={{ fontSize: 10, color: T.textMuted, fontWeight: 500 }}>租户</span>
-            <span style={{ fontSize: 11.5, fontWeight: 700, maxWidth: 84, overflow: "hidden", textOverflow: "ellipsis" }}>
+            <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 72, overflow: "hidden", textOverflow: "ellipsis" }}>
               {shortTenant(curTenantObj?.meta.name)}
             </span>
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6 }}>
@@ -19827,8 +19927,8 @@ function TopNav({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 5,
-              padding: "4px 8px",
+              gap: 4,
+              padding: "4px 6px",
               borderRadius: 8,
               border: "none",
               background: openDrop === "account" ? "var(--nav-active-bg)" : "transparent",
@@ -19839,12 +19939,12 @@ function TopNav({
           >
             <span
               style={{
-                width: 18,
-                height: 18,
+                width: 17,
+                height: 17,
                 borderRadius: "50%",
                 background: `linear-gradient(135deg,${T.primary},${T.accent})`,
                 color: "#fff",
-                fontSize: 10,
+                fontSize: 9.5,
                 fontWeight: 700,
                 display: "inline-flex",
                 alignItems: "center",
@@ -19854,9 +19954,9 @@ function TopNav({
             >
               {(curAccObj?.name ?? "用").slice(0, 1)}
             </span>
-            <span style={{ fontSize: 11.5, fontWeight: 700 }}>{curAccObj?.name ?? "选择账号"}</span>
+            <span style={{ fontSize: 11, fontWeight: 700 }}>{curAccObj?.name ?? "选择账号"}</span>
             {curPostObj && (
-              <span style={{ fontSize: 10.5, color: T.textMuted, maxWidth: 68, overflow: "hidden", textOverflow: "ellipsis" }}>
+              <span style={{ fontSize: 10, color: T.textMuted, maxWidth: 54, overflow: "hidden", textOverflow: "ellipsis" }}>
                 · {curPostObj.name}
               </span>
             )}
@@ -19996,20 +20096,20 @@ function TopNav({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 5,
-            padding: "5px 10px",
-            borderRadius: 11,
+            gap: 4,
+            padding: "4px 8px",
+            borderRadius: 10,
             border: `1px solid ${appOpen ? T.primary : T.border}`,
             background: appOpen ? "var(--nav-active-bg)" : "var(--chip-bg)",
             color: appOpen ? T.primary : T.textSub,
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: 700,
             cursor: "pointer",
             whiteSpace: "nowrap",
             boxShadow: "inset 0 1px 0 var(--inset-hi)",
           }}
         >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <rect x="6" y="2" width="12" height="20" rx="2.5" />
             <line x1="11" y1="18" x2="13" y2="18" />
           </svg>
@@ -20021,8 +20121,8 @@ function TopNav({
               color: appOpen ? "#FFFFFF" : T.primary,
               background: appOpen ? T.primary : "var(--primary-light)",
               borderRadius: 999,
-              padding: "0 6px",
-              lineHeight: "16px",
+              padding: "0 5px",
+              lineHeight: "15px",
             }}
           >
             {appMineCount}
@@ -20034,9 +20134,9 @@ function TopNav({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 2,
+            gap: 1,
             padding: 2,
-            borderRadius: 11,
+            borderRadius: 10,
             border: `1px solid ${T.border}`,
             backgroundColor: "var(--chip-bg)",
           }}
@@ -20068,12 +20168,12 @@ function TopNav({
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 4,
-                  padding: "4px 8px",
-                  borderRadius: 8,
+                  gap: 3,
+                  padding: "4px 6px",
+                  borderRadius: 7,
                   border: "none",
                   cursor: "pointer",
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: 600,
                   whiteSpace: "nowrap",
                   transition: "all 0.2s ease",
@@ -20095,8 +20195,9 @@ function TopNav({
           onClick={() => { if (confirm("确定重置 V2.0 演示数据？")) onResetAll() }}
           title="重置 V2.0 演示数据"
           style={{
-            width: 28,
-            height: 28,
+            width: 26,
+            height: 26,
+            flexShrink: 0,
             borderRadius: 8,
             border: `1px solid ${T.border}`,
             background: "var(--chip-bg)",
@@ -20721,6 +20822,27 @@ function AppShell() {
       return false
     }).length
   }, [topCurrentT, topS.appAccountId])
+
+  const mainRef = useRef<HTMLElement>(null)
+  const mainContentRef = useRef<HTMLDivElement>(null)
+  // 切换一级模块或切换租户时，自动复位页面及主容器横向滚动位置 scrollLeft = 0
+  useEffect(() => {
+    try {
+      window.scrollTo({ left: 0, behavior: "auto" })
+    } catch {
+      window.scrollTo(0, window.scrollY)
+    }
+    if (document.documentElement) document.documentElement.scrollLeft = 0
+    if (document.body) document.body.scrollLeft = 0
+    if (mainRef.current) mainRef.current.scrollLeft = 0
+    if (mainContentRef.current) {
+      mainContentRef.current.scrollLeft = 0
+      mainContentRef.current.querySelectorAll<HTMLElement>("*").forEach((el) => {
+        if (el.scrollLeft > 0) el.scrollLeft = 0
+      })
+    }
+  }, [activeModule, topS.currentTenantId])
+
   return (
     <div
       style={{
@@ -20760,6 +20882,7 @@ function AppShell() {
         />
       )}
       <main
+        ref={mainRef}
         style={{
           flex: 1,
           overflow: "hidden",
@@ -20770,6 +20893,7 @@ function AppShell() {
       >
         {/* 左侧主内容：flex:1 min-width:0 确保 1440×900 展开 App 时不横向溢出 */}
         <div
+          ref={mainContentRef}
           style={{
             flex: 1, minWidth: 0, overflow: "hidden",
             display: "flex", flexDirection: "column",

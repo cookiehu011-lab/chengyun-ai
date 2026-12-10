@@ -1,8 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
+import * as echarts from "echarts"
 import EchartsBar from "../components/EchartsBar"
 import EchartsDiscoverClose from "../components/EchartsDiscoverClose"
 import EchartsPie from "../components/EchartsPie"
 import EchartsRank from "../components/EchartsRank"
+import { chartTheme, resolveColor } from "../components/echarts-theme"
 import KpiIcon from "../components/KpiIcon"
 import { RuleChips } from "../data/dashboardRules"
 import { STATS2_ALGO_RULES, STATS2_USER_RULES } from "../data/statsV2Rules"
@@ -1078,7 +1080,13 @@ function KpiCard2({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
           <span style={{ fontSize: 12, color: C.muted, fontWeight: 600, letterSpacing: "0.02em" }}>{label}</span>
-          <RuleChips id={ruleId} userRules={STATS2_USER_RULES} algoRules={STATS2_ALGO_RULES} />
+          <span
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}
+          >
+            <RuleChips id={ruleId} userRules={STATS2_USER_RULES} algoRules={STATS2_ALGO_RULES} />
+          </span>
           {onAsk && (
             <button
               onClick={(e) => { e.stopPropagation(); onAsk() }}
@@ -1144,10 +1152,11 @@ function ChartCard2({
       <div
         style={{
           padding: "14px 18px", borderBottom: `1px solid ${C.border}`,
-          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          flexWrap: "wrap", rowGap: 8, columnGap: 10,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexShrink: 0 }}>
           <span
             style={{
               width: 5, height: 16, borderRadius: 4, flexShrink: 0,
@@ -1158,13 +1167,13 @@ function ChartCard2({
           <div style={{ fontSize: 14.5, fontWeight: 700, color: C.text, whiteSpace: "nowrap" }}>{title}</div>
           <RuleChips id={ruleId} userRules={STATS2_USER_RULES} algoRules={STATS2_ALGO_RULES} />
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end", marginLeft: "auto" }}>
           {extra}
           {onAsk && (
             <button
               onClick={onAsk}
               className="tech-btn-ghost"
-              style={{ padding: "5px 12px", fontSize: 11, fontWeight: 600, borderRadius: 8, whiteSpace: "nowrap" }}
+              style={{ padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 8, whiteSpace: "nowrap" }}
             >
               问 AI
             </button>
@@ -1173,7 +1182,7 @@ function ChartCard2({
             <button
               onClick={onSlice}
               className="tech-btn-ghost"
-              style={{ padding: "5px 12px", fontSize: 11, fontWeight: 600, borderRadius: 8, whiteSpace: "nowrap" }}
+              style={{ padding: "4px 10px", fontSize: 11, fontWeight: 600, borderRadius: 8, whiteSpace: "nowrap" }}
             >
               查看详情
             </button>
@@ -1238,14 +1247,14 @@ function GranToggle({
               { g: "lane", label: "街巷" },
             ]
   return (
-    <div style={{ display: "flex", gap: 2, background: "var(--card-2)", borderRadius: 8, padding: 2 }}>
+    <div style={{ display: "inline-flex", gap: 2, background: "var(--card-2)", borderRadius: 8, padding: 2, flexShrink: 0 }}>
       {options.map(({ g, label }) => (
         <button
           key={g}
           onClick={() => onChange(g)}
           style={{
-            border: "none", cursor: "pointer", padding: "3px 10px", borderRadius: 6,
-            fontSize: 11, fontWeight: value === g ? 800 : 600,
+            border: "none", cursor: "pointer", padding: "3px 8px", borderRadius: 6,
+            fontSize: 11, fontWeight: value === g ? 800 : 600, whiteSpace: "nowrap",
             background: value === g ? "var(--primary)" : "transparent",
             color: value === g ? "#fff" : C.muted,
             transition: "all .15s ease",
@@ -1258,6 +1267,112 @@ function GranToggle({
   )
 }
 
+/** 精确对齐 Y 轴刻度与完整 X 轴标签的柱状图（containLabel: true + interval: 0） */
+function AlignedBarChart({
+  data,
+  xAxis,
+  itemColors,
+  skin,
+  height = 210,
+  valueSuffix = "",
+  showLabel = true,
+  minInterval,
+  onItemClick,
+}: {
+  data: number[]
+  xAxis: string[]
+  itemColors: string[]
+  skin: "light" | "tech"
+  height?: number
+  valueSuffix?: string
+  showLabel?: boolean
+  minInterval?: number
+  onItemClick?: (name: string, value: number) => void
+}) {
+  const chartRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = chartRef.current
+    if (!el) return
+    const instance = echarts.init(el)
+    const th = chartTheme(skin)
+
+    const option: echarts.EChartsOption = {
+      grid: { top: 32, right: 16, bottom: 26, left: 10, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: th.tooltipBg,
+        borderColor: th.tooltipBorder,
+        borderWidth: 1,
+        padding: [10, 14],
+        textStyle: { color: th.tooltipText, fontSize: 12 },
+        extraCssText: "box-shadow: 0 8px 24px rgba(0,0,0,0.18); border-radius: 10px;",
+        formatter: (params: any) =>
+          `<div style="font-weight:700;margin-bottom:4px;color:${th.tooltipText}">${params[0].name}</div><div style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${params[0].color}"></span>${params[0].value}${valueSuffix}</div>`,
+      },
+      xAxis: {
+        type: "category",
+        data: xAxis,
+        axisLine: { lineStyle: { color: th.axisLine } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: th.label,
+          fontSize: 11,
+          fontWeight: 500,
+          interval: 0,
+        },
+      },
+      yAxis: {
+        type: "value",
+        ...(minInterval !== undefined ? { minInterval } : {}),
+        splitLine: { lineStyle: { color: th.splitLine, type: "dashed" } },
+        axisLabel: { color: th.label, fontSize: 11 },
+      },
+      series: [
+        {
+          type: "bar",
+          barWidth: "36%",
+          barMaxWidth: 38,
+          data: data.map((value, i) => ({
+            value,
+            itemStyle: { color: resolveColor(itemColors[i]) },
+          })),
+          itemStyle: {
+            borderRadius: [6, 6, 0, 0],
+            shadowColor: "rgba(50,109,255,0.18)",
+            shadowBlur: 8,
+            shadowOffsetY: 3,
+          },
+          label: {
+            show: showLabel,
+            position: "top",
+            color: th.value,
+            fontSize: 11,
+            fontWeight: 700,
+            formatter: `{c}${valueSuffix}`,
+          },
+        },
+      ],
+    }
+
+    instance.setOption(option, true)
+    const handleClick = (p: any) => onItemClick?.(String(p.name), Number(p.value))
+    if (onItemClick) instance.on("click", handleClick)
+    const handleResize = () => instance.resize()
+    window.addEventListener("resize", handleResize)
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null
+    ro?.observe(el)
+    return () => {
+      if (onItemClick) instance.off("click", handleClick)
+      window.removeEventListener("resize", handleResize)
+      ro?.disconnect()
+      instance.dispose()
+    }
+  }, [data, xAxis, itemColors, skin, valueSuffix, showLabel, minInterval, onItemClick])
+
+  return <div ref={chartRef} style={{ width: "100%", height }} />
+}
+
 function StageBar({
   values, skin, onItemClick,
 }: {
@@ -1266,12 +1381,13 @@ function StageBar({
   onItemClick?: (name: string, value: number) => void
 }) {
   return (
-    <EchartsBar
+    <AlignedBarChart
       data={values}
       xAxis={STAGE_META.map((s) => s.label)}
       itemColors={STAGE_META.map((s) => s.color)}
       skin={skin}
       showLabel
+      minInterval={1}
       valueSuffix=" 件"
       height={210}
       onItemClick={onItemClick}
@@ -1527,23 +1643,28 @@ export default function AIStatisticsV2({
       .sort((a, b) => b.value - a.value)
     const gridOnDutyTop = topWithRest(gridOnDutyAll, 8)
 
-    const doneAvg = mean1(doneRows.map((e) => e.doIt))
     const dwellVals = [
       mean1(doneRows.map((e) => e.wait)),
       mean1(doneRows.map((e) => e.doIt)),
       mean1(doneRows.flatMap((e) => (e.check === undefined ? [] : [e.check]))),
     ]
+    // 平均处置耗时与下方三段环节用时之和保持 100% 严格一致
+    const doneAvg =
+      doneRows.length === 0
+        ? null
+        : Math.round(((dwellVals[0] ?? 0) + (dwellVals[1] ?? 0) + (dwellVals[2] ?? 0)) * 10) / 10
     const dwellMaxIdx = dwellVals.reduce(
       (best, val, i) => (val !== null && (dwellVals[best] === null || val > (dwellVals[best] as number)) ? i : best),
       0,
     )
     const durRank = (key: "grid" | "type") => {
       const map = new Map<string, { n: number; sum: number }>()
+      const fallbackCheck = dwellVals[2] ?? 0
       for (const e of doneRows) {
         const k = key === "grid" ? e.grid : e.type
         const cur = map.get(k) ?? { n: 0, sum: 0 }
         cur.n += 1
-        cur.sum += e.doIt
+        cur.sum += e.wait + e.doIt + (e.check ?? fallbackCheck)
         map.set(k, cur)
       }
       const all = [...map.entries()]
@@ -2401,18 +2522,36 @@ export default function AIStatisticsV2({
             title="发现与办结"
             ruleId="ov_daily"
             onAsk={showAsk("ov_daily", v.total === 0 && v.closedAll === 0) ? () => openAsk("ov_daily") : undefined}
-            note="每天发现几件、办结几件"
+            note={v.dayMode === "bar" ? `今日（${v.days[0]?.label ?? "今日"}）发现 ${v.total} 件、办结 ${v.closedAll} 件，与上方汇总卡严格一致` : "每天发现几件、办结几件"}
           >
-            <EchartsDiscoverClose
-              labels={v.days.map((d) => d.label)}
-              found={v.foundDaily}
-              closed={v.closedDaily}
-              mode={v.dayMode}
-              axisLabelInterval={v.dayMode === "line" && v.days.length > 7 ? 4 : 0}
-              skin={skin}
-              height={210}
-              onItemClick={openDaySlice}
-            />
+            {v.dayMode === "bar" ? (
+              <AlignedBarChart
+                data={[v.total, v.closedAll]}
+                xAxis={["发现", "办结"]}
+                itemColors={["#326DFF", "#2E9B68"]}
+                skin={skin}
+                showLabel
+                minInterval={1}
+                valueSuffix=" 件"
+                height={210}
+                onItemClick={(name, value) => {
+                  if (name === "发现" || name === "办结") {
+                    openDaySlice(v.days[0]?.label ?? "今日", name, value)
+                  }
+                }}
+              />
+            ) : (
+              <EchartsDiscoverClose
+                labels={v.days.map((d) => d.label)}
+                found={v.foundDaily}
+                closed={v.closedDaily}
+                mode={v.dayMode}
+                axisLabelInterval={v.dayMode === "line" && v.days.length > 7 ? 4 : 0}
+                skin={skin}
+                height={210}
+                onItemClick={openDaySlice}
+              />
+            )}
           </ChartCard2>
 
           {/* 环节完成量：横向五阶，不是漏斗 */}
@@ -2532,7 +2671,11 @@ export default function AIStatisticsV2({
                   <EmptyBox text="当前范围没有可计算的数据" />
                 ) : (
                   <EchartsRank
-                    data={[...v.severeTop.visible, ...(v.severeTop.restCount > 0 ? [{ name: `其余 ${v.severeTop.restCount} 个`, value: v.severeTop.restSum, color: "#9AA4B2" }] : [])]}
+                    data={[
+                      ...(v.severeTop.restCount > 0 ? [{ name: `其余 ${v.severeTop.restCount} 个`, value: v.severeTop.restSum, color: "#9AA4B2" }] : []),
+                      ...[...v.severeTop.visible].reverse(),
+                    ]}
+                    sort={false}
                     skin={skin}
                     height={210}
                     valueSuffix=" 件"
@@ -2614,7 +2757,11 @@ export default function AIStatisticsV2({
                 <EmptyBox text="当前范围没有可计算的数据" />
               ) : (
                 <EchartsRank
-                  data={[...v.spaceTop.visible, ...(v.spaceTop.restCount > 0 ? [{ name: `其余 ${v.spaceTop.restCount} 个`, value: v.spaceTop.restSum, color: "#9AA4B2" }] : [])]}
+                  data={[
+                    ...(v.spaceTop.restCount > 0 ? [{ name: `其余 ${v.spaceTop.restCount} 个`, value: v.spaceTop.restSum, color: "#9AA4B2" }] : []),
+                    ...[...v.spaceTop.visible].reverse(),
+                  ]}
+                  sort={false}
                   skin={skin}
                   height={210}
                   valueSuffix=" 件"
@@ -2693,7 +2840,7 @@ export default function AIStatisticsV2({
               title="环节用时" ruleId="pr_dwell"
               note={
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <div>前两步按这段时间处置完的 {v.doneN} 件平均，最后一步只算其中已核查完的 {v.checkedN} 件；柱高是平均小时，最长的一步用深色。</div>
+                  <div>三段平均用时之和等于上方「平均处置耗时」（{v.doneAvg === null ? "—" : `${v.doneAvg} 小时`}）；最长的一步用深色。</div>
                 </div>
               }
               onAsk={showAsk("pr_dwell", v.doneN === 0) ? () => openAsk("pr_dwell") : undefined}
@@ -2701,11 +2848,12 @@ export default function AIStatisticsV2({
               {v.doneN === 0 ? (
                 <EmptyBox text="当前范围没有可计算的数据" />
               ) : (
-                <EchartsBar
+                <AlignedBarChart
                   data={v.dwellVals.map((val) => val ?? 0)}
-                  xAxis={[`发现 → 派给${execUnitWord}`, `派给${execUnitWord} → 处置完`, "处置完 → 核查完"]}
+                  xAxis={["发现→派发", "派发→处置", "处置→核查"]}
                   itemColors={v.dwellVals.map((_, i) => (i === v.dwellMaxIdx ? C.primary : "#9AA4B2"))}
                   skin={skin}
+                  showLabel
                   height={210}
                   valueSuffix=" 小时"
                 />
@@ -2821,7 +2969,11 @@ export default function AIStatisticsV2({
               <EmptyBox text="当前范围没有可计算的数据" />
             ) : (
               <EchartsRank
-                data={[...v.gridOnDutyTop.visible, ...(v.gridOnDutyTop.restCount > 0 ? [{ name: `其余 ${v.gridOnDutyTop.restCount} 个`, value: v.gridOnDutyTop.restSum, color: "#9AA4B2" }] : [])]}
+                data={[
+                  ...(v.gridOnDutyTop.restCount > 0 ? [{ name: `其余 ${v.gridOnDutyTop.restCount} 个`, value: v.gridOnDutyTop.restSum, color: "#9AA4B2" }] : []),
+                  ...[...v.gridOnDutyTop.visible].reverse(),
+                ]}
+                sort={false}
                 skin={skin}
                 height={210}
                 valueSuffix=" 件"
@@ -2876,6 +3028,7 @@ export default function AIStatisticsV2({
               <KpiCard2
                 label="一次核查结案率" value={v.quality.firstPassRate} color={C.purple} icon="checkSquare" ruleId="ql_first_pass"
                 sub={v.quality.firstDecided === 0 ? "当前范围没有可计算的数据" : `已有第一次核查决定 ${v.quality.firstDecided} 件，第一次就结案 ${v.quality.firstPass} 件`}
+                onClick={v.quality.firstDecided >= 1 ? () => openSlice("一次核查结案率", v.quality.firstDecided, "flow", sliceRows({ stages: ["已结案", "待核查"] })) : undefined}
               />
             </div>
           </div>

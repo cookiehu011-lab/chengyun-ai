@@ -95,19 +95,23 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     }
   }, [t, tier])
 
-  // 切换租户或账号时重置欢迎语，确保口径与实时数据一致
-  useEffect(() => {
+  const welcomeText = useMemo(() => {
     const scopeHint =
       tier === "flat"
         ? "全景区直管模式（高频相机 + 职能部门）"
         : tier === "subarea"
           ? `${unitTerm} + 采集相机模式`
           : "街道 + 责任网格全景模式"
+    return `你好${me ? `，${me.name}` : ""}！我已同步「${t.meta.name}」实时台账（${scopeHint}）。当前在途 ${metrics.activeCount} 件、待核查 ${metrics.pendingVerify} 件、待审线索 ${metrics.pendingClues} 条，随时为你研判与执行调度。`
+  }, [tier, unitTerm, me, t.meta.name, metrics.activeCount, metrics.pendingVerify, metrics.pendingClues])
+
+  // 切换租户或账号时重置欢迎语，确保口径与实时数据一致
+  useEffect(() => {
     setMessages([
       {
         id: `welcome-${t.meta.id}-${me?.id ?? "guest"}`,
         role: "assistant",
-        text: `你好${me ? `，${me.name}` : ""}！我已同步「${t.meta.name}」实时台账（${scopeHint}）。当前在途 ${metrics.activeCount} 件、待核查 ${metrics.pendingVerify} 件、待审线索 ${metrics.pendingClues} 条，随时为你研判与执行调度。`,
+        text: welcomeText,
         actions: [
           { label: "前往 AI 实时治理处理高置信单 ›", kind: "nav", target: "realtime" },
           { label: "打开治理 App 联调 ›", kind: "app" },
@@ -117,6 +121,15 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t.meta.id, me?.id])
+
+  // 仅有初始欢迎语时，随实时台账水位（在途 / 待核查 / 待审线索）自动同步欢迎语数字
+  useEffect(() => {
+    setMessages(prev =>
+      prev.length === 1 && prev[0].role === "assistant"
+        ? [{ ...prev[0], text: welcomeText }]
+        : prev,
+    )
+  }, [welcomeText])
 
   useEffect(() => {
     if (open && listRef.current) {
@@ -185,6 +198,66 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
       metrics.topHotspots.length > 0
         ? metrics.topHotspots.map(([k, v]) => `${k}（${v}件）`).join("、")
         : "分布均衡"
+
+    // 0) 单案 / 点位定向研判（优先命中案号或「退回与复发记录 / 核对本点位」提问）
+    const caseIdMatch = q.match(/DC-\d+-\d+|JN-\d+-\d+|JH-\d+-\d+|#(\w+-\d+)/i)
+    const isPointCheck = Boolean(caseIdMatch) || /退回与复发记录|核对本点位/.test(q)
+    if (isPointCheck) {
+      const rawId = caseIdMatch ? caseIdMatch[0].replace(/^#/, "") : ""
+      const targetCase = rawId
+        ? t.cases.find(c => c.id.toLowerCase() === rawId.toLowerCase())
+        : t.cases.find(c => !c.mergedInto && (c.returnedCount > 0 || c.status === "PENDING_VERIFY"))
+
+      if (targetCase) {
+        const rejectLogs = targetCase.verifyLogs.filter(
+          l => l.action.includes("退回") || l.action.includes("不通过") || l.action.includes("补齐"),
+        )
+        const latestReject = rejectLogs[rejectLogs.length - 1]
+        const samePointCases = t.cases.filter(
+          c =>
+            c.id !== targetCase.id &&
+            !c.mergedInto &&
+            (
+              (targetCase.camera && c.camera === targetCase.camera) ||
+              (targetCase.locationDesc && c.locationDesc === targetCase.locationDesc) ||
+              (c.spatialUnit === targetCase.spatialUnit && c.type.minor === targetCase.type.minor)
+            ),
+        )
+        const returnTimes = Math.max(targetCase.returnedCount, rejectLogs.length)
+        const roundCount = Math.max(1, targetCase.rounds.length)
+        const pointDesc = targetCase.locationDesc || targetCase.spatialUnit
+        const camPart = targetCase.camera ? `（相机：${targetCase.camera}）` : ""
+
+        const returnBullet =
+          returnTimes > 0
+            ? `历史退回：已办理 ${roundCount} 轮、累计退回 ${returnTimes} 次；最近退回要求「${latestReject?.note || targetCase.supplementNote || "请核对整改到位情况与佐证照片"}」${latestReject ? `（${latestReject.actorName} · 第 ${latestReject.round} 轮）` : ""}。`
+            : `历史退回：当前第 ${roundCount} 轮办理，无历史退回重办记录，流转正常。`
+
+        const recurrenceBullet =
+          samePointCases.length > 0
+            ? `近 7 天复发核查：同点位/同类关联案件 ${samePointCases.length} 件（${samePointCases.slice(0, 2).map(x => `#${x.id}`).join("、")}），属于重点关注复发点位。`
+            : `近 7 天复发核查：该点位近期无同类复发案件，属偶发问题。`
+
+        const adviceBullet =
+          returnTimes > 0
+            ? `复发核验建议：本案曾退回重办，请逐项对照上轮退回要求核销，结合同机位最新帧或外场实勘确认边缘无残留后再结案；如仍有残留建议退回重做或派外场核查。`
+            : samePointCases.length > 0
+              ? `复发核验建议：该点位近期有同类复发，确认原识别位已恢复常态后可结案，建议同步加密周边巡查频次防止回潮。`
+              : `复发核验建议：当前未见退回或复发异常，确认前后对比影像原识别位恢复常态后，可直接确认完成并结案。`
+
+        return {
+          id: `a-${now}`,
+          role: "assistant",
+          text: `已定向核查案件 #${targetCase.id}（${targetCase.type.minor} · ${pointDesc}${camPart}）：`,
+          bullets: [returnBullet, recurrenceBullet, adviceBullet],
+          actions: [
+            { label: "返回 AI 实时治理核查该案 ›", kind: "nav", target: "realtime" },
+            { label: "打开治理 App 联动外场 ›", kind: "app" },
+          ],
+          at: now,
+        }
+      }
+    }
 
     // 1) 明日高峰 / 预置巡查
     if (/明日|预测|高峰|预置|布防/.test(q)) {
@@ -443,7 +516,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
                 <button
                   type="button"
                   title="清空对话"
-                  onClick={() => setMessages(prev => prev.slice(0, 1))}
+                  onClick={() => setMessages(prev => (prev.length > 0 ? [{ ...prev[0], text: welcomeText }] : []))}
                   style={{
                     border: "1px solid var(--border)",
                     background: "var(--card)",
@@ -663,7 +736,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
               onKeyDown={e => {
                 if (e.key === "Enter") handleAsk(input)
               }}
-              placeholder={`向 SeeTime 智能体提问${t.meta.name}态势或下达指令…`}
+              placeholder="提问态势、查案号或下达指令…"
               style={{
                 flex: 1,
                 height: 34,

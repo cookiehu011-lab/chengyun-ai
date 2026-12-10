@@ -160,7 +160,7 @@ function BeforeAfterSlider({
           >
             <span
               style={{
-                position: "absolute", top: -21, left: -2, padding: "1px 7px", borderRadius: 4,
+                position: "absolute", top: -21, right: -2, padding: "1px 7px", borderRadius: 4,
                 backgroundColor: "rgba(5,150,105,0.95)", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
                 boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
               }}
@@ -235,8 +235,9 @@ function BeforeAfterSlider({
           >
             <span
               style={{
-                position: "absolute", top: -20, left: -2, padding: "1px 7px", borderRadius: 4,
+                position: "absolute", bottom: -21, left: -2, padding: "1px 7px", borderRadius: 4,
                 backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap",
+                boxShadow: "0 2px 6px rgba(15,23,42,0.35)",
               }}
             >
               {eventMinor}

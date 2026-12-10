@@ -38,8 +38,8 @@ const SEARCH_PH: Record<TopTab, string> = {
   voidreview: "搜索待审作废案号 / 类型 / 位置",
 }
 
-const CASE_COLS = "112px 70px minmax(112px,1.2fr) 48px 78px minmax(88px,0.95fr) 108px 124px 98px minmax(118px,1.1fr) 108px"
-const CASE_COLS_COMPACT = "106px 62px minmax(112px,1.2fr) 46px minmax(86px,0.95fr) 104px 118px 96px minmax(112px,1.05fr) 100px"
+const CASE_COLS = "102px 66px minmax(118px,1.15fr) 44px minmax(120px,1.1fr) minmax(78px,0.8fr) 92px 112px 104px minmax(108px,0.95fr) 104px"
+const CASE_COLS_COMPACT = "100px 60px minmax(106px,1.15fr) 44px minmax(80px,0.85fr) 94px 110px 102px minmax(106px,1fr) 100px"
 const CLUE_COLS = "92px 108px minmax(104px,1fr) 70px minmax(120px,1.2fr) 76px minmax(110px,1.1fr) 82px 74px"
 const CLUE_COLS_NARROW = "88px minmax(98px,1fr) 64px minmax(112px,1.2fr) 78px 68px"
 
@@ -1208,7 +1208,7 @@ export default function V20Realtime() {
     const cols = compactMode ? CASE_COLS_COMPACT : CASE_COLS
     const showClaimCol = effTab === "accept" || effTab === "verify" || effTab === "voidreview"
     return (
-      <div style={{ width: "100%", minWidth: compactMode ? 940 : 1120 }}>
+      <div style={{ width: "100%", minWidth: compactMode ? 940 : 1152 }}>
         <div
           style={{
             border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden",
@@ -1218,7 +1218,7 @@ export default function V20Realtime() {
         >
           <div
             style={{
-              display: "grid", gridTemplateColumns: cols, columnGap: 10, padding: "11px 14px", backgroundColor: T.card2,
+              display: "grid", gridTemplateColumns: cols, columnGap: 8, padding: "11px 12px", backgroundColor: T.card2,
               borderBottom: `1px solid ${T.border}`, fontSize: 11.5, color: T.textMuted, fontWeight: 700,
               letterSpacing: "0.02em", whiteSpace: "nowrap",
             }}
@@ -1264,7 +1264,7 @@ export default function V20Realtime() {
                 key={c.id}
                 onClick={() => openDetail(effTab as RtTab, c)}
                 style={{
-                  display: "grid", gridTemplateColumns: cols, columnGap: 10, alignItems: "center", padding: "10px 14px",
+                  display: "grid", gridTemplateColumns: cols, columnGap: 8, alignItems: "center", padding: "10px 12px",
                   borderBottom: `1px solid ${T.border}`, cursor: "pointer",
                   backgroundColor: isCritical ? withAlpha(T.red, 0.04) : "transparent",
                   animation: isReclaiming
@@ -1326,7 +1326,7 @@ export default function V20Realtime() {
                   )}
                 </div>
 
-                <div style={{ minWidth: 0, overflow: "hidden" }}>
+                <div style={{ minWidth: 0 }}>
                   {(() => {
                     const sl = slaStatus(t, c)
                     if (sl.label === "未设 SLA") return <span style={{ fontSize: 11, color: T.textMuted }}>未设时限</span>
@@ -1340,7 +1340,7 @@ export default function V20Realtime() {
                 </div>
 
                 {/* 操作列：待处置页签按方案 A 统一使用「查看详情」 */}
-                <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 5 }}>
                   {c.subStage === "VERIFY_FIELD_CHECK" ? (
                     <button
                       type="button"
@@ -1365,7 +1365,7 @@ export default function V20Realtime() {
                       type="button"
                       onClick={e => { e.stopPropagation(); openDetail(effTab as RtTab, c) }}
                       style={{
-                        fontSize: 12, fontWeight: 700, borderRadius: 6, padding: "4px 10px", cursor: "pointer",
+                        fontSize: 12, fontWeight: 700, borderRadius: 6, padding: "4px 9px", cursor: "pointer",
                         whiteSpace: "nowrap",
                         color: actionable ? "#fff" : T.textSub,
                         border: `1px solid ${actionable ? T.primary : T.border}`,
@@ -1457,7 +1457,7 @@ export default function V20Realtime() {
                 key={cl.id}
                 onClick={() => setClueId(cl.id)}
                 style={{
-                  display: "grid", gridTemplateColumns: cols, columnGap: 10, alignItems: "center", padding: "10px 14px",
+                  display: "grid", gridTemplateColumns: cols, columnGap: 8, alignItems: "center", padding: "10px 12px",
                   borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "background-color 0.15s ease",
                   backgroundColor: selected ? withAlpha(T.primary, 0.08) : "transparent",
                   boxShadow: selected ? `inset 3.5px 0 0 ${T.primary}` : "none",

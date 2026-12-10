@@ -230,14 +230,14 @@ export default function AIConclusion({
         WebkitBackdropFilter: "blur(16px)",
         border: "1px solid var(--glass-border)",
         borderRadius: 14,
-        padding: "10px 16px",
+        padding: "9px 14px",
         boxShadow: "var(--glass-shadow)",
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
         flexWrap: "wrap",
         rowGap: 6,
-        gap: 12,
+        gap: 10,
         position: "relative",
         overflow: "hidden",
         transition: "transform 0.25s ease, box-shadow 0.25s ease",
@@ -263,9 +263,9 @@ export default function AIConclusion({
       />
       <div
         style={{
-          width: 36,
-          height: 36,
-          borderRadius: 10,
+          width: 32,
+          height: 32,
+          borderRadius: 9,
           background:
             "linear-gradient(135deg, rgba(50,109,255,0.18) 0%, rgba(36,214,210,0.18) 100%)",
           border: "1px solid var(--glass-border)",
@@ -277,8 +277,8 @@ export default function AIConclusion({
         }}
       >
         <svg
-          width="20"
-          height="20"
+          width="18"
+          height="18"
           viewBox="0 0 24 24"
           fill="none"
           stroke={T.primary}
@@ -294,12 +294,12 @@ export default function AIConclusion({
           <path d="M7 8L10 11M7 16L10 13M14 11L17 8M14 13L17 16" />
         </svg>
       </div>
-      <div style={{ flex: 1, minWidth: 340 }}>
+      <div style={{ flex: 1, minWidth: 280 }}>
         <div
           style={{
             display: "flex",
             alignItems: "baseline",
-            gap: 10,
+            gap: 8,
             minWidth: 0,
           }}
         >
@@ -310,11 +310,13 @@ export default function AIConclusion({
               color: T.text,
               letterSpacing: "0.02em",
               flexShrink: 0,
+              whiteSpace: "nowrap",
             }}
           >
             {title}
           </span>
           <span
+            title={meta}
             style={{
               fontSize: 10,
               color: T.textMuted,
@@ -331,10 +333,10 @@ export default function AIConclusion({
         </div>
         <div
           style={{
-            marginTop: 3,
-            fontSize: 12.5,
+            marginTop: 2,
+            fontSize: 12,
             color: T.text,
-            lineHeight: 1.6,
+            lineHeight: 1.5,
             fontWeight: 500,
           }}
         >
@@ -359,7 +361,7 @@ export default function AIConclusion({
             display: "flex",
             alignItems: "center",
             flexShrink: 0,
-            paddingLeft: 14,
+            paddingLeft: 10,
             borderLeft: "1px solid var(--row-border)",
           }}
         >
