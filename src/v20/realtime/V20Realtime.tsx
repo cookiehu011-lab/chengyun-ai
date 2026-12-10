@@ -2057,7 +2057,7 @@ export default function V20Realtime() {
                     const beforeImg = c.sources[0]?.imgs?.[0] || eventImage(c.type.minor, "during")
                     const afterImg = lastRound?.imgs?.[0] || eventImage(c.type.minor, "after")
                     const hasCam = !!c.camera
-                    const verifyBasis = hasCam ? "同机位复核原位已恢复常态" : "无相机图文语义核验通过"
+                    const verifyBasis = hasCam ? "同机位复检原位已恢复常态" : "AI 实景核验通过"
 
                     return (
                       <div

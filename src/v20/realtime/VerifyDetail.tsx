@@ -264,41 +264,6 @@ function BeforeAfterSlider({
         {rightLabel}
       </span>
 
-      {/* 底部 AI 复核磨砂芯片（严禁虚假百分比；同机位 vs 跨视角严格区分） */}
-      {showAiDiff && (
-        <div
-          style={{
-            position: "absolute", bottom: 34, left: 10, zIndex: 4,
-            padding: "4px 10px", borderRadius: 7, pointerEvents: "none",
-            backgroundColor: "rgba(15,23,42,0.82)",
-            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-            border: isSameCamera && hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
-            color: "#F8FAFC", fontSize: 11, fontWeight: 600,
-            display: "inline-flex", alignItems: "center", gap: 6,
-            boxShadow: "0 4px 14px rgba(15,23,42,0.36)",
-            maxWidth: "calc(100% - 20px)",
-          }}
-        >
-          <span style={{ color: isSameCamera && hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
-          <span>
-            {isSameCamera
-              ? hasResidualRisk
-                ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
-                : "AI 同机位复核：原识别位目标已消失，路面恢复常态"
-              : "AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理"}
-          </span>
-        </div>
-      )}
-
-      <span
-        style={{
-          position: "absolute", bottom: 8, left: 10, padding: "2px 8px", borderRadius: 5,
-          backgroundColor: "rgba(15,23,42,0.52)", color: "rgba(255,255,255,0.82)", fontSize: 10, pointerEvents: "none",
-        }}
-      >
-        由SeeMind处理 · 左右拖动分割线对比
-      </span>
-
       {/* 中间竖向分割白线 + 圆形双向箭头手柄 */}
       <div
         style={{
@@ -988,37 +953,7 @@ export default function VerifyDetail({
                           </span>
                         </div>
                       )}
-                      <div style={{
-                        position: "absolute", bottom: 8, left: 8, right: 8,
-                        padding: "4px 9px", borderRadius: 7, pointerEvents: "none",
-                        backgroundColor: "rgba(15,23,42,0.82)",
-                        backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-                        border: hasResidualRisk ? "1px solid rgba(245,158,11,0.55)" : "1px solid rgba(16,185,129,0.55)",
-                        color: "#F8FAFC", fontSize: 10.5, fontWeight: 600,
-                        display: "inline-flex", alignItems: "center", gap: 5,
-                      }}>
-                        <span style={{ color: hasResidualRisk ? "#FBBF24" : "#34D399", fontWeight: 800 }}>✦</span>
-                        <span>
-                          {hasResidualRisk
-                            ? "AI 同机位复核：最新帧复检出疑似残留目标，建议退回或派外场"
-                            : "AI 同机位复核：原识别位目标已消失，路面恢复常态"}
-                        </span>
-                      </div>
                     </>
-                  )}
-                  {!isSameCamera && (
-                    <div style={{
-                      position: "absolute", bottom: 8, left: 8, right: 8,
-                      padding: "4px 9px", borderRadius: 7, pointerEvents: "none",
-                      backgroundColor: "rgba(15,23,42,0.82)",
-                      backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-                      border: "1px solid rgba(16,185,129,0.50)",
-                      color: "#F8FAFC", fontSize: 10.5, fontWeight: 600,
-                      display: "inline-flex", alignItems: "center", gap: 5,
-                    }}>
-                      <span style={{ color: "#34D399", fontWeight: 800 }}>✦</span>
-                      <span>AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理</span>
-                    </div>
                   )}
                   <span style={{ position: "absolute", top: 8, right: 8, padding: "3px 9px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.75)", color: "#fff", fontSize: 11, fontWeight: 700 }}>
                     ② {effectiveRightLabel}
@@ -1026,6 +961,38 @@ export default function VerifyDetail({
                 </div>
               </div>
             )}
+
+            {/* 图片正下方独立单行 AI 核验底栏（不遮挡图片任何区域） */}
+            <div
+              style={{
+                marginTop: 8,
+                padding: "7px 11px",
+                borderRadius: 8,
+                backgroundColor: isSameCamera && hasResidualRisk ? withAlpha(T.amber, 0.08) : withAlpha(T.primary, 0.05),
+                border: `1px solid ${isSameCamera && hasResidualRisk ? withAlpha(T.amber, 0.28) : withAlpha(T.primary, 0.16)}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+                fontSize: 11.5,
+                lineHeight: 1.45,
+              }}
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                <span style={{ color: isSameCamera && hasResidualRisk ? T.amber : T.green, fontWeight: 800, flexShrink: 0 }}>✦</span>
+                <span style={{ color: T.text, fontWeight: 600 }}>
+                  {isSameCamera
+                    ? hasResidualRisk
+                      ? "AI 同机位复检：最新帧检出疑似残留目标，建议退回重做或派外场核查"
+                      : "AI 同机位复检：原识别位目标已清理，路面恢复常态"
+                    : "AI 实景核验：现场环境特征一致，主体问题已清理（非同机位不叠坐标框）"}
+                </span>
+              </div>
+              <span style={{ fontSize: 10.5, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 }}>
+                {isSameCamera && compareMode === "slider" ? "左右拖动分割线对比" : "并排实景对照"}
+              </span>
+            </div>
           </Card>
 
           {/* 下半区：处置图片 & 外场核查凭证（支持多轮次胶囊回溯，无杂乱流水账！） */}
@@ -1225,7 +1192,7 @@ export default function VerifyDetail({
                 <span style={{ fontSize: 13, fontWeight: 800, color: T.text }}>✦ AI 验收建议</span>
               </div>
               <span style={{ fontSize: 10.5, fontWeight: 700, color: hasResidualRisk ? T.amber : T.green }}>
-                {hasCamera ? (isSameCamera ? "同机位实时复核" : "跨视角语义复核") : "无相机图文语义核验"}
+                {hasCamera ? (isSameCamera ? "同机位实时复检" : "AI 实景核验") : "AI 实景核验"}
               </span>
             </div>
 
@@ -1283,7 +1250,7 @@ export default function VerifyDetail({
                 }}
               >
                 <div style={{ fontSize: 11.5, fontWeight: 800, color: T.text }}>
-                  ✦ AI 无相机图文语义核验（3 项）
+                  ✦ AI 实景核验（3 项）
                 </div>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 11.5, lineHeight: 1.5 }}>
                   <span style={{ color: hasResidualRisk ? T.amber : T.green, fontWeight: 800, flexShrink: 0 }}>
@@ -1472,24 +1439,42 @@ export default function VerifyDetail({
                 </div>
                 <div style={{ position: "relative", height: 420, borderRadius: 10, overflow: "hidden", border: `1px solid ${withAlpha(T.green, 0.38)}`, backgroundColor: "#0F172A" }}>
                   <img src={assetUrl(effectiveRightUrl)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                  <div style={{
-                    position: "absolute", bottom: 10, left: 10, right: 10,
-                    padding: "5px 10px", borderRadius: 7, pointerEvents: "none",
-                    backgroundColor: "rgba(15,23,42,0.84)",
-                    backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-                    border: "1px solid rgba(16,185,129,0.50)",
-                    color: "#F8FAFC", fontSize: 11, fontWeight: 600,
-                    display: "inline-flex", alignItems: "center", gap: 6,
-                  }}>
-                    <span style={{ color: "#34D399", fontWeight: 800 }}>✦</span>
-                    <span>AI 跨视角语义核验：非同机位实拍不映射原坐标框 · 现场环境特征一致，主体问题已清理</span>
-                  </div>
                   <span style={{ position: "absolute", top: 10, right: 10, padding: "3px 10px", borderRadius: 6, backgroundColor: "rgba(15,23,42,0.78)", color: "#fff", fontSize: 11.5, fontWeight: 700 }}>
                     ② {effectiveRightLabel}
                   </span>
                 </div>
               </div>
             )}
+
+            {/* 放大视图底部独立单行 AI 核验条 */}
+            <div
+              style={{
+                marginTop: 10,
+                padding: "8px 12px",
+                borderRadius: 8,
+                backgroundColor: isSameCamera && hasResidualRisk ? withAlpha(T.amber, 0.08) : withAlpha(T.primary, 0.05),
+                border: `1px solid ${isSameCamera && hasResidualRisk ? withAlpha(T.amber, 0.28) : withAlpha(T.primary, 0.16)}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                fontSize: 12,
+              }}
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span style={{ color: isSameCamera && hasResidualRisk ? T.amber : T.green, fontWeight: 800 }}>✦</span>
+                <span style={{ color: T.text, fontWeight: 600 }}>
+                  {isSameCamera
+                    ? hasResidualRisk
+                      ? "AI 同机位复检：最新帧检出疑似残留目标，建议退回重做或派外场核查"
+                      : "AI 同机位复检：原识别位目标已清理，路面恢复常态"
+                    : "AI 实景核验：现场环境特征一致，主体问题已清理（非同机位不叠坐标框）"}
+                </span>
+              </div>
+              <span style={{ fontSize: 11, color: T.textMuted, whiteSpace: "nowrap" }}>
+                {isSameCamera && compareMode === "slider" ? "左右拖动分割线对比" : "并排实景对照"}
+              </span>
+            </div>
           </div>
         </div>
       )}
