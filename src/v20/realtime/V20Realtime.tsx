@@ -38,8 +38,8 @@ const SEARCH_PH: Record<TopTab, string> = {
   voidreview: "搜索待审作废案号 / 类型 / 位置",
 }
 
-const CASE_COLS = "102px 66px minmax(118px,1.15fr) 44px minmax(120px,1.1fr) minmax(78px,0.8fr) 92px 112px 104px minmax(108px,0.95fr) 104px"
-const CASE_COLS_COMPACT = "100px 60px minmax(106px,1.15fr) 44px minmax(80px,0.85fr) 94px 110px 102px minmax(106px,1fr) 100px"
+const CASE_COLS = "96px 60px minmax(104px,1.1fr) 42px minmax(106px,1fr) minmax(72px,0.75fr) 86px 104px 98px minmax(96px,0.9fr) 96px"
+const CASE_COLS_COMPACT = "94px 56px minmax(98px,1.1fr) 42px minmax(74px,0.8fr) 88px 104px 96px minmax(96px,0.95fr) 92px"
 const CLUE_COLS = "92px 108px minmax(104px,1fr) 70px minmax(120px,1.2fr) 76px minmax(110px,1.1fr) 82px 74px"
 const CLUE_COLS_NARROW = "88px minmax(98px,1fr) 64px minmax(112px,1.2fr) 78px 68px"
 
@@ -1208,7 +1208,7 @@ export default function V20Realtime() {
     const cols = compactMode ? CASE_COLS_COMPACT : CASE_COLS
     const showClaimCol = effTab === "accept" || effTab === "verify" || effTab === "voidreview"
     return (
-      <div style={{ width: "100%", minWidth: compactMode ? 940 : 1152 }}>
+      <div style={{ width: "100%", minWidth: compactMode ? 900 : 1050 }}>
         <div
           style={{
             border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden",

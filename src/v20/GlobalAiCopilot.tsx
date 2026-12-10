@@ -200,7 +200,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
         : "分布均衡"
 
     // 0) 单案 / 点位定向研判（优先命中案号或「退回与复发记录 / 核对本点位」提问）
-    const caseIdMatch = q.match(/DC-\d+-\d+|JN-\d+-\d+|JH-\d+-\d+|#(\w+-\d+)/i)
+    const caseIdMatch = q.match(/#?(?:DC|JN|JH|JHS)-\d+-\d+|#([A-Z]+-\d+-\d+)/i)
     const isPointCheck = Boolean(caseIdMatch) || /退回与复发记录|核对本点位/.test(q)
     if (isPointCheck) {
       const rawId = caseIdMatch ? caseIdMatch[0].replace(/^#/, "") : ""

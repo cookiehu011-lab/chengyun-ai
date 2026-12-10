@@ -5,9 +5,11 @@ import React, { useEffect, useRef } from "react"
 export function assetUrl(p: string): string {
   if (!p) return p
   if (/^(https?:|data:|blob:)/.test(p)) return p
+  // 兼容旧缓存中的黑边样图路径，自动映射为满画幅实景图
+  const clean = p.replace(/trash-after[23]\.png/g, "trash-after.png")
   const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "")
-  if (base && (p === base || p.startsWith(`${base}/`))) return p
-  return p.startsWith("/") ? `${base}${p}` : `${base}/${p}`
+  if (base && (clean === base || clean.startsWith(`${base}/`))) return clean
+  return clean.startsWith("/") ? `${base}${clean}` : `${base}/${clean}`
 }
 
 /** 优雅的双皮肤自适应占位 SVG（杜绝图片异常时出现纯黑块或 alt 文字外溢） */
