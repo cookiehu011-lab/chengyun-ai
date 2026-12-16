@@ -553,22 +553,34 @@ function AppWarnDetail({
     return isOrgWide(t, appMe.orgId) ? new Set(t.orgs.map(o => o.id)) : orgSubtree(t.orgs, appMe.orgId)
   }, [t, appMe])
 
-  const candidatePosts = useMemo(() => {
-    return t.posts.filter(p => {
-      if (!subtreeOrgs.has(p.orgId)) return false
-      const role = t.roles.find(r => r.id === p.roleId)
-      return Boolean(role?.actions.includes("dispose:execute"))
+  const candidateOrgs = useMemo(() => {
+    return t.orgs.filter(o => {
+      if (!subtreeOrgs.has(o.id)) return false
+      if (o.parentId === null || o.type === "社区" || o.type === "一线班组" || o.type === "科室") return false
+      return true
     })
-  }, [t.posts, t.roles, subtreeOrgs])
+  }, [t.orgs, subtreeOrgs])
 
-  const [selectedPostId, setSelectedPostId] = useState<string>(candidatePosts[0]?.id ?? "")
+  const targetUnits = useMemo(() => {
+    if (candidateOrgs.length > 0) return candidateOrgs
+    return t.orgs.filter(o => subtreeOrgs.has(o.id))
+  }, [candidateOrgs, t.orgs, subtreeOrgs])
+
+  const [selectedOrgId, setSelectedOrgId] = useState<string>(appMe?.orgId && subtreeOrgs.has(appMe.orgId) ? appMe.orgId : (targetUnits[0]?.id ?? ""))
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string>("")
   const [dispatchNote, setDispatchNote] = useState<string>(`请立即赴${item.locationDesc}核查并清运整治，完成后拍照回传。`)
 
   useEffect(() => {
-    if (candidatePosts[0] && !candidatePosts.some(p => p.id === selectedPostId)) {
-      setSelectedPostId(candidatePosts[0].id)
+    if (targetUnits[0] && !targetUnits.some(o => o.id === selectedOrgId)) {
+      setSelectedOrgId(targetUnits[0].id)
     }
-  }, [candidatePosts, selectedPostId])
+  }, [targetUnits, selectedOrgId])
+
+  const unitWorkers = useMemo(() => {
+    if (!selectedOrgId) return []
+    const tree = orgSubtree(t.orgs, selectedOrgId)
+    return t.accounts.filter(a => a.status === "启用" && tree.has(a.orgId) && can(t, a.id, "dispose:execute"))
+  }, [t, selectedOrgId])
 
   const cleanLoc = cleanLocationPrefix(item.spatialUnit, item.locationDesc)
   const fullAddr = [t.meta.rootArea, item.spatialUnit, cleanLoc]
@@ -817,20 +829,32 @@ function AppWarnDetail({
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: 13.5, fontWeight: 800, color: "#312E81" }}>⚡ 掌上立案并派发（属地小循环）</span>
-                <span style={{ fontSize: 10.5, color: "#4F46E5", fontWeight: 700 }}>仅限本辖区岗位</span>
+                <span style={{ fontSize: 10.5, color: "#4F46E5", fontWeight: 700 }}>本单位认领池 / 可选到人</span>
               </div>
-              <div style={{ fontSize: 11.5, color: "#475569" }}>选择承接处置岗位：</div>
+              <div style={{ fontSize: 11.5, color: "#475569" }}>第 1 级：承办单位（本辖区收口）</div>
               <select
-                value={selectedPostId}
-                onChange={e => setSelectedPostId(e.target.value)}
+                value={selectedOrgId}
+                onChange={e => { setSelectedOrgId(e.target.value); setSelectedWorkerId("") }}
                 style={{ height: 36, borderRadius: 9, border: "1px solid #C7D2FE", padding: "0 10px", fontSize: 12, fontWeight: 700, color: "#111827", backgroundColor: "#FFFFFF" }}
               >
-                {candidatePosts.map(p => {
-                  const org = t.orgs.find(o => o.id === p.orgId)
-                  const workers = t.accounts.filter(a => a.postId === p.id && a.status === "启用").map(a => a.name).join("、")
+                {targetUnits.map(o => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}（动态可领 {unitWorkers.length} 人）
+                  </option>
+                ))}
+              </select>
+              <div style={{ fontSize: 11.5, color: "#475569" }}>第 2 级：指定处置人（选填）</div>
+              <select
+                value={selectedWorkerId}
+                onChange={e => setSelectedWorkerId(e.target.value)}
+                style={{ height: 36, borderRadius: 9, border: "1px solid #C7D2FE", padding: "0 10px", fontSize: 12, fontWeight: 700, color: "#111827", backgroundColor: "#FFFFFF" }}
+              >
+                <option value="">不指定（进本单位动态认领池抢单）</option>
+                {unitWorkers.map(w => {
+                  const wOrg = t.orgs.find(o => o.id === w.orgId)?.name ?? ""
                   return (
-                    <option key={p.id} value={p.id}>
-                      {org?.name ?? ""} · {p.name}{workers ? `（${workers}）` : ""}
+                    <option key={w.id} value={w.id}>
+                      直接指定：{w.name}{wOrg ? `（${wOrg}）` : ""}
                     </option>
                   )
                 })}
@@ -845,9 +869,9 @@ function AppWarnDetail({
               <div style={{ display: "flex", gap: 8 }}>
                 <button
                   type="button"
-                  disabled={!selectedPostId}
+                  disabled={!selectedOrgId}
                   onClick={() => {
-                    const res = act.appWarnDispatch(item.id, selectedPostId, dispatchNote)
+                    const res = act.appWarnDispatch(item.id, selectedOrgId, dispatchNote, selectedWorkerId || undefined)
                     if (res.ok) {
                       setDispatchOpen(false)
                       setDispatchToast(`✓ 已立案派发（案号 ${res.caseId}），一线人员 App 待处置已同步`)

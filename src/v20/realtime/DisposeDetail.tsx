@@ -6,9 +6,10 @@ import { useV20 } from "../store"
 import { fmtTime } from "../ui"
 import { T, withAlpha, Card, SectionLabel, ImageGallery, eventImage } from "../native"
 import {
-  currentOpenMs, slaStatus, handlerLabel, roundsLabel, orgName, postName, can,
+  currentOpenMs, slaStatus, handlerLabel, roundsLabel, orgName, can,
   fmtDur, slaFor, isOrgWide, isLocalLoopPath,
 } from "./shared"
+import { resolveDynamicUnitPool } from "../matching"
 import VoidApplyForm from "./VoidApplyForm"
 import CaseLocationMap, { DetailQueueStrip } from "./CaseLocationMap"
 
@@ -47,7 +48,7 @@ export default function DisposeDetail({
   onSelectCase?: (id: string) => void
   onActionDone?: (summary: string) => void
 }) {
-  const { t, me, act } = useV20()
+  const { t, me, myRole, act } = useV20()
   const meId = me?.id
   const cur = t.cases.find(x => x.id === c.id) ?? c
 
@@ -57,6 +58,18 @@ export default function DisposeDetail({
   const [returnOpen, setReturnOpen] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
   const [voidOpen, setVoidOpen] = useState(false)
+  const [assignUserId, setAssignUserId] = useState("")
+
+  const unitPool = useMemo(
+    () => resolveDynamicUnitPool(t, cur.orgId ?? "", cur.type, cur.spatialUnit),
+    [t, cur.orgId, cur.type, cur.spatialUnit],
+  )
+  const canInternalAssign =
+    (myRole?.actions.length ?? 0) === 0 ||
+    can(t, meId, "verify:local_close") ||
+    can(t, meId, "verify:apply_close") ||
+    can(t, meId, "dispose:return_accept") ||
+    can(t, meId, "accept:dispatch")
 
   useEffect(() => {
     setMediaMode("photo"); setPrintOpen(false); setVoidOpen(false); setReturnOpen(false); setReturnReason(""); setCoordNote("")
@@ -174,7 +187,7 @@ export default function DisposeDetail({
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 10 }}>
               {[
                 { k: "承办单位", v: orgName(t, cur.orgId) },
-                { k: "承接岗位", v: postName(t, cur.postId) },
+                { k: "派发方式", v: cur.dispatchMode === "DIRECT_USER" ? "直接指定到人" : "单位动态认领池" },
                 { k: "当前经办", v: handlerLabel(t, cur) },
                 { k: "处置轮次", v: roundsLabel(cur) },
               ].map(it => (
@@ -242,6 +255,45 @@ export default function DisposeDetail({
               <div style={{ fontWeight: 700, color: st.over ? T.red : st.warn ? T.amber : T.green, marginTop: 2 }}>{st.label}</div>
             </div>
           </div>
+
+          {canInternalAssign && unitPool.eligibleWorkers.length > 0 && (
+            <div style={{ padding: "10px 11px", borderRadius: 9, border: `1px solid ${T.border}`, backgroundColor: T.card2, display: "flex", flexDirection: "column", gap: 7 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <SectionLabel style={{ marginBottom: 0 }}>单位主管内部指派 / 改派经办人</SectionLabel>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <select
+                  value={assignUserId}
+                  onChange={e => setAssignUserId(e.target.value)}
+                  style={{ ...inputBox, height: 32, flex: 1, padding: "0 8px" }}
+                >
+                  <option value="">选择本单位/下辖社区人员…</option>
+                  {unitPool.eligibleWorkers.map(w => {
+                    const wOrg = t.orgs.find(o => o.id === w.orgId)?.name ?? ""
+                    return (
+                      <option key={w.id} value={w.id}>
+                        {w.name}{wOrg ? `（${wOrg}）` : ""}
+                      </option>
+                    )
+                  })}
+                </select>
+                <button
+                  type="button"
+                  disabled={!assignUserId}
+                  onClick={() => {
+                    if (!assignUserId) return
+                    const w = unitPool.eligibleWorkers.find(x => x.id === assignUserId)
+                    act.assignDisposeHandler(cur.id, assignUserId, meId)
+                    setAssignUserId("")
+                    onActionDone?.(`已将案件 #${cur.id} 指派给「${w?.name ?? "经办人"}」直接办理`)
+                  }}
+                  style={{ ...ghostBtn(T.primary, !assignUserId), width: 74, padding: "0 8px" }}
+                >
+                  确认指派
+                </button>
+              </div>
+            </div>
+          )}
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <SectionLabel style={{ marginBottom: 0 }}>跨部门协同备注</SectionLabel>
@@ -343,7 +395,7 @@ export default function DisposeDetail({
                         : cur.locationDesc,
                 },
                 { label: "承办单位", value: orgName(t, cur.orgId) },
-                { label: "承接岗位", value: postName(t, cur.postId) },
+                { label: "派发方式", value: cur.dispatchMode === "DIRECT_USER" ? `指定经办人（${handlerLabel(t, cur)}）` : "单位动态认领池" },
                 { label: "处置时限", value: `${slaFor(t, cur).disposal ?? "—"} 小时` },
               ].map(r => (
                 <div key={r.label} style={{ display: "flex", gap: 12, padding: "6px 0", borderBottom: "1px solid #e2e8f0", fontSize: 12 }}>

@@ -1,7 +1,7 @@
 // V2.0 三租户种子数据：东城城指（城市治理·含网格地图）/ 九华山景区（智慧景区·无网格通用地图）/ 江宁政数局（轻量直派·无网格通用地图）
 import type {
   V20State, TenantState, CaseRec, ClueRec, SourceRec, SlaSegment, TraceEntry, TenantTemplate,
-  OrgNode, RoleDef, Post, Account, Rule, SlaRow, ClaimRow, StdRow, CustomerRec, AppModuleId,
+  OrgNode, RoleDef, Post, Account, Rule, SlaRow, ClaimRow, StdRow, CustomerRec, AppModuleId, StatTabId,
 } from "./types"
 
 const H = 3600_000
@@ -40,53 +40,55 @@ const M = {
 const APP_MGR: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats"]
 const APP_TASK_ONLY: AppModuleId[] = ["app_task"]
 const APP_HYBRID: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats", "app_task"]
+const ALL_STAT_TABS: StatTabId[] = ["overview", "events", "process", "quality"]
+const ALL_CFG_PAGES: string[] = ["org", "role", "account", "workflow", "events", "claim"]
 
 function baseRoles(): RoleDef[] {
   return [
     {
       id: "r-acceptor", name: "区受理人", desc: "中心坐席：向 Agent 认领待受理件，核定立案信息并派发责任单位",
-      menus: [M.rt, M.arch], liveTabs: ["accept"], appModules: APP_MGR, configPages: [],
+      menus: [M.rt, M.arch], liveTabs: ["accept"], statTabs: [], appModules: APP_MGR, configPages: [],
       actions: ["accept:dispatch", "accept:void_apply"],
     },
     {
       id: "r-duty", name: "区值班长", desc: "中心值班主管：复核疑难受理工单、审批作废申请",
-      menus: [M.dash, M.rt, M.arch, M.stat], liveTabs: ["accept", "voidreview"], appModules: APP_MGR, configPages: [],
+      menus: [M.dash, M.rt, M.arch, M.stat], liveTabs: ["accept", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [],
       actions: ["accept:dispatch", "accept:review", "verify:approve_void"],
     },
     {
       id: "r-clue", name: "区有效审核人", desc: "中心坐席：审核全量识别线索有效性",
-      menus: [M.rt, M.arch], liveTabs: ["recognition"], appModules: APP_MGR, configPages: [],
+      menus: [M.rt, M.arch], liveTabs: ["recognition"], statTabs: [], appModules: APP_MGR, configPages: [],
       actions: ["clue:audit"],
     },
     {
       id: "r-unit", name: "单位一线处置人", desc: "街道/部门外勤网格员：App 端现场拍照处置反馈，Web 端支持退回/报作废",
-      menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [],
+      menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
       actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"],
     },
     {
       id: "r-unit-c", name: "社区一线处置人", desc: "社区外勤处置人员：App 端现场拍照处置反馈",
-      menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [],
+      menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
       actions: ["dispose:execute", "dispose:return_accept", "verify:self_check", "verify:supplement"],
     },
     {
       id: "r-leader", name: "街道负责人", desc: "街道综合主管：统筹本辖区在途调度、App 预警掌上派发、自核结案申请与属地闭环核查",
-      menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [],
+      menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [],
       actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"],
     },
     {
       id: "r-final", name: "区终审审核人", desc: "中心核查坐席：向 Agent 认领待核查/待作废件，比对多源影像终审裁定",
-      menus: [M.rt, M.arch, M.stat], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [],
+      menus: [M.rt, M.arch, M.stat], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [],
       actions: ["verify:approve_close", "verify:approve_void"],
     },
     {
       id: "r-field", name: "外场核查员", desc: "独立督察外勤：App 端接收核查任务，现场拍照实勘并执行核查上报",
-      menus: [M.rt, M.arch], liveTabs: ["verify"], appModules: APP_TASK_ONLY, configPages: [],
+      menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
       actions: ["verify:field_feedback"],
     },
     {
       id: "r-admin", name: "客户管理员", desc: "租户治理管理员：管理全量菜单、治理配置与态势督导（不直接参与办案闭环）",
-      menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR,
-      configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "eval"], actions: [],
+      menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR,
+      configPages: [...ALL_CFG_PAGES], actions: [],
     },
   ]
 }
@@ -107,7 +109,11 @@ export function seedDC(): TenantState {
     { id: "o-accept", name: "区中心受理科", type: "科室", parentId: "o-root" },
     { id: "o-yw", name: "永外街道", type: "街道", parentId: "o-root" },
     { id: "o-dhs", name: "东花市街道", type: "街道", parentId: "o-root" },
+    { id: "o-dhm", name: "东华门街道", type: "街道", parentId: "o-root" },
+    { id: "o-bxq", name: "北新桥街道", type: "街道", parentId: "o-root" },
     { id: "o-hw", name: "区环卫中心", type: "委办局", parentId: "o-root" },
+    { id: "o-cgw", name: "区城管委", type: "委办局", parentId: "o-root" },
+    { id: "o-yl", name: "区园林绿化局", type: "委办局", parentId: "o-root" },
     { id: "o-dxs", name: "东晓市社区", type: "社区", parentId: "o-yw" },
   ]
   const posts: Post[] = [
@@ -134,53 +140,15 @@ export function seedDC(): TenantState {
     { id: "u-linfeng", name: "林峰", phone: "13801000007", orgId: "o-accept", postId: "p-fin", status: "启用" },
     { id: "u-lichao", name: "李超", phone: "13801000008", orgId: "o-accept", postId: "p-fld", status: "启用" },
     { id: "u-wangqian", name: "王倩", phone: "13801000009", orgId: "o-root", postId: "p-adm", status: "启用" },
+    { id: "u-zhangqiang", name: "张强", phone: "13801000011", orgId: "o-hw", roleId: "r-unit", status: "启用" },
   ]
-  const rules: Rule[] = [
-    {
-      id: "rl-1", source: "摄像头识别",
-      event: { level: "minor", value: "垃圾满溢" },
-      events: [{ level: "minor", value: "垃圾满溢" }, { level: "minor", value: "生活垃圾" }],
-      area: "永外街道", path: "大循环", org: "o-yw",
-    },
-    {
-      id: "rl-2", source: "摄像头识别",
-      event: { level: "minor", value: "废弃家具设备" },
-      events: [{ level: "minor", value: "废弃家具设备" }],
-      area: "东城区", path: "大循环", org: "o-hw",
-    },
-    {
-      id: "rl-3", source: "摄像头识别",
-      event: { level: "minor", value: "机动车乱停放" },
-      events: [{ level: "minor", value: "机动车乱停放" }],
-      area: "东花市街道", path: "大循环", org: "o-dhs",
-    },
-    {
-      id: "rl-4", source: "摄像头识别",
-      event: { level: "major", value: "街面秩序" },
-      events: [{ level: "minor", value: "店外经营" }, { level: "minor", value: "流动摊贩" }],
-      area: "永外街道", path: "小循环", org: "auto_spatial",
-    },
-    {
-      id: "rl-5", source: "消防上报",
-      event: { level: "all" }, events: [{ level: "all" }],
-      area: "不限", path: "大循环", org: "auto_spatial",
-    },
-    {
-      id: "rl-6", source: "群众上报",
-      event: { level: "all" }, events: [{ level: "all" }],
-      area: "永外街道", path: "大循环", org: "o-yw",
-    },
-    {
-      id: "rl-7", source: "监督员上报",
-      event: { level: "all" }, events: [{ level: "all" }],
-      area: "不限", path: "大循环", org: "manual",
-    },
-  ]
+  // 默认基线全部收敛至事件办理规则（stds），例外规则表（rules）默认 0 条，供阶段二按重点区域/来源按需添加覆盖
+  const rules: Rule[] = []
   const slas: SlaRow[] = [
     { id: "sl-1", events: [{ level: "minor", value: "垃圾满溢" }, { level: "minor", value: "生活垃圾" }], disposal: "4", check: "2" },
-    { id: "sl-2", events: [{ level: "minor", value: "店外经营" }, { level: "minor", value: "流动摊贩" }], disposal: "4", check: "2" },
+    { id: "sl-2", events: [{ level: "minor", value: "店外经营" }, { level: "minor", value: "流动摊贩" }, { level: "minor", value: "共享单车占道" }], disposal: "4", check: "2" },
     { id: "sl-3", events: [{ level: "minor", value: "消防通道堵塞" }], disposal: "2", check: "1" },
-    { id: "sl-4", events: [{ level: "minor", value: "机动车乱停放" }], disposal: "24", check: "8" },
+    { id: "sl-4", events: [{ level: "minor", value: "机动车乱停放" }, { level: "minor", value: "废弃家具设备" }], disposal: "24", check: "8" },
     { id: "sl-5", events: [{ level: "minor", value: "绿地脏乱" }], disposal: "8", check: "" },
   ]
   const claims: ClaimRow[] = [
@@ -188,7 +156,7 @@ export function seedDC(): TenantState {
     { id: "check", todo: "待核查（结案终审池）", roleHint: "上级审核结案角色", count: 5, reclaimMinutes: 45, autoReclaim: true },
     { id: "void", todo: "待作废审核（作废裁定池）", roleHint: "上级审核作废角色", count: 3, reclaimMinutes: 60, autoReclaim: true },
   ]
-  const stds = stdRows([
+  const stds: StdRow[] = stdRows([
     ["市容环境", "垃圾满溢", "桶站垃圾满溢外溢超过桶容量 1/3，或散落地面超过 2㎡", "清运前、清运后同角度照片"],
     ["市容环境", "生活垃圾", "道路、胡同及公共区域散落袋装或暴露生活垃圾", "清理前、清理后同角度照片"],
     ["市容环境", "绿地脏乱", "绿地内垃圾滞留、暴露渣土未及时清理", "清理前、清理后现场照片"],
@@ -198,7 +166,11 @@ export function seedDC(): TenantState {
     ["街面秩序", "共享单车占道", "共享单车无序淤积占用盲道、人行道或路口通道", "规整清运前后对比照片"],
     ["道路与安全", "消防通道堵塞", "消防通道、疏散通道被车辆或杂物完全阻断", "清理前、清理后现场照片"],
     ["道路与安全", "机动车乱停放", "机动车未按规定停放，占压人行道或消防通道", "违停取证照、整改后照片"],
-  ])
+  ]).map((s) => ({
+    ...s,
+    defaultOrgSpec: s.minor === "废弃家具设备" ? "o-hw" : "auto_spatial",
+    defaultPath: s.minor === "消防通道堵塞" || s.minor === "机动车乱停放" || s.minor === "废弃家具设备" ? "大循环" : "小循环",
+  }))
 
   /* —— 预置演示案件：公共池默认在 Agent 待分配池中，坐席点击「向 Agent 认领」后进个人列表 —— */
   const cases: CaseRec[] = []
@@ -214,7 +186,7 @@ export function seedDC(): TenantState {
       ],
       source: "消防上报", type: { category: "道路与安全", major: "道路与安全", minor: "消防通道堵塞" },
       level: "严重", locationDesc: "沙子口路甲 8 号院西门消防通道", spatialUnit: "永外街道", gridName: "永外-01网格", path: "大循环",
-      status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: t,
+      status: "PENDING_ACCEPT", subStage: "ACCEPT_HANDLING", acceptorId: "u-zhaomin", acceptClaimedAt: Date.now(), createdAt: t,
       ruleNote: "命中规则：消防上报 × 全部事件 × 不限 → 默认承办：永外街道",
       suspectIds: ["DC-2026-8009"],
       sla: [seg("处置", "处置轮次1", t, null)],
@@ -587,6 +559,10 @@ export function seedDC(): TenantState {
     meta: { id: "dc", name: "东城区城市管理指挥中心", template: "city", rootArea: "东城区", spatialLabel: "负责的行政区", localClosedLabel: "街道闭环", hasSubArea: true, unitTerm: "街道", hasGridMap: true },
     orgs, roles, posts, accounts, rules, slas,
     defaultSla: { enabled: false, disposal: "24", check: "12" },
+    routingGates: {
+      forceCenterSources: ["监督员上报", "群众上报", "消防上报", "专项点位"],
+      enabledFastLoopAreas: ["永外街道", "东华门街道"],
+    },
     claims, stds, cases, clues, seq: 8016,
   }
 }
@@ -599,13 +575,13 @@ function mkCase(c: Partial<CaseRec> & Pick<CaseRec, "id" | "sources" | "source" 
 
 export function seedJHS(): TenantState {
   const roles: RoleDef[] = [
-    { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
-    { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
-    { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"] },
-    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控、App 预警掌上派发与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"] },
-    { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
-    { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场实勘核查上报", menus: [M.rt, M.arch], liveTabs: ["verify"], appModules: APP_TASK_ONLY, configPages: [], actions: ["verify:field_feedback"] },
-    { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "space", "eval"], actions: [] },
+    { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], statTabs: [], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
+    { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
+    { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"] },
+    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控、App 预警掌上派发与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"] },
+    { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
+    { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场实勘核查上报", menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["verify:field_feedback"] },
+    { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: [] },
   ]
   const orgs: OrgNode[] = [
     { id: "o-j-root", name: "九华山风景区管委会", type: "运营中心", parentId: null },
@@ -635,12 +611,7 @@ export function seedJHS(): TenantState {
     { id: "u-j-hanlei", name: "韩磊", phone: "13901000008", orgId: "o-j-root", postId: "p-j-fin", status: "启用" },
     { id: "u-j-zhengkai", name: "郑凯", phone: "13901000006", orgId: "o-j-root", postId: "p-j-fld", status: "启用" },
   ]
-  const rules: Rule[] = [
-    { id: "rl-j-1", source: "摄像头识别", event: { level: "major", value: "景区环卫" }, events: [{ level: "major", value: "景区环卫" }], area: "九华山全山", path: "大循环", org: "o-j-hw" },
-    { id: "rl-j-2", source: "摄像头识别", event: { level: "major", value: "游览秩序" }, events: [{ level: "major", value: "游览秩序" }], area: "九华山全山", path: "大循环", org: "o-j-zx" },
-    { id: "rl-j-3", source: "游客投诉上报", event: { level: "major", value: "设施安全" }, events: [{ level: "major", value: "设施安全" }], area: "九华山全山", path: "大循环", org: "o-j-gc" },
-    { id: "rl-j-4", source: "片区日常巡检", event: { level: "minor", value: "枯枝落叶堆积" }, events: [{ level: "minor", value: "枯枝落叶堆积" }], area: "九华山全山", path: "小循环", org: "o-j-hw" },
-  ]
+  const rules: Rule[] = []
   const slas: SlaRow[] = [
     { id: "sl-j-1", events: [{ level: "minor", value: "垃圾满溢" }], disposal: "3", check: "1.5" },
     { id: "sl-j-2", events: [{ level: "major", value: "游览秩序" }], disposal: "6", check: "3" },
@@ -652,12 +623,16 @@ export function seedJHS(): TenantState {
     { id: "check", todo: "待核查（中心终审池）", roleHint: "中心终审审核角色", count: 3, reclaimMinutes: 45, autoReclaim: true },
     { id: "void", todo: "待作废审核（作废裁定池）", roleHint: "上级审核作废角色", count: 3, reclaimMinutes: 60, autoReclaim: true },
   ]
-  const stds = stdRows([
+  const stds: StdRow[] = stdRows([
     ["景区环卫", "垃圾满溢", "游览线路垃圾桶满溢外溢，或散落影响通行", "清运前、清运后同角度照片"],
     ["景区环卫", "枯枝落叶堆积", "枯枝落叶堆积超 5㎡ 或阻塞游道", "清理前、清理后照片"],
     ["游览秩序", "店外经营", "景区商铺超出划定经营范围", "整改前、整改后照片"],
     ["设施安全", "栈道护栏破损", "栈道、护栏松动破损存在坠落风险", "围挡警示照、修复后照片"],
-  ])
+  ]).map((s) => ({
+    ...s,
+    defaultOrgSpec: s.major === "景区环卫" ? "o-j-hw" : s.major === "游览秩序" ? "o-j-zx" : "o-j-gc",
+    defaultPath: s.minor === "栈道护栏破损" ? "大循环" : "小循环",
+  }))
   const cases: CaseRec[] = [
     mkCase({
       id: "JHS-2026-1000", sources: [src("摄像头识别", "SRC-B198", [img("trash-during"), img("trash-before")], hAgo(0.8))],
@@ -665,7 +640,7 @@ export function seedJHS(): TenantState {
       level: "较重", locationDesc: "祇园寺山门广场东侧垃圾收集点", spatialUnit: "九华山全山", path: "大循环",
       camera: "祇园寺入口-01 相机", hasCoords: true,
       ruleNote: "命中规则：摄像头识别 × 大类·景区环卫 → 默认承办：环卫保洁部（无片区直管）",
-      status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: hAgo(0.8),
+      status: "PENDING_ACCEPT", subStage: "ACCEPT_HANDLING", acceptorId: "u-j-wugang", acceptClaimedAt: Date.now(), createdAt: hAgo(0.8),
       sla: [seg("处置", "处置轮次1", hAgo(0.8), null)],
       timeline: [trace(hAgo(0.8), "sys", "AI 相机", "识别上报入池", "祇园寺入口-01 相机")],
     }),
@@ -753,10 +728,10 @@ export function seedJHS(): TenantState {
 
 export function seedJN(): TenantState {
   const roles: RoleDef[] = [
-    { id: "r-n-acceptor", name: "中心受理员", desc: "向 Agent 认领待受理件，按相机所属行政街道派发责任单位（无网格图层）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept"], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:void_apply"] },
-    { id: "r-n-unit", name: "街道综合处置员", desc: "街道外勤处置：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:supplement"] },
-    { id: "r-n-final", name: "区核查终审员", desc: "向 Agent 认领待核查与作废审核件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
-    { id: "r-n-admin", name: "客户管理员", desc: "租户配置管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "verify", "voidreview"], appModules: APP_MGR, configPages: ["org", "post", "role", "account", "rule", "sla", "claim", "std", "space", "eval"], actions: [] },
+    { id: "r-n-acceptor", name: "中心受理员", desc: "向 Agent 认领待受理件，按相机所属行政街道派发责任单位（无网格图层）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:void_apply"] },
+    { id: "r-n-unit", name: "街道综合处置员", desc: "街道外勤处置：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:supplement"] },
+    { id: "r-n-final", name: "区核查终审员", desc: "向 Agent 认领待核查与作废审核件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
+    { id: "r-n-admin", name: "客户管理员", desc: "租户配置管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: [] },
   ]
   const orgs: OrgNode[] = [
     { id: "o-n-root", name: "江宁区政务服务数据管理局", type: "区", parentId: null },
@@ -871,22 +846,199 @@ function seedSuper(customers: CustomerRec[]): TenantState {
   }
 }
 
-export function buildTenant(template: TenantTemplate, id: string, name: string): TenantState {
+export function buildTenant(
+  template: TenantTemplate,
+  id: string,
+  name: string,
+  init?: Partial<CustomerRec>,
+): TenantState {
   const base = template === "scenic" ? seedJHS() : template === "light" ? seedJN() : seedDC()
-  return { ...base, meta: { ...base.meta, id, name, hasGridMap: false } }
+  const spatial = init?.spatialMode ?? (template === "scenic" ? "flat" : template === "light" ? "subarea" : "grid")
+  const hasSubArea = spatial !== "flat"
+  const hasGridMap = spatial === "grid"
+  const preset = init?.workflowPreset ?? (template === "scenic" ? "scenic_dual" : template === "light" ? "single_center" : "city_dual")
+
+  const workflows =
+    preset === "city_dual"
+      ? [
+          {
+            id: "wf-main",
+            name: "中心办理（区级大循环）",
+            loopPath: "大循环" as const,
+            entryMode: "center_accept" as const,
+            enableDutyReview: true,
+            verifyLevel: "two_stage_strict" as const,
+            enableFieldCheck: true,
+            enableStrictVoid: true,
+            kpiScope: "global_kpi" as const,
+            enabled: true,
+          },
+          {
+            id: "wf-fast",
+            name: "快速办理（属地小循环）",
+            loopPath: "小循环" as const,
+            entryMode: "auto_dispatch" as const,
+            verifyLevel: "local_single" as const,
+            kpiScope: "local_only" as const,
+            enabled: true,
+          },
+        ]
+      : preset === "scenic_dual"
+        ? [
+            {
+              id: "wf-main",
+              name: "中心重点督办",
+              loopPath: "大循环" as const,
+              entryMode: "center_accept" as const,
+              enableDutyReview: false,
+              verifyLevel: "center_single" as const,
+              enableFieldCheck: false,
+              enableStrictVoid: false,
+              kpiScope: "global_kpi" as const,
+              enabled: true,
+            },
+            {
+              id: "wf-fast",
+              name: "部门日常快处",
+              loopPath: "小循环" as const,
+              entryMode: "auto_dispatch" as const,
+              verifyLevel: "local_single" as const,
+              kpiScope: "global_kpi" as const,
+              enabled: true,
+            },
+          ]
+        : [
+            {
+              id: "wf-main",
+              name: "中心统一受理",
+              loopPath: "大循环" as const,
+              entryMode: "center_accept" as const,
+              enableDutyReview: false,
+              verifyLevel: "center_single" as const,
+              enableFieldCheck: false,
+              enableStrictVoid: false,
+              kpiScope: "global_kpi" as const,
+              enabled: true,
+            },
+            {
+              id: "wf-fast",
+              name: "快速办理",
+              loopPath: "小循环" as const,
+              entryMode: "auto_dispatch" as const,
+              verifyLevel: "local_single" as const,
+              kpiScope: "local_only" as const,
+              enabled: false,
+            },
+          ]
+
+  const allCatalog: [string, string, string, string][] = [
+    ["市容环境", "垃圾满溢", "桶站垃圾满溢外溢超过桶容量 1/3，或散落地面超过 2㎡", "清运前、清运后同角度照片"],
+    ["市容环境", "生活垃圾", "道路、胡同及公共区域散落袋装或暴露生活垃圾", "清理前、清理后同角度照片"],
+    ["市容环境", "绿地脏乱", "绿地内垃圾滞留、暴露渣土未及时清理", "清理前、清理后现场照片"],
+    ["市容环境", "废弃家具设备", "公共空间违规弃置大件旧家具、床垫或废弃设备", "清运前、清运后同角度照片"],
+    ["街面秩序", "店外经营", "沿街商铺超出门前经营线摆放商品或经营设施", "整改前、整改后同角度照片"],
+    ["街面秩序", "流动摊贩", "占用城市道路、广场等公共空间无照流动经营", "劝离前、劝离后现场照片"],
+    ["街面秩序", "共享单车占道", "共享单车无序淤积占用盲道、人行道或路口通道", "规整清运前后对比照片"],
+    ["道路与安全", "消防通道堵塞", "消防通道、疏散通道被车辆或杂物完全阻断", "清理前、清理后现场照片"],
+    ["道路与安全", "机动车乱停放", "机动车未按规定停放，占压人行道或消防通道", "违停取证照、整改后照片"],
+    ["景区环卫", "枯枝落叶堆积", "枯枝落叶堆积超 5㎡ 或阻塞游道", "清理前、清理后照片"],
+    ["设施安全", "栈道护栏破损", "栈道、护栏松动破损存在坠落风险", "围挡警示照、修复后照片"],
+  ]
+
+  let nextStds = base.stds
+  if (init?.subscribedMinors && init.subscribedMinors.length > 0) {
+    const picked = allCatalog.filter(([, mn]) => init.subscribedMinors!.includes(mn))
+    if (picked.length > 0) {
+      const firstDept = base.orgs.find(o => o.parentId !== null)?.id ?? "manual"
+      nextStds = stdRows(picked).map(s => ({
+        ...s,
+        defaultOrgSpec: hasSubArea ? "auto_spatial" : firstDept,
+        defaultPath: s.minor.includes("消防") || s.minor.includes("护栏") ? "大循环" : (preset === "single_center" ? "大循环" : "小循环"),
+      }))
+    }
+  }
+
+  return {
+    ...base,
+    meta: {
+      ...base.meta,
+      id,
+      name,
+      rootArea: name.replace(/(城市管理指挥中心|政务服务数据管理局|管委会)$/, "") || base.meta.rootArea,
+      hasSubArea,
+      hasGridMap,
+    },
+    stds: nextStds,
+    workflows,
+  }
 }
 
 export function buildInitialState(): V20State {
   const customers: CustomerRec[] = [
-    { id: "dc", name: "东城区城市管理指挥中心", template: "city", createdAt: hAgo(24 * 90) },
-    { id: "jhs", name: "九华山风景区管委会", template: "scenic", createdAt: hAgo(24 * 45) },
-    { id: "jn", name: "江宁区政务服务数据管理局", template: "light", createdAt: hAgo(24 * 20) },
+    {
+      id: "dc",
+      name: "东城区城市管理指挥中心",
+      template: "city",
+      createdAt: hAgo(24 * 90),
+      contactName: "王倩",
+      contactPhone: "13801000009",
+      city: "北京市",
+      cameraSource: "东城政务视频专网（GB28181）",
+      cameraScope: "北京市 / 东城区（全区 17 街道）",
+      expireDate: "2027-12-31",
+      adminName: "王倩",
+      status: "启用",
+      spatialMode: "grid",
+      workflowPreset: "city_dual",
+      subscribedMinors: [
+        "垃圾满溢", "生活垃圾", "绿地脏乱", "废弃家具设备", "建筑垃圾", "道路不洁",
+        "店外经营", "流动摊贩", "共享单车占道", "非机动车乱停", "违规户外广告", "道路施工",
+        "消防通道堵塞", "机动车乱停放", "道路积水",
+      ],
+      enabledMenus: ["dashboard", "realtime", "archive", "statistics", "workbench", "config"],
+    },
+    {
+      id: "jhs",
+      name: "九华山风景区管委会",
+      template: "scenic",
+      createdAt: hAgo(24 * 45),
+      contactName: "周涛",
+      contactPhone: "13901000000",
+      city: "池州市",
+      cameraSource: "景区高点+游道监控平台",
+      cameraScope: "安徽省 / 池州市 / 九华山风景区",
+      expireDate: "2027-06-30",
+      adminName: "周涛",
+      status: "启用",
+      spatialMode: "flat",
+      workflowPreset: "scenic_dual",
+      subscribedMinors: ["垃圾满溢", "枯枝落叶堆积", "生活垃圾", "店外经营", "流动摊贩", "栈道护栏破损", "人员聚集"],
+      enabledMenus: ["dashboard", "realtime", "archive", "statistics", "workbench", "config"],
+    },
+    {
+      id: "jn",
+      name: "江宁区政务服务数据管理局",
+      template: "light",
+      createdAt: hAgo(24 * 20),
+      contactName: "孙琳",
+      contactPhone: "13701000000",
+      city: "南京市",
+      cameraSource: "江宁雪亮工程共享平台",
+      cameraScope: "江苏省 / 南京市 / 江宁区",
+      expireDate: "2027-09-30",
+      adminName: "孙琳",
+      status: "启用",
+      spatialMode: "subarea",
+      workflowPreset: "single_center",
+      subscribedMinors: ["垃圾满溢", "店外经营", "消防通道堵塞"],
+      enabledMenus: ["dashboard", "realtime", "archive", "statistics", "workbench", "config"],
+    },
   ]
   return {
     rev: 1,
     tenants: { dc: seedDC(), jhs: seedJHS(), jn: seedJN(), seetime: seedSuper(customers) },
     currentTenantId: "dc",
-    webAccountId: "u-zhaomin",
+    webAccountId: "u-wangqian",
     appAccountId: "u-wanglei",
     appOpen: false,
     appFocusCaseId: null,

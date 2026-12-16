@@ -2,11 +2,14 @@
 // 内置三池 Agent 批次认领（待受理 / 待核查 / 待作废审核）、超时 T 自动回收重分与定向回流直达机制。
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import type {
-  Account, ActionCode, CaseRec, CloseResult, DisposeRound, LoopPath, MainStatus,
+  Account, ActionCode, CaseRec, CloseResult, CustomerRec, DisposeRound, LoopPath, MainStatus,
   MatchResult, Post, RoleDef, SlaSegment, SourceRec, TenantState, TenantTemplate, V20State, VerifyLog,
 } from "./types"
 import { buildInitialState, buildTenant } from "./seed"
-import { matchDispatchRule, orgSubtree, postCoversArea, postCoversEvent, resolvePost, ruleEventsOf } from "./matching"
+import {
+  accountCoversArea, accountCoversEvent, getWorkflowProfiles, matchDispatchRule, orgSubtree,
+  resolveAccountRole, resolveDynamicUnitPool, resolvePost, ruleEventsOf,
+} from "./matching"
 
 /* ───────────────────────── 基础工具 ───────────────────────── */
 
@@ -78,13 +81,11 @@ export function fmtDur(ms: number): string {
 
 export function accountRole(t: TenantState, accountId: string | undefined): RoleDef | undefined {
   const acc = t.accounts.find(a => a.id === accountId)
-  if (!acc) return undefined
-  const post = t.posts.find(p => p.id === acc.postId)
-  return t.roles.find(r => r.id === post?.roleId)
+  return resolveAccountRole(t, acc)
 }
 export function accountPost(t: TenantState, accountId: string | undefined): Post | undefined {
   const acc = t.accounts.find(a => a.id === accountId)
-  return t.posts.find(p => p.id === acc?.postId)
+  return acc?.postId ? t.posts.find(p => p.id === acc.postId) : undefined
 }
 export function accountOrgLabel(t: TenantState, accountId: string | undefined): string {
   const acc = t.accounts.find(a => a.id === accountId)
@@ -93,7 +94,7 @@ export function accountOrgLabel(t: TenantState, accountId: string | undefined): 
 export function accountTag(t: TenantState, accountId: string | undefined): string {
   const acc = t.accounts.find(a => a.id === accountId)
   if (!acc) return ""
-  return `${accountOrgLabel(t, accountId)} · ${accountPost(t, accountId)?.name ?? ""} · ${accountRole(t, accountId)?.name ?? ""}`
+  return `${accountOrgLabel(t, accountId)} · ${accountRole(t, accountId)?.name ?? "未绑角色"}`
 }
 export function can(t: TenantState, accountId: string | undefined, code: ActionCode): boolean {
   return accountRole(t, accountId)?.actions.includes(code) ?? false
@@ -105,11 +106,11 @@ export function tenantHasSelfCheck(t: TenantState): boolean {
   return t.roles.some(r => r.actions.includes("verify:self_check"))
 }
 
-/** 校验当前账号所属岗位是否覆盖该案件的事件类型与空间范围（用于 Agent 认领分配过滤） */
+/** 校验当前账号（直接角色+可选事件/空间收缩范围）是否覆盖该案件 */
 export function accountMatchesCaseScope(t: TenantState, accountId: string | undefined, c: CaseRec): boolean {
-  const post = accountPost(t, accountId)
-  if (!post) return false
-  return postCoversEvent(post, c.type) && postCoversArea(t, post, c.spatialUnit)
+  const acc = t.accounts.find(a => a.id === accountId)
+  if (!acc || acc.status !== "启用") return false
+  return accountCoversEvent(t, acc, c.type) && accountCoversArea(t, acc, c.spatialUnit)
 }
 
 export function isOrgWide(t: TenantState, orgId: string): boolean {
@@ -124,8 +125,12 @@ export function caseVisibleTo(t: TenantState, accountId: string | undefined, c: 
   if (c.mergedInto) return false
   const acc = t.accounts.find(a => a.id === accountId)
   if (!acc) return false
+  if (c.handlerId === acc.id) return true
   if (isOrgWide(t, acc.orgId)) return true
-  return orgSubtree(t.orgs, acc.orgId).has(c.orgId ?? "")
+  if (orgSubtree(t.orgs, acc.orgId).has(c.orgId ?? "")) return true
+  // 单位动态认领池向下覆盖：派单至上级街道/片区时，下属社区/班组具备对应事件与空间权限的人员可见并认领
+  if (c.orgId && orgSubtree(t.orgs, c.orgId).has(acc.orgId) && accountMatchesCaseScope(t, accountId, c)) return true
+  return false
 }
 export const inStatus = (c: CaseRec, st: MainStatus) => c.status === st && !c.mergedInto
 
@@ -191,14 +196,13 @@ export function refCheck(t: TenantState, kind: RefCheckKind, id: string): { ok: 
   const reasons: string[] = []
   if (kind === "org") {
     if (t.orgs.some(o => o.parentId === id)) reasons.push("存在下级组织")
-    if (t.posts.some(p => p.orgId === id)) reasons.push("被岗位引用")
     if (t.accounts.some(a => a.orgId === id)) reasons.push("被账号引用")
     if (t.cases.some(c => c.orgId === id && live(c))) reasons.push("存在在途案件")
   } else if (kind === "post") {
     if (t.accounts.some(a => a.postId === id)) reasons.push("被账号引用")
     if (t.cases.some(c => c.postId === id && live(c))) reasons.push("存在在途案件")
   } else if (kind === "role") {
-    if (t.posts.some(p => p.roleId === id)) reasons.push("被岗位引用")
+    if (t.accounts.some(a => resolveAccountRole(t, a)?.id === id)) reasons.push("被账号引用")
   } else if (kind === "standard") {
     const std = t.stds.find(x => x.id === id)
     if (std) {
@@ -214,10 +218,7 @@ export function refCheck(t: TenantState, kind: RefCheckKind, id: string): { ok: 
 export function casesInScope(t: TenantState, accountId: string | undefined): CaseRec[] {
   const acc = t.accounts.find(a => a.id === accountId)
   if (!acc) return []
-  const cs = t.cases.filter(c => caseVisibleTo(t, accountId, c))
-  if (isOrgWide(t, acc.orgId)) return cs
-  const scope = orgSubtree(t.orgs, acc.orgId)
-  return cs.filter(c => scope.has(c.orgId ?? ""))
+  return t.cases.filter(c => caseVisibleTo(t, accountId, c))
 }
 
 export function workbenchGuard(t: TenantState, accountId: string | undefined, query: string): { allowed: boolean; message?: string } {
@@ -398,7 +399,8 @@ function makeActions(mut: Mut) {
             } else if (c.handlerId) {
               s.appAccountId = c.handlerId
             } else if (c.orgId) {
-              const u = t.accounts.find(a => a.status === "启用" && a.orgId === c.orgId && can(t, a.id, "dispose:execute"))?.id
+              const pool = resolveDynamicUnitPool(t, c.orgId, c.type, c.spatialUnit)
+              const u = pool.eligibleWorkers[0]?.id ?? t.accounts.find(a => a.status === "启用" && orgSubtree(t.orgs, c.orgId!).has(a.orgId) && can(t, a.id, "dispose:execute"))?.id
               if (u) s.appAccountId = u
             }
           }
@@ -411,16 +413,46 @@ function makeActions(mut: Mut) {
       mut(s => { Object.assign(s, buildInitialState()) })
     },
 
-    createCustomer(name: string, template: TenantTemplate): string {
+    createCustomer(name: string, template: TenantTemplate, extra?: Partial<CustomerRec>): string {
       let newId = ""
       mut(s => {
         const id = `t${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
-        s.tenants[id] = buildTenant(template, id, name)
+        s.tenants[id] = buildTenant(template, id, name, extra)
         const sup = s.tenants["seetime"]
-        if (sup) sup.customers = [...(sup.customers ?? []), { id, name, template, createdAt: Date.now() }]
+        const rec: CustomerRec = {
+          id,
+          name,
+          template,
+          createdAt: Date.now(),
+          status: "启用",
+          ...extra,
+        }
+        if (sup) sup.customers = [rec, ...(sup.customers ?? [])]
         newId = id
       })
       return newId
+    },
+
+    updateCustomer(id: string, patch: Partial<CustomerRec>) {
+      mut(s => {
+        const sup = s.tenants["seetime"]
+        if (sup && sup.customers) {
+          const target = sup.customers.find(c => c.id === id)
+          if (target) Object.assign(target, patch)
+        }
+        const ten = s.tenants[id]
+        if (ten && patch.name) ten.meta.name = patch.name
+      })
+    },
+
+    toggleCustomerStatus(id: string) {
+      mut(s => {
+        const sup = s.tenants["seetime"]
+        const target = sup?.customers?.find(c => c.id === id)
+        if (target) {
+          target.status = target.status === "停用" ? "启用" : "停用"
+        }
+      })
     },
 
     editConfig(fn: (t: TenantState) => void) {
@@ -446,17 +478,21 @@ function makeActions(mut: Mut) {
             }
           }
         }
+        // 若当前 Web 登录账号被停用或删除，自动切至可用账号
+        const curWeb = t.accounts.find(a => a.id === s.webAccountId)
+        if (!curWeb || curWeb.status === "停用") {
+          s.webAccountId = defaultWebAccount(t)
+        }
       })
     },
-
-    /* —— 全量识别 —— */
     clueValid(clueId: string) {
       mut(s => {
         const t = T(s), cl = t.clues.find(x => x.id === clueId)
         if (!cl || cl.status !== "待审核") return
         const m = matchDispatchRule(t, "摄像头识别", { category: cl.major, major: cl.major, minor: cl.minor }, cl.spatialUnit)
         const id = takeCaseNo(t)
-        const c = blankCase(id, t, "摄像头识别", { category: cl.major, major: cl.major, minor: cl.minor }, "一般", cl.locationDesc, cl.spatialUnit, m, cl.imgs)
+        const locFallback = cl.locationDesc?.trim() || cl.camera || t.meta.rootArea
+        const c = blankCase(id, t, "摄像头识别", { category: cl.major, major: cl.major, minor: cl.minor }, "一般", locFallback, cl.spatialUnit, m, cl.imgs)
         applyMatch(c, m, t)
         if (cl.camera) c.camera = cl.camera
         t.cases.push(c)
@@ -693,9 +729,19 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_ACCEPT" || !reason.trim() || !can(t, s.webAccountId, "accept:void_apply")) return
-        c.voidOrigin = "FROM_ACCEPT"; c.voidApplicantId = s.webAccountId; c.voidReason = reason
+        const mainWf = getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
+        c.voidOrigin = repeatMainNo?.trim() ? "FROM_REPEAT" : "FROM_ACCEPT"
+        c.voidApplicantId = s.webAccountId
+        c.voidReason = reason
         c.voidReviewerId = undefined; c.voidClaimedAt = undefined
         if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
+        if (mainWf?.enableStrictVoid === false) {
+          c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "VOIDED"
+          c.endedAt = Date.now(); c.endedById = s.webAccountId; c.acceptClaimedAt = undefined
+          closeOpenSegs(c)
+          addTrace(c, t, s.webAccountId, "直接作废归档（进档案·作废）", reason.trim())
+          return
+        }
         c.subStage = "ACCEPT_VOID_REVIEW"
         addTrace(c, t, s.webAccountId, "受理时申请作废", `${reason.trim()}${repeatMainNo?.trim() ? `（关联保留主案 ${repeatMainNo.trim()}）` : ""}（进入 Agent 待作废审核池）`)
       })
@@ -704,11 +750,21 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.status !== "PENDING_VERIFY" || c.subStage !== "VERIFY_DISTRICT_CLOSE" || !reason.trim()) return
-        c.prevVerifyReviewerId = c.verifyReviewerId ?? byId
-        c.subStage = "VERIFY_VOID_REVIEW"
-        c.voidOrigin = "FROM_CLOSE_REVIEW"; c.voidApplicantId = byId; c.voidReason = reason
+        const mainWf = getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
+        c.voidOrigin = repeatMainNo?.trim() ? "FROM_REPEAT" : "FROM_CLOSE_REVIEW"
+        c.voidApplicantId = byId
+        c.voidReason = reason
         c.voidReviewerId = undefined; c.voidClaimedAt = undefined
         if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
+        if (mainWf?.enableStrictVoid === false) {
+          c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "VOIDED"
+          c.endedAt = Date.now(); c.endedById = byId; c.verifyClaimedAt = undefined
+          closeOpenSegs(c)
+          addTrace(c, t, byId, "直接作废归档（进档案·作废）", reason.trim())
+          return
+        }
+        c.prevVerifyReviewerId = c.verifyReviewerId ?? byId
+        c.subStage = "VERIFY_VOID_REVIEW"
         const seg = c.sla.find(x => x.kind === "核查" && !x.end)
         if (seg) seg.pausedBy = "作废审核"
         addTrace(c, t, byId, "申请作废（审结案阶段）", `${reason.trim()}（进入 Agent 待作废审核池）`)
@@ -914,11 +970,11 @@ function makeActions(mut: Mut) {
       })
       return out
     },
-    /** 确认立案并派发（支持同时附带预填核改项一并落库！） */
+    /** 确认立案并派发（两级级联：第 1 级必选承办单位 → 第 2 级可选指定处置人；不指定人进单位动态认领池） */
     dispatchCase(
       caseId: string,
       orgId: string,
-      patch?: { level?: CaseRec["level"]; locationDesc?: string; minor?: string; note?: string; postId?: string },
+      patch?: { level?: CaseRec["level"]; locationDesc?: string; minor?: string; note?: string; postId?: string; handlerId?: string },
     ) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
@@ -934,24 +990,44 @@ function makeActions(mut: Mut) {
           if (edits.length) addTrace(c, t, s.webAccountId, "核定立案信息", edits.join(" / "))
         }
         const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
-        const resolved = resolvePost(t, orgId, c.type, c.spatialUnit)
-        const chosenPostObj = patch?.postId ? t.posts.find(p => p.id === patch.postId) : undefined
-        const finalPostId = chosenPostObj ? chosenPostObj.id : resolved.postId
-        const finalPostName = chosenPostObj ? chosenPostObj.name : resolved.post
         const path: LoopPath = m.status === "MATCHED" && m.org === orgId ? m.path : "大循环"
-        c.orgId = orgId; c.postId = finalPostId; c.path = path
+        const chosenHandler = patch?.handlerId ? t.accounts.find(a => a.id === patch.handlerId && a.status === "启用") : undefined
+        c.orgId = orgId; c.postId = patch?.postId; c.path = path
         c.acceptClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
-        // 轻量直派租户若单位仅 1 名处置人，可直接派到人进入 DISPOSE_DOING
-        const execAccs = t.accounts.filter(a => a.status === "启用" && a.orgId === orgId && can(t, a.id, "dispose:execute"))
-        if (t.meta.template === "light" && execAccs.length === 1) {
-          c.handlerId = execAccs[0].id
+        if (chosenHandler) {
+          c.dispatchMode = "DIRECT_USER"
+          c.handlerId = chosenHandler.id
+          c.assigneeOrgId = chosenHandler.orgId
           c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_DOING"
         } else {
+          c.dispatchMode = "ORG_POOL"
+          c.handlerId = undefined
+          c.assigneeOrgId = undefined
           c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
         }
         if (!c.sla.some(x => x.kind === "处置" && x.end === null)) openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
+        const orgLabel = t.orgs.find(o => o.id === orgId)?.name ?? orgId
+        const targetLabel = chosenHandler
+          ? `${orgLabel} · 指定处置人：${chosenHandler.name}`
+          : `${orgLabel}`
         const noteTail = patch?.note?.trim() ? `（派发备注：${patch.note.trim()}）` : ""
-        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派属地闭环" : "确认立案并派发", `${t.orgs.find(o => o.id === orgId)?.name ?? orgId} · ${finalPostName}${noteTail}`)
+        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派属地闭环" : "确认立案并派发", `${targetLabel}${noteTail}`)
+      })
+    },
+
+    /** 单位/部门主管在待处置环节直接指派或改派本单位（含下属社区/班组）具体经办人 */
+    assignDisposeHandler(caseId: string, handlerId: string, byId?: string) {
+      mut(s => {
+        const t = T(s), c = caseOf(t, caseId)
+        const actorId = byId ?? s.webAccountId
+        const worker = t.accounts.find(a => a.id === handlerId && a.status === "启用")
+        if (!c || c.status !== "PENDING_DISPOSE" || !worker) return
+        c.handlerId = worker.id
+        c.assigneeOrgId = worker.orgId
+        c.dispatchMode = "DIRECT_USER"
+        c.subStage = "DISPOSE_DOING"
+        const workerOrg = t.orgs.find(o => o.id === worker.orgId)?.name ?? ""
+        addTrace(c, t, actorId, "单位主管内部指派经办人", `已指派 ${worker.name}${workerOrg ? `（${workerOrg}）` : ""} 直接办理`)
       })
     },
 
@@ -993,8 +1069,8 @@ function makeActions(mut: Mut) {
       return createdId
     },
 
-    /** App 端预警中心「掌上立案派发」（仅拥有 app:warn_dispatch 权限且事件处于『发生中』未立案时允许，自动走属地小循环） */
-    appWarnDispatch(targetId: string, postId: string, note?: string): { ok: boolean; caseId?: string; reason?: string } {
+    /** App 端预警中心「掌上立案派发」（两级级联：默认派入本单位动态认领池，或可选指定本单位及下属社区处置人） */
+    appWarnDispatch(targetId: string, targetOrgOrPostId: string, note?: string, handlerId?: string): { ok: boolean; caseId?: string; reason?: string } {
       let res: { ok: boolean; caseId?: string; reason?: string } = { ok: false, reason: "派发失败" }
       mut(s => {
         const t = T(s)
@@ -1003,12 +1079,15 @@ function makeActions(mut: Mut) {
           res = { ok: false, reason: "当前账号无掌上预警派发权限" }
           return
         }
-        const post = t.posts.find(p => p.id === postId)
-        const org = t.orgs.find(o => o.id === post?.orgId)
-        if (!post || !org) {
-          res = { ok: false, reason: "未找到目标承接岗位" }
+        const directOrg = t.orgs.find(o => o.id === targetOrgOrPostId)
+        const legacyPost = !directOrg ? t.posts.find(p => p.id === targetOrgOrPostId) : undefined
+        const org = directOrg ?? t.orgs.find(o => o.id === legacyPost?.orgId)
+        if (!org) {
+          res = { ok: false, reason: "未找到目标承办单位" }
           return
         }
+        const worker = handlerId ? t.accounts.find(a => a.id === handlerId && a.status === "启用") : undefined
+        const targetText = worker ? `${org.name} · 指定经办人：${worker.name}` : `${org.name} · 单位动态认领池`
         // 支持对「待审线索 CL-*」或「未派出的待受理案件」直接发起属地掌上立案派发
         const clue = t.clues.find(cl => cl.id === targetId)
         if (clue) {
@@ -1029,12 +1108,14 @@ function makeActions(mut: Mut) {
           c.sceneState = "发生中"
           c.path = "小循环"
           c.status = "PENDING_DISPOSE"
-          c.subStage = "DISPOSE_WAIT_CLAIM"
+          c.subStage = worker ? "DISPOSE_DOING" : "DISPOSE_WAIT_CLAIM"
+          c.dispatchMode = worker ? "DIRECT_USER" : "ORG_POOL"
+          c.handlerId = worker?.id
+          c.assigneeOrgId = worker?.orgId
           c.acceptorId = byId
           c.orgId = org.id
-          c.postId = post.id
           openSeg(c, "处置", "处置轮次1")
-          addTrace(c, t, byId, "App 预警掌上立案派发", `属地小循环派发至 ${org.name} · ${post.name}${note?.trim() ? `（要求：${note.trim()}）` : ""}`)
+          addTrace(c, t, byId, "App 预警掌上立案派发", `属地小循环派发至 ${targetText}${note?.trim() ? `（要求：${note.trim()}）` : ""}`)
           if (note?.trim()) {
             c.coordNotes.push({ id: uid("cn"), by: byId, org: org.name, note: `掌上派发要求：${note.trim()}`, at: Date.now() })
           }
@@ -1061,13 +1142,15 @@ function makeActions(mut: Mut) {
         }
         c.path = "小循环"
         c.status = "PENDING_DISPOSE"
-        c.subStage = "DISPOSE_WAIT_CLAIM"
+        c.subStage = worker ? "DISPOSE_DOING" : "DISPOSE_WAIT_CLAIM"
+        c.dispatchMode = worker ? "DIRECT_USER" : "ORG_POOL"
+        c.handlerId = worker?.id
+        c.assigneeOrgId = worker?.orgId
         c.acceptorId = byId
         c.acceptClaimedAt = undefined
         c.orgId = org.id
-        c.postId = post.id
         openSeg(c, "处置", "处置轮次1")
-        addTrace(c, t, byId, "App 预警掌上立案派发", `属地小循环派发至 ${org.name} · ${post.name}${note?.trim() ? `（要求：${note.trim()}）` : ""}`)
+        addTrace(c, t, byId, "App 预警掌上立案派发", `属地小循环派发至 ${targetText}${note?.trim() ? `（要求：${note.trim()}）` : ""}`)
         if (note?.trim()) {
           c.coordNotes.push({ id: uid("cn"), by: byId, org: org.name, note: `掌上派发要求：${note.trim()}`, at: Date.now() })
         }
@@ -1116,16 +1199,17 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "DISPOSE_WAIT_CLAIM" || !can(t, byId, "dispose:execute")) return
-        c.handlerId = byId; c.subStage = "DISPOSE_DOING"
-        addTrace(c, t, byId, "App 认领任务", "现场处置中")
+        const worker = t.accounts.find(a => a.id === byId)
+        c.handlerId = byId; c.assigneeOrgId = worker?.orgId; c.subStage = "DISPOSE_DOING"
+        addTrace(c, t, byId, "App 认领任务", `单位动态认领池抢单成功${worker ? `（${t.orgs.find(o => o.id === worker.orgId)?.name ?? ""}）` : ""}`)
       })
     },
     cancelDisposeClaim(caseId: string, byId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "DISPOSE_DOING" || c.handlerId !== byId) return
-        c.handlerId = undefined; c.subStage = "DISPOSE_WAIT_CLAIM"
-        addTrace(c, t, byId, "取消认领", "放回本单位待认领池")
+        c.handlerId = undefined; c.assigneeOrgId = undefined; c.subStage = "DISPOSE_WAIT_CLAIM"
+        addTrace(c, t, byId, "取消认领", "放回本单位动态认领池")
       })
     },
     addCoord(caseId: string, byId: string, note: string) {
@@ -1149,9 +1233,23 @@ function makeActions(mut: Mut) {
         c.disposeRounds = c.rounds.length
         closeOpenSegs(c)
         addTrace(c, t, byId, "App 现场处置反馈", `第 ${round.round} 轮处置：${note.trim()}`)
+        const wfs = getWorkflowProfiles(t)
+        const mainWf = wfs.find(w => w.loopPath === "大循环") ?? wfs[0]
+        const fastWf = wfs.find(w => w.loopPath === "小循环")
         if (c.path === "小循环") {
-          c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_LOCAL_LOOP"
-        } else if (tenantHasSelfCheck(t) && t.accounts.some(a => a.orgId === c.orgId && can(t, a.id, "verify:self_check"))) {
+          if (fastWf?.verifyLevel === "zero") {
+            c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "LOCAL_CLOSED"
+            c.endedAt = Date.now(); c.endedById = byId
+            addTrace(c, t, byId, `处置提交自动结案（进档案·${t.meta.localClosedLabel}）`, "")
+          } else {
+            c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_LOCAL_LOOP"
+          }
+        } else if (
+          mainWf?.verifyLevel === "two_stage_strict" &&
+          tenantHasSelfCheck(t) &&
+          c.orgId &&
+          t.accounts.some(a => orgSubtree(t.orgs, c.orgId!).has(a.orgId) && can(t, a.id, "verify:self_check"))
+        ) {
           c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_UNIT_SELF"
           openSeg(c, "核查", "单位自核")
         } else {
@@ -1181,12 +1279,20 @@ function makeActions(mut: Mut) {
         if (!c || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage) || !reason.trim()) return
         if (!can(t, byId, "dispose:void_apply")) return
         closeOpenSegs(c)
+        const mainWf = getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
+        c.voidOrigin = repeatMainNo?.trim() ? "FROM_REPEAT" : "FROM_DISPOSE"
+        c.voidApplicantId = byId; c.voidReason = reason
+        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
+        if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
+        if (mainWf?.enableStrictVoid === false) {
+          c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "VOIDED"
+          c.endedAt = Date.now(); c.endedById = byId
+          addTrace(c, t, byId, "直接作废归档（进档案·作废）", reason.trim())
+          return
+        }
         const last = c.sla[c.sla.length - 1]
         if (last) last.pausedBy = "作废审核"
         c.status = "PENDING_VERIFY"; c.subStage = "VERIFY_VOID_REVIEW"
-        c.voidOrigin = "FROM_DISPOSE"; c.voidApplicantId = byId; c.voidReason = reason
-        c.voidReviewerId = undefined; c.voidClaimedAt = undefined
-        if (repeatMainNo?.trim()) c.repeatMainNo = repeatMainNo.trim()
         addTrace(c, t, byId, "无法处置申请作废", `${reason.trim()}（暂停处置计时，进入 Agent 待作废审核池）`)
       })
     },
@@ -1377,7 +1483,8 @@ function makeActions(mut: Mut) {
             const type = { category: cl.category, major: cl.major, minor: cl.minor }
             const m = matchDispatchRule(t, "摄像头识别", type, cl.spatialUnit)
             const cid = takeCaseNo(t)
-            const c = blankCase(cid, t, "摄像头识别", type, "一般", cl.locationDesc, cl.spatialUnit, m, cl.imgs)
+            const locFallback = cl.locationDesc?.trim() || cl.camera || t.meta.rootArea
+            const c = blankCase(cid, t, "摄像头识别", type, "一般", locFallback, cl.spatialUnit, m, cl.imgs)
             c.camera = cl.camera; c.hasCoords = true; c.sceneState = "发生中"
             applyMatch(c, m, t)
             addTrace(c, t, s.webAccountId, "AI 高置信批量采纳判有效", `线索 ${cl.id} 经人工一键采纳 AI 初筛结论进入流转`)
@@ -1398,15 +1505,17 @@ function makeActions(mut: Mut) {
           const c = caseOf(t, id)
           if (!c || c.subStage !== "ACCEPT_HANDLING" || c.acceptorId !== s.webAccountId) continue
           const m = matchDispatchRule(t, c.source, c.type, c.spatialUnit)
-          if (m.status !== "MATCHED" || !m.org || m.org === "manual") continue
-          const resolved = resolvePost(t, m.org, c.type, c.spatialUnit)
-          c.orgId = m.org
-          c.postId = resolved.postId
+          const targetOrg = m.org
+          if (!targetOrg || targetOrg === "manual") continue
+          const pool = resolveDynamicUnitPool(t, targetOrg, c.type, c.spatialUnit)
+          c.orgId = targetOrg
+          c.postId = undefined
+          c.dispatchMode = "ORG_POOL"
           c.path = m.path
           c.acceptClaimedAt = undefined; c.isReflow = undefined; c.reflowLabel = undefined
           c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
           if (!c.sla.some(x => x.kind === "处置" && x.end === null)) openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
-          addTrace(c, t, s.webAccountId, "AI 高置信批量采纳派发", `${t.orgs.find(o => o.id === m.org)?.name ?? m.org} · ${resolved.post}`)
+          addTrace(c, t, s.webAccountId, "AI 高置信批量采纳派发", `${t.orgs.find(o => o.id === targetOrg)?.name ?? targetOrg} · 单位动态认领池（${pool.eligibleWorkers.length}人可领）`)
           count++
         }
       })
@@ -1474,7 +1583,13 @@ function findFinalReviewer(t: TenantState): string | undefined {
   return t.accounts.find(a => a.status === "启用" && can(t, a.id, "verify:approve_close"))?.id
 }
 function defaultWebAccount(t: TenantState): string {
-  return t.accounts.find(a => a.status === "启用" && can(t, a.id, "accept:dispatch"))?.id ?? t.accounts[0]?.id ?? ""
+  return (
+    t.accounts.find(a => a.status === "启用" && resolveAccountRole(t, a)?.menus.includes("config"))?.id ??
+    t.accounts.find(a => a.status === "启用" && can(t, a.id, "accept:dispatch"))?.id ??
+    t.accounts.find(a => a.status === "启用")?.id ??
+    t.accounts[0]?.id ??
+    ""
+  )
 }
 function defaultAppAccount(t: TenantState): string {
   return t.accounts.find(a => a.status === "启用" && can(t, a.id, "dispose:execute"))?.id ?? t.accounts[0]?.id ?? ""
@@ -1500,15 +1615,14 @@ function blankCase(
 function applyMatch(c: CaseRec, m: MatchResult, t: TenantState) {
   c.ruleNote = m.ruleSummary
   if (m.status === "MATCHED" && m.path === "小循环" && m.org && m.org !== "manual") {
-    const { post, postId } = resolvePost(t, m.org, c.type, c.spatialUnit)
-    c.orgId = m.org; c.postId = postId
+    c.orgId = m.org; c.dispatchMode = "ORG_POOL"
     c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
     openSeg(c, "处置", "处置轮次1")
-    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "规则引擎", action: "直派属地闭环", detail: `${t.orgs.find(o => o.id === m.org)?.name} · ${post}` })
+    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "分流引擎", action: "直派属地闭环", detail: `${t.orgs.find(o => o.id === m.org)?.name ?? m.org} · 单位动态认领池` })
   } else {
     c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
     openSeg(c, "处置", "处置轮次1")
-    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "规则引擎", action: "进入 Agent 待受理池", detail: m.ruleSummary })
+    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "分流引擎", action: "进入 Agent 待受理池", detail: m.ruleSummary })
   }
 }
 
@@ -1531,7 +1645,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_store_rev6"
+export const STORE_KEY = "seetime_v20_release_20261216"
 
 function loadInitial(): V20State {
   try {

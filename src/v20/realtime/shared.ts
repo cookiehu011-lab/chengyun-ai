@@ -3,7 +3,7 @@ import { useMemo } from "react"
 import type { CaseRec, TenantState, SubStage, MainStatus } from "../types"
 import { SUBSTAGE_LABEL, STATUS_LABEL } from "../types"
 import {
-  fmtDur, isOverdue, accountOrgLabel, accountTag, can as canAction,
+  fmtDur, isOverdue, accountOrgLabel, accountRole, accountTag, can as canAction,
   tenantHasAction, tenantHasSelfCheck, caseVisibleTo, inStatus,
   agentPool, slaFor, isOrgWide, slaSummary,
   claimConfigOf, claimableCasesInPool, claimRemainingMs, accountMatchesCaseScope,
@@ -72,8 +72,8 @@ export function handlerLabel(t: TenantState, c: CaseRec): string {
     return n ? `${n} 作废审核中` : "在 Agent 待作废池 · 待认领"
   }
   if (c.subStage === "DISPOSE_WAIT_CLAIM") {
-    const p = c.postId ? t.posts.find(x => x.id === c.postId)?.name ?? "" : ""
-    return p ? `${p} · 待 App 认领` : "待 App 端认领"
+    const o = c.orgId ? t.orgs.find(x => x.id === c.orgId)?.name ?? "" : ""
+    return o ? `${o}动态池 · 待认领` : "单位动态认领池 · 待认领"
   }
   if (c.subStage === "DISPOSE_DOING") {
     const n = c.handlerId ? t.accounts.find(a => a.id === c.handlerId)?.name ?? "" : ""
@@ -148,6 +148,11 @@ export function myTabTodoCases(
   const acc = t.accounts.find(a => a.id === accountId)
   if (!acc) return []
   const liveCases = t.cases.filter(c => !c.mergedInto && c.subStage !== "ENDED_ARCHIVE" && caseVisibleTo(t, accountId, c))
+  const isSupervisorView = (accountRole(t, accountId)?.actions.length ?? 0) === 0
+
+  if (isSupervisorView) {
+    return liveCases.filter(c => listTabOf(c) === tab)
+  }
 
   if (tab === "accept") {
     return liveCases.filter(c =>

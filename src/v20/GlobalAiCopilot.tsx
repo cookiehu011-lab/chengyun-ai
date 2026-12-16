@@ -59,7 +59,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     const pendingVerify = active.filter(c => c.status === "PENDING_VERIFY")
     const overdueList = active.filter(c => isOverdue(t, c))
     const returnedList = active.filter(c => c.returnedCount > 0 || c.subStage === "VERIFY_WAIT_SUPPLEMENT")
-    const highConfVerify = pendingVerify.filter(c => c.subStage === "VERIFY_DISTRICT_CLOSE" || c.subStage === "VERIFY_SELF_CHECK")
+    const highConfVerify = pendingVerify.filter(c => c.subStage === "VERIFY_DISTRICT_CLOSE" || c.subStage === "VERIFY_UNIT_SELF")
     const pendingClues = t.clues.filter(cl => cl.status === "待审核")
     const smallLoop = valid.filter(c => c.path === "小循环").length
     const bigLoop = valid.filter(c => c.path === "大循环").length

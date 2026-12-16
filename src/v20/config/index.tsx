@@ -5,6 +5,8 @@ import type {
   ActionCode,
   AppModuleId,
   ClaimRow,
+  ConfigPageId,
+  CustomerRec,
   EventRef,
   LiveTabId,
   LoopPath,
@@ -13,18 +15,31 @@ import type {
   OrgType,
   RoleDef,
   SlaRow,
+  SpatialTier,
+  StatTabId,
   StdRow,
   TenantState,
   TenantTemplate,
+  WorkflowInitPreset,
+  WorkflowProfile,
 } from "../types"
 import {
   enumDestScenarios,
   eventLabel,
+  getRoutingGates,
+  getWorkflowProfiles,
   matchDispatchRule,
   orgSubtree,
+  resolveAccountAreas,
+  resolveAccountEvents,
+  resolveAccountRole,
+  resolveDynamicUnitPool,
+  resolveRuleOrg,
+  resolveStdRouting,
   ruleEventsLabel,
   ruleEventsOf,
   ruleOrgDisplay,
+  visibleActionCodesForTenant,
 } from "../matching"
 import { S, Chip, ConfirmModal, Drawer, Switch } from "../../modules/gc/engine"
 
@@ -533,7 +548,8 @@ function NavBtn({ label, count, active, onClick }: { label: string; count?: numb
 }
 
 function Sidebar({ menu, onNav, groups }: { menu: string; onNav: (k: string) => void; groups: NavGroup[] }) {
-  const { t } = useV20()
+  const { s, t, act } = useV20()
+  const isSuper = s.currentTenantId === "seetime"
   return (
     <aside
       aria-label="治理配置模块导航"
@@ -552,8 +568,12 @@ function Sidebar({ menu, onNav, groups }: { menu: string; onNav: (k: string) => 
     >
       <div style={{ padding: "2px 8px 12px", borderBottom: "1px solid var(--border)", marginBottom: "6px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
-          <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>治理配置</span>
-          {chipOf(templateLabel(t.meta.template), "var(--primary)", "rgba(50,109,255,0.12)")}
+          <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
+            {isSuper ? "平台超管配置" : "治理配置"}
+          </span>
+          {isSuper
+            ? chipOf("SaaS 超管", "#7C3AED", "rgba(124,58,237,0.13)")
+            : chipOf(templateLabel(t.meta.template), "var(--primary)", "rgba(50,109,255,0.12)")}
         </div>
         <div style={{ fontSize: "11px", color: "var(--muted-foreground)", marginTop: "4px", lineHeight: 1.5 }}>
           {t.meta.name}
@@ -576,17 +596,36 @@ function Sidebar({ menu, onNav, groups }: { menu: string; onNav: (k: string) => 
       <div
         style={{
           marginTop: "auto",
-          padding: "10px 11px",
-          borderRadius: "10px",
-          border: "1px dashed var(--border)",
-          backgroundColor: "var(--card-2)",
-          fontSize: "11px",
-          color: "var(--muted-foreground)",
-          lineHeight: 1.6,
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
         }}
       >
-        <div style={{ fontWeight: 700, color: "var(--foreground)", marginBottom: "3px" }}>三层标准权限模型</div>
-        <div>组织定层级 · 角色定双端功能与动作 · 岗位绑负责事件与空间，保存立即生效。</div>
+        <button
+          type="button"
+          onClick={() => {
+            if (isSuper) {
+              const firstActive = (s.tenants["seetime"]?.customers ?? []).find((c) => c.status !== "停用")?.id ?? "dc"
+              act.switchTenant(firstActive)
+            } else {
+              act.switchTenant("seetime")
+            }
+          }}
+          style={{
+            width: "100%",
+            padding: "8px 10px",
+            borderRadius: "8px",
+            border: "1px solid rgba(124,58,237,0.32)",
+            backgroundColor: "rgba(124,58,237,0.07)",
+            color: "#7C3AED",
+            fontSize: "11.5px",
+            fontWeight: 700,
+            cursor: "pointer",
+            textAlign: "center",
+          }}
+        >
+          {isSuper ? "← 返回客户侧治理配置" : "⇄ 演示切至：客户管理"}
+        </button>
       </div>
     </aside>
   )
@@ -594,18 +633,17 @@ function Sidebar({ menu, onNav, groups }: { menu: string; onNav: (k: string) => 
 
 function OrgSectionHeader({ active, onNav }: { active: "org" | "post" | "role" | "account"; onNav: (k: string) => void }) {
   const { t } = useV20()
-  const tabs: { k: "org" | "post" | "role" | "account"; label: string; n: number }[] = [
-    { k: "org", label: "组织", n: t.orgs.length },
-    { k: "post", label: "岗位", n: t.posts.length },
-    { k: "role", label: "角色", n: t.roles.length },
-    { k: "account", label: "账号", n: t.accounts.length },
+  const tabs: { k: "org" | "role" | "account"; label: string; n: number }[] = [
+    { k: "org", label: "组织与空间", n: t.orgs.length },
+    { k: "role", label: "角色权限", n: t.roles.length },
+    { k: "account", label: "人员账号", n: t.accounts.length },
   ]
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
       <div>
         <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--foreground)" }}>组织机构与权限台账</div>
         <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
-          维护本租户组织树、业务岗位（事件+空间多选）、双端角色权限模板与人员账号映射
+          零冲击兼容既有「组织 — 角色 — 账号」体系 · 单位动态认领池按所属组织树与角色权限实时计算
         </div>
       </div>
       <div
@@ -915,9 +953,78 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
     setConfirmDel(false)
   }
   const roleName = (roleId: string) => t.roles.find((r) => r.id === roleId)?.name ?? "—"
+  const [subTab, setSubTab] = useState<"tree" | "space">("tree")
+  const tier = spatialTierOf(t.meta)
+  const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+  const spatialSummary =
+    tier === "grid"
+      ? "按责任网格"
+      : tier === "subarea"
+        ? `按${unitTerm}（无网格）`
+        : "全域统一管理"
+
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <OrgSectionHeader active="org" onNav={goTo} />
+      {/* 组织机构 / 空间与地图 并列二级页签栏 */}
+      <div
+        style={{
+          ...S.card,
+          padding: "9px 14px",
+          marginBottom: "12px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "inline-flex", gap: "4px", padding: "3px", borderRadius: "8px", backgroundColor: "var(--card-2)", border: "1px solid var(--border)" }}>
+          <button
+            type="button"
+            onClick={() => setSubTab("tree")}
+            style={{
+              padding: "5px 14px",
+              borderRadius: "6px",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "12px",
+              fontWeight: subTab === "tree" ? 700 : 500,
+              backgroundColor: subTab === "tree" ? "var(--card)" : "transparent",
+              color: subTab === "tree" ? "var(--primary)" : "var(--muted-foreground)",
+              boxShadow: subTab === "tree" ? "0 1px 4px rgba(15,23,42,0.08)" : "none",
+            }}
+          >
+            组织机构（{t.orgs.length}）
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("space")}
+            style={{
+              padding: "5px 14px",
+              borderRadius: "6px",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "12px",
+              fontWeight: subTab === "space" ? 700 : 500,
+              backgroundColor: subTab === "space" ? "var(--card)" : "transparent",
+              color: subTab === "space" ? "var(--primary)" : "var(--muted-foreground)",
+              boxShadow: subTab === "space" ? "0 1px 4px rgba(15,23,42,0.08)" : "none",
+            }}
+          >
+            空间与地图模式
+          </button>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
+          <span style={{ color: "var(--muted-foreground)" }}>
+            空间模式：<strong style={{ color: "var(--foreground)" }}>{spatialSummary}</strong>
+          </span>
+        </div>
+      </div>
+
+      {subTab === "space" ? (
+        <SpaceModePage onGoEvents={() => goTo("events")} />
+      ) : (
       <div style={{ display: "grid", gridTemplateColumns: "310px minmax(0, 1fr)", gap: "16px", alignItems: "stretch", flex: 1 }}>
         <div style={{ ...S.card, padding: "14px", display: "flex", flexDirection: "column", minHeight: "520px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
@@ -1005,13 +1112,13 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>直属下级单元</div>
+                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>下级组织</div>
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)", marginTop: "4px" }}>{subCount} 个</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>挂载岗位 / 账号</div>
+                  <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>组织人数</div>
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--primary)", marginTop: "4px" }}>
-                    {posts.length} 岗 · {accs.length} 人
+                    直属 {accs.length} 人 · 含下级 {resolveDynamicUnitPool(t, sel.id).totalEnabledInSubtree} 人
                   </div>
                 </div>
               </div>
@@ -1026,14 +1133,13 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
             <div style={S.card}>
               <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
-                  <div style={S.cardTitle}>直属下级组织</div>
-                  <div style={S.cardNote}>共 {subOrgs.length} 个单元 · 点击可快速下钻查看</div>
+                  <div style={S.cardTitle}>下级组织（{subOrgs.length}）</div>
                 </div>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: "10px", padding: "12px 16px" }}>
                 {subOrgs.map((child) => {
-                  const childPosts = t.posts.filter((p) => p.orgId === child.id).length
                   const childAccs = t.accounts.filter((a) => a.orgId === child.id).length
+                  const childPool = resolveDynamicUnitPool(t, child.id).allUnitWorkers.length
                   return (
                     <div
                       key={child.id}
@@ -1056,7 +1162,7 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
                         {orgTypeChip(child.type)}
                       </div>
                       <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                        岗位 {childPosts} · 成员 {childAccs}
+                        直属成员 {childAccs} · 可处置 {childPool}
                       </div>
                     </div>
                   )
@@ -1068,48 +1174,10 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
           <div style={S.card}>
             <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
-                <div style={S.cardTitle}>本组织挂载岗位</div>
-                <div style={S.cardNote}>共 {posts.length} 个</div>
-              </div>
-              <button type="button" style={S.btnLink} onClick={() => goTo("post")}>
-                前往岗位管理 ›
-              </button>
-            </div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={S.table}>
-                <thead>
-                  <tr>
-                    <th style={S.th}>岗位名称</th>
-                    <th style={S.th}>绑定角色</th>
-                    <th style={S.th}>负责事件</th>
-                    <th style={S.th}>负责空间单元</th>
-                    <th style={S.th}>在岗人员</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {posts.map((p) => (
-                    <tr key={p.id}>
-                      <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{p.name}</td>
-                      <td style={{ ...S.td, whiteSpace: "nowrap" }}>{roleName(p.roleId)}</td>
-                      <td style={S.td}>{fmtEventRefs(p.events)}</td>
-                      <td style={S.td}>{p.areas.join("、") || "不限"}</td>
-                      <td style={S.td}>{t.accounts.filter((a) => a.postId === p.id).map((a) => a.name).join("、") || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {posts.length === 0 ? <div style={S.empty}>该组织下暂无直属岗位</div> : null}
-            </div>
-          </div>
-
-          <div style={S.card}>
-            <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
-                <div style={S.cardTitle}>本组织直属账号</div>
-                <div style={S.cardNote}>共 {accs.length} 人</div>
+                <div style={S.cardTitle}>本组织人员（{accs.length}）</div>
               </div>
               <button type="button" style={S.btnLink} onClick={() => goTo("account")}>
-                前往账号管理 ›
+                账号管理 ›
               </button>
             </div>
             <div style={{ overflowX: "auto" }}>
@@ -1118,21 +1186,33 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
                   <tr>
                     <th style={S.th}>姓名</th>
                     <th style={S.th}>手机号</th>
-                    <th style={S.th}>所属岗位</th>
+                    <th style={S.th}>绑定角色</th>
+                    <th style={S.th}>负责范围</th>
                     <th style={S.th}>状态</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {accs.map((a) => (
-                    <tr key={a.id}>
-                      <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{a.name}</td>
-                      <td style={{ ...S.td, fontFamily: "JetBrains Mono, monospace", whiteSpace: "nowrap" }}>{a.phone}</td>
-                      <td style={{ ...S.td, whiteSpace: "nowrap" }}>{t.posts.find((p) => p.id === a.postId)?.name ?? "—"}</td>
-                      <td style={S.td}>
-                        <Chip status={a.status} />
-                      </td>
-                    </tr>
-                  ))}
+                  {accs.map((a) => {
+                    const r = resolveAccountRole(t, a)
+                    const evs = resolveAccountEvents(t, a)
+                    const ars = resolveAccountAreas(t, a)
+                    const areaText = t.meta.hasSubArea === false ? "" : ars.length > 0 && !ars.includes(t.meta.rootArea) ? ` · 限 ${ars.join("/")}` : ""
+                    return (
+                      <tr key={a.id}>
+                        <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{a.name}</td>
+                        <td style={{ ...S.td, fontFamily: "JetBrains Mono, monospace", whiteSpace: "nowrap" }}>{a.phone}</td>
+                        <td style={{ ...S.td, whiteSpace: "nowrap" }}>
+                          {r ? chipOf(r.name, "var(--primary)", "rgba(50,109,255,0.10)") : "—"}
+                        </td>
+                        <td style={{ ...S.td, fontSize: "11.5px", color: "var(--muted-foreground)" }}>
+                          {fmtEventRefs(evs)}{areaText}
+                        </td>
+                        <td style={S.td}>
+                          <Chip status={a.status} />
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
               {accs.length === 0 ? <div style={S.empty}>该组织下暂无直属账号</div> : null}
@@ -1140,6 +1220,7 @@ function OrgPage({ goTo }: { goTo: (k: string) => void }) {
           </div>
         </div>
       </div>
+      )}
       {drawer ? <OrgDrawer mode={drawer.mode} parentId={drawer.parentId} id={drawer.id} onClose={() => setDrawer(null)} /> : null}
       {confirmDel && sel ? (
         <ConfirmModal
@@ -1167,19 +1248,63 @@ const ALL_MENUS: { k: MenuId; label: string }[] = [
 
 const LIVE_TABS: { k: LiveTabId; label: string; hint: string }[] = [
   { k: "recognition", label: "全量识别", hint: "相机识别线索池" },
-  { k: "accept", label: "待受理", hint: "向 Agent 认领受理" },
-  { k: "dispose", label: "待处置(单位调度)", hint: "仅单位退回/报作废调度" },
-  { k: "verify", label: "待核查", hint: "向 Agent 认领核查/单位自核" },
-  { k: "voidreview", label: "待作废审核", hint: "向 Agent 认领作废裁定" },
+  { k: "accept", label: "待受理", hint: "认领受理与立案派发" },
+  { k: "dispose", label: "待处置", hint: "单位在途调度/退回/报作废" },
+  { k: "verify", label: "待核查", hint: "认领核查/单位自核" },
+  { k: "voidreview", label: "待作废审核", hint: "认领作废裁定" },
 ]
 
-const APP_MODULES: { k: AppModuleId; label: string; desc: string }[] = [
-  { k: "app_home", label: "态势首页", desc: "AI 压力评估与最新事件" },
-  { k: "app_warn", label: "预警中心", desc: "实时发生中/已消散流" },
-  { k: "app_chat", label: "AI 对话 (Chat✦)", desc: "语音/文字问态势与出日报" },
-  { k: "app_stats", label: "统计 (运行看板)", desc: "AI 看板解读与 24h 趋势" },
-  { k: "app_task", label: "任务办理模块", desc: "任务概览、现场处置反馈、核查上报" },
+const STAT_TABS: { k: StatTabId; label: string }[] = [
+  { k: "overview", label: "综合态势" },
+  { k: "events", label: "事件发生" },
+  { k: "process", label: "流程运行" },
+  { k: "quality", label: "治理质量与AI成效" },
 ]
+
+const CFG_SUB_PAGES: { k: ConfigPageId; label: string }[] = [
+  { k: "org", label: "组织与空间" },
+  { k: "role", label: "角色权限" },
+  { k: "account", label: "人员账号" },
+  { k: "workflow", label: "办理流程" },
+  { k: "events", label: "事件办理规则" },
+  { k: "claim", label: "认领与回收" },
+]
+
+const APP_MODULES: { k: AppModuleId; label: string; shortLabel: string; desc: string }[] = [
+  { k: "app_home", label: "态势首页", shortLabel: "首页", desc: "AI 压力评估与最新事件" },
+  { k: "app_warn", label: "预警中心", shortLabel: "预警", desc: "实时发生中/已消散流" },
+  { k: "app_chat", label: "AI 对话", shortLabel: "Chat✦", desc: "语音/文字问态势与出日报" },
+  { k: "app_stats", label: "统计看板", shortLabel: "统计", desc: "AI 看板解读与 24h 趋势" },
+  { k: "app_task", label: "任务办理", shortLabel: "任务", desc: "任务概览、现场处置反馈、核查上报" },
+]
+
+function fmtRoleMenuTag(r: RoleDef, m: MenuId, strictVoidOn = true): { text: string; tip?: string } {
+  const base = ALL_MENUS.find((x) => x.k === m)?.label ?? m
+  if (m === "realtime") {
+    const avail = LIVE_TABS.filter((tb) => strictVoidOn || tb.k !== "voidreview")
+    const picked = avail.filter((tb) => (r.liveTabs ?? []).includes(tb.k))
+    if (picked.length === 0) return { text: base }
+    if (picked.length >= avail.length) return { text: `${base} (全部)`, tip: picked.map((x) => x.label).join("、") }
+    if (picked.length <= 2) return { text: `${base} (${picked.map((x) => x.label).join("/")})`, tip: picked.map((x) => x.label).join("、") }
+    return { text: `${base} (${picked.length}/${avail.length})`, tip: picked.map((x) => x.label).join("、") }
+  }
+  if (m === "statistics") {
+    const raw = r.statTabs ?? STAT_TABS.map((x) => x.k)
+    const picked = STAT_TABS.filter((tb) => raw.includes(tb.k))
+    if (picked.length === 0 || picked.length >= STAT_TABS.length) {
+      return { text: `${base} (全部)`, tip: STAT_TABS.map((x) => x.label).join("、") }
+    }
+    if (picked.length <= 2) return { text: `${base} (${picked.map((x) => x.label).join("/")})`, tip: picked.map((x) => x.label).join("、") }
+    return { text: `${base} (${picked.length}/${STAT_TABS.length})`, tip: picked.map((x) => x.label).join("、") }
+  }
+  if (m === "config") {
+    const validCfg = CFG_SUB_PAGES.filter((p) => (r.configPages ?? []).includes(p.k))
+    if (validCfg.length > 0 && validCfg.length < CFG_SUB_PAGES.length) {
+      return { text: `${base} (${validCfg.length}/${CFG_SUB_PAGES.length})`, tip: validCfg.map((x) => x.label).join("、") }
+    }
+  }
+  return { text: base }
+}
 
 function appModeSummary(mods?: AppModuleId[]): { badge: React.ReactNode; desc: string } {
   const list = mods && mods.length > 0 ? mods : ["app_home", "app_warn", "app_chat", "app_stats"]
@@ -1226,8 +1351,7 @@ function InheritedRolePreview({ role }: { role?: RoleDef }) {
         {appInfo.badge}
       </div>
       <div style={{ fontSize: "11px", color: "var(--muted-foreground)", lineHeight: 1.5 }}>
-        Web 菜单：{role.menus.map((m) => ALL_MENUS.find((x) => x.k === m)?.label ?? m).join("、") || "无"}
-        {role.liveTabs.length > 0 ? `（实时治理：${role.liveTabs.map((x) => LIVE_TABS.find((t) => t.k === x)?.label ?? x).join(" / ")}）` : ""}
+        Web 菜单：{role.menus.map((m) => fmtRoleMenuTag(role, m).text).join("、") || "无"}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
         {actDefs.length > 0 ? (
@@ -1477,12 +1601,37 @@ function PostPage({ goTo }: { goTo: (k: string) => void }) {
 /* ───────────────────────── 3. 角色（Web + 治理 App 双端配置 + 核查上报权限 + 高辨识度分区美化） ───────────────────────── */
 
 function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { t, act } = useV20()
+  const { s, t, act } = useV20()
   const editing = id ? t.roles.find((r) => r.id === id) ?? null : null
+  const mainWf = getWorkflowProfiles(t).find((w) => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
+  const strictVoidOn = mainWf?.enableStrictVoid !== false
+  const availLiveTabs = useMemo(
+    () => LIVE_TABS.filter((tb) => strictVoidOn || tb.k !== "voidreview"),
+    [strictVoidOn],
+  )
+  const custRec = s.tenants["seetime"]?.customers?.find((c) => c.id === s.currentTenantId)
+  const availMenus = useMemo(() => {
+    const allowed = custRec?.enabledMenus && custRec.enabledMenus.length > 0 ? custRec.enabledMenus : ALL_MENUS.map((m) => m.k)
+    return ALL_MENUS.filter((m) => allowed.includes(m.k))
+  }, [custRec])
+
   const [name, setName] = useState(editing?.name ?? "")
   const [desc, setDesc] = useState(editing?.desc ?? "")
   const [menus, setMenus] = useState<MenuId[]>(editing?.menus ?? ["realtime"])
-  const [liveTabs, setLiveTabs] = useState<LiveTabId[]>(editing?.liveTabs ?? ["accept"])
+  const [liveTabs, setLiveTabs] = useState<LiveTabId[]>(
+    editing ? editing.liveTabs.filter((k) => strictVoidOn || k !== "voidreview") : ["accept"],
+  )
+  const [statTabs, setStatTabs] = useState<StatTabId[]>(() => {
+    if (!editing) return []
+    if (editing.statTabs && editing.statTabs.length > 0) return editing.statTabs
+    return editing.menus.includes("statistics") ? STAT_TABS.map((x) => x.k) : []
+  })
+  const [configPages, setConfigPages] = useState<ConfigPageId[]>(() => {
+    if (!editing) return []
+    const valid = CFG_SUB_PAGES.map((x) => x.k).filter((k) => (editing.configPages ?? []).includes(k))
+    if (valid.length > 0) return valid
+    return editing.menus.includes("config") ? CFG_SUB_PAGES.map((x) => x.k) : []
+  })
   const [appModules, setAppModules] = useState<AppModuleId[]>(
     editing?.appModules && editing.appModules.length > 0
       ? editing.appModules
@@ -1494,12 +1643,59 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   const hasFieldReport = actions.includes("verify:field_feedback")
   const hasFinalClose = actions.some((a) => FIELD_LOCKED_ACTIONS.includes(a))
 
+  const toggleMenu = (k: MenuId) => {
+    const isOn = menus.includes(k)
+    if (isOn) {
+      setMenus((prev) => prev.filter((x) => x !== k))
+      if (k === "realtime") setLiveTabs([])
+      if (k === "statistics") setStatTabs([])
+      if (k === "config") setConfigPages([])
+    } else {
+      setMenus((prev) => [...prev, k])
+      if (k === "realtime" && liveTabs.length === 0) setLiveTabs(availLiveTabs.map((x) => x.k))
+      if (k === "statistics" && statTabs.length === 0) setStatTabs(STAT_TABS.map((x) => x.k))
+      if (k === "config" && configPages.length === 0) setConfigPages(CFG_SUB_PAGES.map((x) => x.k))
+    }
+  }
+
+  const toggleLiveTab = (k: LiveTabId) => {
+    const exists = liveTabs.includes(k)
+    const next = exists ? liveTabs.filter((x) => x !== k) : [...liveTabs, k]
+    setLiveTabs(next)
+    if (next.length > 0 && !menus.includes("realtime")) {
+      setMenus((prev) => [...prev, "realtime"])
+    } else if (next.length === 0 && menus.includes("realtime")) {
+      setMenus((prev) => prev.filter((x) => x !== "realtime"))
+    }
+  }
+
+  const toggleStatTab = (k: StatTabId) => {
+    const exists = statTabs.includes(k)
+    const next = exists ? statTabs.filter((x) => x !== k) : [...statTabs, k]
+    setStatTabs(next)
+    if (next.length > 0 && !menus.includes("statistics")) {
+      setMenus((prev) => [...prev, "statistics"])
+    } else if (next.length === 0 && menus.includes("statistics")) {
+      setMenus((prev) => prev.filter((x) => x !== "statistics"))
+    }
+  }
+
+  const toggleCfgPage = (k: ConfigPageId) => {
+    const exists = configPages.includes(k)
+    const next = exists ? configPages.filter((x) => x !== k) : [...configPages, k]
+    setConfigPages(next)
+    if (next.length > 0 && !menus.includes("config")) {
+      setMenus((prev) => [...prev, "config"])
+    } else if (next.length === 0 && menus.includes("config")) {
+      setMenus((prev) => prev.filter((x) => x !== "config"))
+    }
+  }
+
   const toggleAction = (code: ActionCode) => {
     if (code === "verify:field_feedback" && !hasFieldReport && hasFinalClose) return
     if (FIELD_LOCKED_ACTIONS.includes(code) && !actions.includes(code) && hasFieldReport) return
     setActions((prev) => {
       const next = prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]
-      // 勾选「现场处置反馈」或「核查上报」时自动确保开启 App 任务办理模块
       if ((code === "dispose:execute" || code === "verify:field_feedback") && next.includes(code) && !appModules.includes("app_task")) {
         setAppModules((m) => [...m, "app_task"])
       }
@@ -1519,6 +1715,9 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       setErr("请填写角色名称")
       return
     }
+    const finalLive = menus.includes("realtime") ? (liveTabs.length > 0 ? liveTabs : [availLiveTabs[0]?.k ?? "accept"]) : []
+    const finalStat = menus.includes("statistics") ? (statTabs.length > 0 ? statTabs : STAT_TABS.map((x) => x.k)) : []
+    const finalCfg = menus.includes("config") ? (configPages.length > 0 ? configPages : CFG_SUB_PAGES.map((x) => x.k)) : []
     act.editConfig((tt) => {
       if (editing) {
         const r = tt.roles.find((x) => x.id === editing.id)
@@ -1526,7 +1725,9 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           r.name = name.trim()
           r.desc = desc.trim() || undefined
           r.menus = menus
-          r.liveTabs = liveTabs
+          r.liveTabs = finalLive
+          r.statTabs = finalStat
+          r.configPages = finalCfg
           r.appModules = appModules
           r.actions = actions
         }
@@ -1536,9 +1737,10 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           name: name.trim(),
           desc: desc.trim() || undefined,
           menus,
-          liveTabs,
+          liveTabs: finalLive,
+          statTabs: finalStat,
           appModules,
-          configPages: [],
+          configPages: finalCfg,
           actions,
         })
       }
@@ -1553,12 +1755,29 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     { key: "跨级", title: "跨层级升级协调" },
   ]
   const appPreview = appModeSummary(appModules)
+  const hasAppTask = appModules.includes("app_task")
+  const hasAppSitu = appModules.some((m) => m !== "app_task")
+  const isWorker3Tab = hasAppTask && !hasAppSitu
+
+  const phoneBottomTabs = isWorker3Tab
+    ? [
+        { k: "ov", label: "概览", icon: "◫", active: true },
+        { k: "tk", label: "任务", icon: "✓", active: true },
+        { k: "me", label: "我的", icon: "●", active: true },
+      ]
+    : [
+        { k: "app_home", label: "首页", icon: "⌂", active: appModules.includes("app_home") },
+        { k: "app_warn", label: "预警", icon: "⚡", active: appModules.includes("app_warn") },
+        { k: "app_chat", label: "Chat✦", icon: "✦", active: appModules.includes("app_chat") },
+        { k: "app_stats", label: "统计", icon: "▤", active: appModules.includes("app_stats") },
+        { k: "me", label: "我的", icon: "●", active: true },
+      ]
 
   const sectionCard: React.CSSProperties = {
     border: "1px solid var(--border)",
     borderRadius: "10px",
     backgroundColor: "var(--card-2)",
-    padding: "12px",
+    padding: "12px 14px",
     display: "flex",
     flexDirection: "column",
     gap: "10px",
@@ -1570,16 +1789,11 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       <div
         role="dialog"
         aria-label={editing ? "编辑角色" : "新建角色"}
-        style={{ ...S.drawer, width: "540px", maxWidth: "94vw" }}
+        style={{ ...S.drawer, width: "650px", maxWidth: "95vw" }}
       >
         <div style={S.drawerHead}>
-          <div>
-            <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
-              {editing ? `编辑角色 · ${editing.name}` : "新建角色权限模板"}
-            </div>
-            <div style={{ fontSize: "11px", color: "var(--muted-foreground)", marginTop: "2px" }}>
-              统一配置 Web 端功能菜单、治理 App 端模块与双端业务操作权限
-            </div>
+          <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
+            {editing ? `编辑角色 · ${editing.name}` : "新建角色"}
           </div>
           <button type="button" style={{ ...S.btnLink, color: "var(--muted-foreground)", fontSize: "16px" }} onClick={onClose}>
             ✕
@@ -1594,204 +1808,553 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                 <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "var(--primary)" }} />
                 <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>1. 角色名称与职责说明</span>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: "10px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "190px 1fr", gap: "10px" }}>
                 <Field label="角色名称" err={err}>
                   <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="如：外场核查员" />
                 </Field>
                 <Field label="职责简述">
-                  <input style={S.input} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="选填，说明该角色的作业场景" />
+                  <input style={S.input} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="选填" />
                 </Field>
               </div>
             </div>
 
-            {/* 分区 2：Web 端与治理 App 端功能权限 */}
+            {/* 分区 2：Web 端与治理 App 端可视化功能权限 */}
             <div style={sectionCard}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "#0B9289" }} />
                   <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>2. 功能菜单权限（Web 端 + 治理 App 端）</span>
                 </div>
-                {appPreview.badge}
-              </div>
-
-              {/* Web 端 */}
-              <div style={{ padding: "10px", borderRadius: "8px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>Web 平台一级菜单</span>
-                  {platformBadge("Web")}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
-                  {ALL_MENUS.map((m) => {
-                    const on = menus.includes(m.k)
-                    return (
-                      <label
-                        key={m.k}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "6px 8px",
-                          borderRadius: "7px",
-                          fontSize: "12px",
-                          fontWeight: on ? 700 : 500,
-                          cursor: "pointer",
-                          border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
-                          backgroundColor: on ? "rgba(50,109,255,0.10)" : "transparent",
-                          color: on ? "var(--primary)" : "var(--foreground)",
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={on}
-                          onChange={() => setMenus((prev) => (prev.includes(m.k) ? prev.filter((x) => x !== m.k) : [...prev, m.k]))}
-                          style={{ margin: 0 }}
-                        />
-                        <span>{m.label}</span>
-                      </label>
-                    )
-                  })}
-                </div>
-
-                {menus.includes("realtime") && (
-                  <div style={{ marginTop: "10px", paddingTop: "8px", borderTop: "1px dashed var(--border)" }}>
-                    <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", marginBottom: "6px" }}>
-                      AI 实时治理可见工作台页签
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                      {LIVE_TABS.map((tb) => {
-                        const on = liveTabs.includes(tb.k)
-                        return (
-                          <label
-                            key={tb.k}
-                            title={tb.hint}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "5px",
-                              padding: "4px 9px",
-                              borderRadius: "6px",
-                              fontSize: "11.5px",
-                              cursor: "pointer",
-                              border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
-                              backgroundColor: on ? "rgba(50,109,255,0.09)" : "transparent",
-                              color: on ? "var(--primary)" : "var(--foreground)",
-                              fontWeight: on ? 600 : 400,
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={on}
-                              onChange={() => setLiveTabs((prev) => (prev.includes(tb.k) ? prev.filter((x) => x !== tb.k) : [...prev, tb.k]))}
-                              style={{ margin: 0 }}
-                            />
-                            <span>{tb.label}</span>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 治理 App 端 */}
-              <div style={{ padding: "10px", borderRadius: "8px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>治理 App 端功能模块</span>
-                  {platformBadge("App")}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--muted-foreground)", marginBottom: "8px" }}>
-                  {appPreview.desc}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px" }}>
-                  {APP_MODULES.map((m) => {
-                    const on = appModules.includes(m.k)
-                    return (
-                      <label
-                        key={m.k}
-                        style={{
-                          display: "flex",
-                          alignItems: "flex-start",
-                          gap: "7px",
-                          padding: "7px 9px",
-                          borderRadius: "7px",
-                          cursor: "pointer",
-                          border: on ? "1px solid #0B9289" : "1px solid var(--border)",
-                          backgroundColor: on ? "rgba(36,214,210,0.09)" : "transparent",
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={on}
-                          onChange={() => toggleAppMod(m.k)}
-                          style={{ marginTop: 2 }}
-                        />
-                        <div>
-                          <div style={{ fontSize: "12px", fontWeight: 700, color: on ? "#0B9289" : "var(--foreground)" }}>{m.label}</div>
-                          <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", marginTop: "1px" }}>{m.desc}</div>
-                        </div>
-                      </label>
-                    )
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* 分区 3：业务操作权限矩阵 */}
-            <div style={sectionCard}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "var(--purple)" }} />
-                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>
-                    3. 业务操作权限（已选 {actions.length} 项）
-                  </span>
-                </div>
-                <span style={{ fontSize: "10.5px", color: "var(--muted-foreground)" }}>
-                  外场「核查上报」与「终审结案/作废」互斥防自审
+                <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>
+                  Web 已开 <strong style={{ color: "var(--primary)" }}>{menus.filter((m) => availMenus.some((x) => x.k === m)).length}</strong> 项
                 </span>
               </div>
 
-              {groups.map((g) => (
-                <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)" }}>{g.title}</div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px" }}>
-                    {ACTION_DEFS.filter((a) => a.group === g.key).map((a) => {
-                      const on = actions.includes(a.code)
-                      const locked =
-                        (a.code === "verify:field_feedback" && !on && hasFinalClose) ||
-                        (FIELD_LOCKED_ACTIONS.includes(a.code) && !on && hasFieldReport)
+              {/* Web 端：仿真顶栏预览 + 两级权限树 */}
+              <div style={{ padding: "11px 12px", borderRadius: "9px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>Web 平台导航与二级页签</span>
+                  {platformBadge("Web")}
+                </div>
+
+                {/* Web 顶部导航仿真预览条 */}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "6px 10px",
+                    borderRadius: "8px",
+                    background: "linear-gradient(90deg, rgba(15,23,42,0.05) 0%, rgba(50,109,255,0.06) 100%)",
+                    border: "1px solid var(--border)",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--foreground)", marginRight: "4px", letterSpacing: "-0.2px" }}>
+                    SeeTime✦
+                  </span>
+                  {availMenus.map((m) => {
+                    const on = menus.includes(m.k)
+                    const subBadge =
+                      m.k === "realtime" && on
+                        ? `${liveTabs.filter((k) => availLiveTabs.some((a) => a.k === k)).length}/${availLiveTabs.length}`
+                        : m.k === "statistics" && on
+                          ? `${statTabs.length}/${STAT_TABS.length}`
+                          : m.k === "config" && on && configPages.length < CFG_SUB_PAGES.length
+                            ? `${configPages.length}/${CFG_SUB_PAGES.length}`
+                            : null
+                    return (
+                      <button
+                        key={m.k}
+                        type="button"
+                        onClick={() => toggleMenu(m.k)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "3px 9px",
+                          borderRadius: "6px",
+                          fontSize: "11px",
+                          fontWeight: on ? 700 : 500,
+                          cursor: "pointer",
+                          border: on ? "1px solid var(--primary)" : "1px dashed var(--border-strong)",
+                          backgroundColor: on ? "var(--primary)" : "transparent",
+                          color: on ? "#fff" : "var(--muted-foreground)",
+                          opacity: on ? 1 : 0.65,
+                          transition: "all 0.14s ease",
+                        }}
+                      >
+                        <span>{m.label}</span>
+                        {subBadge && (
+                          <span
+                            style={{
+                              fontSize: "10px",
+                              padding: "0 4px",
+                              borderRadius: "4px",
+                              backgroundColor: "rgba(255,255,255,0.22)",
+                              color: "#fff",
+                            }}
+                          >
+                            {subBadge}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* 两级可视化菜单树 */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {availMenus.map((m) => {
+                    const on = menus.includes(m.k)
+                    const isRealtime = m.k === "realtime"
+                    const isStat = m.k === "statistics"
+                    const isCfg = m.k === "config"
+                    const pickedLiveCount = liveTabs.filter((k) => availLiveTabs.some((a) => a.k === k)).length
+                    const partial =
+                      (isRealtime && on && pickedLiveCount > 0 && pickedLiveCount < availLiveTabs.length) ||
+                      (isStat && on && statTabs.length > 0 && statTabs.length < STAT_TABS.length) ||
+                      (isCfg && on && configPages.length > 0 && configPages.length < CFG_SUB_PAGES.length)
+
+                    return (
+                      <div
+                        key={m.k}
+                        style={{
+                          borderRadius: "8px",
+                          border: on ? "1px solid rgba(50,109,255,0.35)" : "1px solid var(--border)",
+                          backgroundColor: on ? "rgba(50,109,255,0.04)" : "var(--card)",
+                          padding: "7px 10px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "7px",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: on ? 700 : 500, color: on ? "var(--primary)" : "var(--foreground)" }}>
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              ref={(el) => {
+                                if (el) el.indeterminate = partial
+                              }}
+                              onChange={() => toggleMenu(m.k)}
+                              style={{ margin: 0 }}
+                            />
+                            <span>{m.label}</span>
+                          </label>
+
+                          {isRealtime && (
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                              <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                                二级页签 {pickedLiveCount}/{availLiveTabs.length}
+                              </span>
+                              {pickedLiveCount < availLiveTabs.length && (
+                                <button
+                                  type="button"
+                                  style={{ ...S.btnLink, fontSize: "11px" }}
+                                  onClick={() => {
+                                    if (!menus.includes("realtime")) setMenus((p) => [...p, "realtime"])
+                                    setLiveTabs(availLiveTabs.map((x) => x.k))
+                                  }}
+                                >
+                                  全选
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {isStat && (
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                              <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                                二级页签 {statTabs.length}/{STAT_TABS.length}
+                              </span>
+                              {statTabs.length < STAT_TABS.length && (
+                                <button
+                                  type="button"
+                                  style={{ ...S.btnLink, fontSize: "11px" }}
+                                  onClick={() => {
+                                    if (!menus.includes("statistics")) setMenus((p) => [...p, "statistics"])
+                                    setStatTabs(STAT_TABS.map((x) => x.k))
+                                  }}
+                                >
+                                  全选
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {isCfg && on && (
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                              <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                                二级页面 {configPages.length}/{CFG_SUB_PAGES.length}
+                              </span>
+                              {configPages.length < CFG_SUB_PAGES.length && (
+                                <button
+                                  type="button"
+                                  style={{ ...S.btnLink, fontSize: "11px" }}
+                                  onClick={() => setConfigPages(CFG_SUB_PAGES.map((x) => x.k))}
+                                >
+                                  全选
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* AI实时治理：二级 Tab 子功能（常驻展示层级结构，勾选任一子 Tab 自动点亮一级菜单） */}
+                        {isRealtime && (
+                          <div
+                            style={{
+                              marginLeft: "10px",
+                              paddingLeft: "11px",
+                              borderLeft: on ? "2px solid rgba(50,109,255,0.4)" : "2px solid var(--border)",
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: "6px",
+                            }}
+                          >
+                            {availLiveTabs.map((tb) => {
+                              const subOn = on && liveTabs.includes(tb.k)
+                              return (
+                                <label
+                                  key={tb.k}
+                                  title={tb.hint}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                    padding: "3px 9px",
+                                    borderRadius: "6px",
+                                    fontSize: "11.5px",
+                                    cursor: "pointer",
+                                    border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
+                                    backgroundColor: subOn ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
+                                    color: subOn ? "var(--primary)" : "var(--foreground)",
+                                    fontWeight: subOn ? 600 : 400,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={subOn}
+                                    onChange={() => toggleLiveTab(tb.k)}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>{tb.label}</span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        {/* AI统计：二级 Tab 子功能（综合态势 / 事件发生 / 流程运行 / 治理质量与AI成效） */}
+                        {isStat && (
+                          <div
+                            style={{
+                              marginLeft: "10px",
+                              paddingLeft: "11px",
+                              borderLeft: on ? "2px solid rgba(50,109,255,0.4)" : "2px solid var(--border)",
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: "6px",
+                            }}
+                          >
+                            {STAT_TABS.map((tb) => {
+                              const subOn = on && statTabs.includes(tb.k)
+                              return (
+                                <label
+                                  key={tb.k}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                    padding: "3px 9px",
+                                    borderRadius: "6px",
+                                    fontSize: "11.5px",
+                                    cursor: "pointer",
+                                    border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
+                                    backgroundColor: subOn ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
+                                    color: subOn ? "var(--primary)" : "var(--foreground)",
+                                    fontWeight: subOn ? 600 : 400,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={subOn}
+                                    onChange={() => toggleStatTab(tb.k)}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>{tb.label}</span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        {/* 治理配置：二级页面权限（启用治理配置时展开） */}
+                        {isCfg && on && (
+                          <div
+                            style={{
+                              marginLeft: "10px",
+                              paddingLeft: "11px",
+                              borderLeft: "2px solid rgba(50,109,255,0.4)",
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: "6px",
+                            }}
+                          >
+                            {CFG_SUB_PAGES.map((pg) => {
+                              const subOn = configPages.includes(pg.k)
+                              return (
+                                <label
+                                  key={pg.k}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                    padding: "3px 9px",
+                                    borderRadius: "6px",
+                                    fontSize: "11.5px",
+                                    cursor: "pointer",
+                                    border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
+                                    backgroundColor: subOn ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
+                                    color: subOn ? "var(--primary)" : "var(--foreground)",
+                                    fontWeight: subOn ? 600 : 400,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={subOn}
+                                    onChange={() => toggleCfgPage(pg.k)}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>{pg.label}</span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* 治理 App 端：模块选择 + 手机底栏实时预览 */}
+              <div style={{ padding: "11px 12px", borderRadius: "9px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>治理 App 端导航模块</span>
+                    {platformBadge("App")}
+                  </div>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    <button
+                      type="button"
+                      onClick={() => setAppModules(["app_task"])}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "5px",
+                        fontSize: "11px",
+                        cursor: "pointer",
+                        fontWeight: isWorker3Tab ? 700 : 500,
+                        border: isWorker3Tab ? "1px solid #0B9289" : "1px solid var(--border)",
+                        backgroundColor: isWorker3Tab ? "rgba(36,214,210,0.14)" : "var(--card)",
+                        color: isWorker3Tab ? "#0B9289" : "var(--muted-foreground)",
+                      }}
+                    >
+                      一线作业 3Tab
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "5px",
+                        fontSize: "11px",
+                        cursor: "pointer",
+                        fontWeight: !hasAppTask && hasAppSitu ? 700 : 500,
+                        border: !hasAppTask && hasAppSitu ? "1px solid var(--primary)" : "1px solid var(--border)",
+                        backgroundColor: !hasAppTask && hasAppSitu ? "rgba(50,109,255,0.11)" : "var(--card)",
+                        color: !hasAppTask && hasAppSitu ? "var(--primary)" : "var(--muted-foreground)",
+                      }}
+                    >
+                      管理态势 5Tab
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAppModules(["app_home", "app_warn", "app_chat", "app_stats", "app_task"])}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "5px",
+                        fontSize: "11px",
+                        cursor: "pointer",
+                        fontWeight: hasAppTask && hasAppSitu ? 700 : 500,
+                        border: hasAppTask && hasAppSitu ? "1px solid var(--purple)" : "1px solid var(--border)",
+                        backgroundColor: hasAppTask && hasAppSitu ? "rgba(117,104,216,0.13)" : "var(--card)",
+                        color: hasAppTask && hasAppSitu ? "var(--purple)" : "var(--muted-foreground)",
+                      }}
+                    >
+                      复合主管
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr", gap: "10px", alignItems: "stretch" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px", alignContent: "start" }}>
+                    {APP_MODULES.map((m) => {
+                      const on = appModules.includes(m.k)
                       return (
                         <label
-                          key={a.code}
-                          title={locked ? "防自审互斥：外场核查上报角色不可兼任终审结案或批准作废" : a.desc}
+                          key={m.k}
+                          title={m.desc}
                           style={{
                             display: "flex",
-                            flexDirection: "column",
-                            gap: "4px",
-                            padding: "8px 10px",
-                            borderRadius: "8px",
-                            cursor: locked ? "not-allowed" : "pointer",
-                            border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
-                            backgroundColor: on ? "rgba(50,109,255,0.09)" : "var(--control-bg)",
-                            opacity: locked ? 0.45 : 1,
+                            alignItems: "center",
+                            gap: "7px",
+                            padding: "7px 9px",
+                            borderRadius: "7px",
+                            cursor: "pointer",
+                            border: on ? "1px solid #0B9289" : "1px solid var(--border)",
+                            backgroundColor: on ? "rgba(36,214,210,0.10)" : "var(--card)",
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: on ? "var(--primary)" : "var(--foreground)" }}>
-                              <input type="checkbox" checked={on} disabled={locked} onChange={() => toggleAction(a.code)} style={{ margin: 0 }} />
-                              <span>{a.name}</span>
-                            </span>
-                            {platformBadge(a.platform)}
-                          </div>
-                          <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", paddingLeft: "18px", lineHeight: 1.4 }}>
-                            {a.desc}
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={() => toggleAppMod(m.k)}
+                            style={{ margin: 0 }}
+                          />
+                          <div style={{ fontSize: "12px", fontWeight: on ? 700 : 500, color: on ? "#0B9289" : "var(--foreground)" }}>
+                            {m.label}
                           </div>
                         </label>
                       )
                     })}
                   </div>
+
+                  {/* 手机界面与底栏实时预览 */}
+                  <div
+                    style={{
+                      borderRadius: "12px",
+                      border: "1.5px solid var(--border-strong)",
+                      backgroundColor: "var(--card)",
+                      padding: "8px 9px",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <span style={{ fontSize: "10.5px", fontWeight: 700, color: "var(--muted-foreground)" }}>App 导航预览</span>
+                      {appPreview.badge}
+                    </div>
+
+                    {hasAppTask && hasAppSitu && (
+                      <div
+                        style={{
+                          fontSize: "10.5px",
+                          padding: "3px 7px",
+                          borderRadius: "5px",
+                          backgroundColor: "rgba(117,104,216,0.11)",
+                          color: "var(--purple)",
+                          fontWeight: 600,
+                          textAlign: "center",
+                        }}
+                      >
+                        首页含「事件处理」快捷入口
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: `repeat(${phoneBottomTabs.length}, minmax(0, 1fr))`,
+                        gap: "3px",
+                        paddingTop: "6px",
+                        borderTop: "1px solid var(--border)",
+                      }}
+                    >
+                      {phoneBottomTabs.map((tb) => (
+                        <div
+                          key={tb.k}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            gap: "2px",
+                            padding: "3px 2px",
+                            borderRadius: "5px",
+                            backgroundColor: tb.active ? "rgba(36,214,210,0.12)" : "transparent",
+                            color: tb.active ? "#0B9289" : "var(--muted-foreground)",
+                            opacity: tb.active ? 1 : 0.35,
+                          }}
+                        >
+                          <span style={{ fontSize: "11px", lineHeight: 1 }}>{tb.icon}</span>
+                          <span style={{ fontSize: "10px", fontWeight: tb.active ? 700 : 400, whiteSpace: "nowrap" }}>{tb.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              ))}
+              </div>
             </div>
+
+            {/* 分区 3：业务操作权限矩阵 */}
+            {(() => {
+              const visibleSet = visibleActionCodesForTenant(t)
+              return (
+                <div style={sectionCard}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "var(--purple)" }} />
+                    <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>
+                      3. 业务操作权限（已选 {actions.filter((c) => visibleSet.has(c)).length} 项）
+                    </span>
+                  </div>
+
+                  {groups.map((g) => {
+                    const items = ACTION_DEFS.filter((a) => a.group === g.key && visibleSet.has(a.code))
+                    if (items.length === 0) return null
+                    return (
+                      <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)" }}>{g.title}</div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px" }}>
+                          {items.map((a) => {
+                            const on = actions.includes(a.code)
+                            const locked =
+                              (a.code === "verify:field_feedback" && !on && hasFinalClose) ||
+                              (FIELD_LOCKED_ACTIONS.includes(a.code) && !on && hasFieldReport)
+                            return (
+                              <label
+                                key={a.code}
+                                title={locked ? "外场核查上报角色不可兼任终审结案或批准作废" : a.desc}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: "6px",
+                                  padding: "7px 10px",
+                                  borderRadius: "8px",
+                                  cursor: locked ? "not-allowed" : "pointer",
+                                  border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
+                                  backgroundColor: on ? "rgba(50,109,255,0.09)" : "var(--control-bg)",
+                                  opacity: locked ? 0.45 : 1,
+                                }}
+                              >
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: on ? "var(--primary)" : "var(--foreground)" }}>
+                                  <input type="checkbox" checked={on} disabled={locked} onChange={() => toggleAction(a.code)} style={{ margin: 0 }} />
+                                  <span>{a.name}</span>
+                                </span>
+                                {platformBadge(a.platform)}
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })()}
           </FormStack>
         </div>
 
@@ -1808,34 +2371,34 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   )
 }
 
-function RolePage({ goTo }: { goTo: (k: string) => void }) {
+function RolePage({ goTo: _goTo }: { goTo: (k: string) => void }) {
   const { t, act } = useV20()
   const [kw, setKw] = useState("")
   const [openId, setOpenId] = useState<string | null>(null)
   const [delId, setDelId] = useState<string | null>(null)
   const rows = t.roles.filter((r) => !kw.trim() || r.name.includes(kw.trim()) || (r.desc ?? "").includes(kw.trim()))
   const del = delId ? t.roles.find((r) => r.id === delId) ?? null : null
+  const mainWf = getWorkflowProfiles(t).find((w) => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
+  const strictVoidOn = mainWf?.enableStrictVoid !== false
   return (
     <div>
-      <OrgSectionHeader active="role" onNav={goTo} />
       <div style={S.card}>
-        <div style={S.cardHead}>
-          <div style={S.cardTitle}>角色权限模板</div>
-          <div style={S.cardNote}>统一管理 Web 端与治理 App 端功能模块、以及 15 项业务操作权限（含核查上报）</div>
-        </div>
-        <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
-          <input style={S.search} placeholder="搜索角色名称或职责说明…" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
+          <div style={S.cardTitle}>角色权限（{t.roles.length}）</div>
           <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
             + 新建角色
           </button>
+        </div>
+        <div style={S.toolbar}>
+          <input style={S.search} placeholder="搜索角色名称…" value={kw} onChange={(e) => setKw(e.target.value)} />
         </div>
         <div style={{ overflowX: "auto" }}>
           <table style={S.table}>
             <thead>
               <tr>
-                <th style={{ ...S.th, width: "180px" }}>角色名称</th>
-                <th style={{ ...S.th, width: "220px" }}>Web 功能权限</th>
-                <th style={{ ...S.th, width: "200px" }}>治理 App 端形态</th>
+                <th style={{ ...S.th, width: "160px" }}>角色名称</th>
+                <th style={{ ...S.th, width: "280px" }}>Web 菜单与子页签</th>
+                <th style={{ ...S.th, width: "150px" }}>App 形态</th>
                 <th style={S.th}>业务操作权限</th>
                 <th style={{ ...S.th, textAlign: "right", width: "100px" }}>操作</th>
               </tr>
@@ -1847,45 +2410,36 @@ function RolePage({ goTo }: { goTo: (k: string) => void }) {
                 const actList = ACTION_DEFS.filter((a) => r.actions.includes(a.code))
                 return (
                   <tr key={r.id}>
-                    <td style={S.td}>
+                    <td style={S.td} title={r.desc}>
                       <div style={{ fontWeight: 700, fontSize: "13px", color: "var(--foreground)" }}>{r.name}</div>
-                      {r.desc && <div style={{ fontSize: "11px", color: "var(--muted-foreground)", marginTop: "3px", lineHeight: 1.45 }}>{r.desc}</div>}
                     </td>
                     <td style={S.td}>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                        {r.menus.map((m) => (
-                          <span
-                            key={m}
-                            style={{
-                              fontSize: "11px",
-                              padding: "2px 7px",
-                              borderRadius: "5px",
-                              backgroundColor: "rgba(50,109,255,0.09)",
-                              color: "var(--primary)",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {ALL_MENUS.find((x) => x.k === m)?.label ?? m}
-                          </span>
-                        ))}
-                      </div>
-                      {r.liveTabs.length > 0 && (
-                        <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", marginTop: "4px" }}>
-                          页签：{r.liveTabs.map((x) => LIVE_TABS.find((tb) => tb.k === x)?.label ?? x).join(" / ")}
-                        </div>
-                      )}
-                    </td>
-                    <td style={S.td}>
-                      <div>{appInfo.badge}</div>
-                      <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", marginTop: "4px" }}>
-                        {(r.appModules && r.appModules.length > 0 ? r.appModules : ["app_home", "app_warn", "app_chat", "app_stats"])
-                          .map((m) => APP_MODULES.find((x) => x.k === m)?.label.replace(/ \(.*\)/, "") ?? m)
-                          .join(" · ")}
+                        {r.menus.map((m) => {
+                          const tag = fmtRoleMenuTag(r, m, strictVoidOn)
+                          return (
+                            <span
+                              key={m}
+                              title={tag.tip}
+                              style={{
+                                fontSize: "11px",
+                                padding: "2px 7px",
+                                borderRadius: "5px",
+                                backgroundColor: "rgba(50,109,255,0.09)",
+                                color: "var(--primary)",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {tag.text}
+                            </span>
+                          )
+                        })}
                       </div>
                     </td>
+                    <td style={S.td}>{appInfo.badge}</td>
                     <td style={S.td}>
                       {actList.length === 0 ? (
-                        <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>纯管理/只读查看（不参与办案操作）</span>
+                        <span style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>仅管理 / 查看</span>
                       ) : (
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
                           {actList.map((a) => (
@@ -1904,9 +2458,6 @@ function RolePage({ goTo }: { goTo: (k: string) => void }) {
                               }}
                             >
                               <span style={{ fontWeight: 600 }}>{a.name}</span>
-                              <span style={{ fontSize: "10px", color: a.platform === "App" ? "#0B9289" : "var(--muted-foreground)" }}>
-                                [{a.platform}]
-                              </span>
                             </span>
                           ))}
                         </div>
@@ -1947,18 +2498,27 @@ function RolePage({ goTo }: { goTo: (k: string) => void }) {
   )
 }
 
-/* ───────────────────────── 4. 账号 ───────────────────────── */
+/* ───────────────────────── 4. 账号（直接绑定 组织 + 角色 + 可选收缩范围，零岗位依赖） ───────────────────────── */
 
 function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
   const editing = id ? t.accounts.find((a) => a.id === id) ?? null : null
+  const initRole = resolveAccountRole(t, editing ?? undefined)
+  const initEvRefs = editing ? resolveAccountEvents(t, editing) : []
+  const initEv = useMemo(() => expandRefsToMinors(t, initEvRefs.length > 0 ? initEvRefs : [{ level: "all" }]), [t, editing])
+  const initAreas = editing ? resolveAccountAreas(t, editing) : []
+
   const [name, setName] = useState(editing?.name ?? "")
   const [phone, setPhone] = useState(editing?.phone ?? "")
   const [orgId, setOrgId] = useState(editing?.orgId ?? t.orgs[0]?.id ?? "")
-  const [postId, setPostId] = useState(editing?.postId ?? "")
+  const [roleId, setRoleId] = useState(initRole?.id ?? t.roles[0]?.id ?? "")
+  const [evAll, setEvAll] = useState(initEv.isAll)
+  const [evMinors, setEvMinors] = useState<string[]>(initEv.minors)
+  const [areas, setAreas] = useState<string[]>(initAreas.length > 0 ? initAreas : [t.meta.rootArea])
+  const [scopeOpen, setScopeOpen] = useState(!initEv.isAll || (initAreas.length > 0 && !initAreas.includes(t.meta.rootArea)))
   const [status, setStatus] = useState(editing?.status ?? "启用")
   const [err, setErr] = useState("")
-  const orgPosts = t.posts.filter((p) => p.orgId === orgId)
+
   const save = () => {
     if (!name.trim()) {
       setErr("请填写姓名")
@@ -1972,10 +2532,16 @@ function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void
       setErr("该手机号已被其他账号使用")
       return
     }
-    if (!postId) {
-      setErr("请选择所属岗位")
+    if (!roleId) {
+      setErr("请选择绑定角色")
       return
     }
+    if (!evAll && evMinors.length === 0) {
+      setErr("自定义承办事件范围时请至少勾选 1 个事件小类，或勾选「全部事件」")
+      return
+    }
+    const nextEvents = evAll ? [] : minorsToEventRefs(false, evMinors)
+    const nextAreas = t.meta.hasSubArea === false || areas.includes(t.meta.rootArea) ? [] : areas
     act.editConfig((tt) => {
       if (editing) {
         const a = tt.accounts.find((x) => x.id === editing.id)
@@ -1983,11 +2549,22 @@ function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void
           a.name = name.trim()
           a.phone = phone.trim()
           a.orgId = orgId
-          a.postId = postId
+          a.roleId = roleId
+          a.allowedEvents = nextEvents
+          a.allowedAreas = nextAreas
           a.status = status
         }
       } else {
-        tt.accounts.push({ id: nid(), name: name.trim(), phone: phone.trim(), orgId, postId, status })
+        tt.accounts.push({
+          id: nid(),
+          name: name.trim(),
+          phone: phone.trim(),
+          orgId,
+          roleId,
+          allowedEvents: nextEvents,
+          allowedAreas: nextAreas,
+          status,
+        })
       }
     })
     onClose()
@@ -2011,46 +2588,84 @@ function AccountDrawer({ id, onClose }: { id: string | null; onClose: () => void
         <Field label="姓名" err={err}>
           <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="请输入姓名" />
         </Field>
-        <Field label="手机号" hint="Web / App 统一登录凭据，租户内唯一">
+        <Field label="手机号">
           <input style={S.input} value={phone} onChange={(e) => { setPhone(e.target.value); setErr("") }} placeholder="11 位手机号" />
         </Field>
         <Field label="所属组织">
-          <CfgSelect
-            value={orgId}
-            onChange={(e) => {
-              setOrgId(e.target.value)
-              setPostId("")
-            }}
-          >
+          <CfgSelect value={orgId} onChange={(e) => setOrgId(e.target.value)}>
             {t.orgs.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.name}
+                {o.name}（{o.type}）
               </option>
             ))}
           </CfgSelect>
         </Field>
-        <Field label="所属岗位">
-          <CfgSelect value={postId} onChange={(e) => setPostId(e.target.value)}>
-            <option value="">请选择岗位</option>
-            {orgPosts.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+        <Field label="绑定角色">
+          <CfgSelect value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+            <option value="">请选择角色</option>
+            {t.roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
               </option>
             ))}
           </CfgSelect>
         </Field>
+
+        <div
+          style={{
+            borderRadius: "10px",
+            border: "1px solid var(--border)",
+            backgroundColor: "var(--card-2)",
+            padding: "10px 12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>
+              负责范围 <span style={{ fontWeight: 400, color: "var(--muted-foreground)" }}>（默认本组织全部事件与区域）</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScopeOpen((v) => !v)}
+              style={{ ...S.btnSecondary, height: "26px", padding: "0 10px", fontSize: "11.5px", flexShrink: 0 }}
+            >
+              {scopeOpen ? "收起 ▴" : "自定义 ▾"}
+            </button>
+          </div>
+          {scopeOpen && (
+            <>
+              <Field label="负责事件">
+                <EventTreeMultiPicker
+                  t={t}
+                  isAll={evAll}
+                  selectedMinors={evMinors}
+                  allowAll
+                  onChange={(nextAll, nextMinors) => {
+                    setEvAll(nextAll)
+                    setEvMinors(nextMinors)
+                  }}
+                />
+              </Field>
+              {t.meta.hasSubArea !== false && (
+                <Field label="负责区域">
+                  <SpatialMultiPicker t={t} selected={areas} onChange={setAreas} />
+                </Field>
+              )}
+            </>
+          )}
+        </div>
+
         <Field label="状态">
           <Switch on={status === "启用"} onChange={(v) => setStatus(v ? "启用" : "停用")} label="启用" />
         </Field>
-        {status === "停用" ? (
-          <div style={S.cardNote}>停用后该账号名下已认领未办结的公共池案件将立即由 Agent 自动释放回池。</div>
-        ) : null}
       </FormStack>
     </Drawer>
   )
 }
 
-function AccountPage({ goTo }: { goTo: (k: string) => void }) {
+function AccountPage({ goTo: _goTo }: { goTo: (k: string) => void }) {
   const { t, act } = useV20()
   const [kw, setKw] = useState("")
   const [openId, setOpenId] = useState<string | null>(null)
@@ -2058,23 +2673,22 @@ function AccountPage({ goTo }: { goTo: (k: string) => void }) {
   const rows = t.accounts.filter((a) => {
     const q = kw.trim()
     if (!q) return true
-    const post = t.posts.find((p) => p.id === a.postId)?.name ?? ""
-    return a.name.includes(q) || a.phone.includes(q) || post.includes(q)
+    const roleName = resolveAccountRole(t, a)?.name ?? ""
+    const orgName = t.orgs.find((o) => o.id === a.orgId)?.name ?? ""
+    return a.name.includes(q) || a.phone.includes(q) || roleName.includes(q) || orgName.includes(q)
   })
   const del = delId ? t.accounts.find((a) => a.id === delId) ?? null : null
   return (
     <div>
-      <OrgSectionHeader active="account" onNav={goTo} />
       <div style={S.card}>
-        <div style={S.cardHead}>
-          <div style={S.cardTitle}>人员账号</div>
-          <div style={S.cardNote}>账号隶属于岗位，登录后自动继承岗位负责辖区与双端角色权限</div>
-        </div>
-        <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
-          <input style={S.search} placeholder="搜索姓名 / 手机号 / 岗位" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <div style={{ ...S.cardHead, justifyContent: "space-between" }}>
+          <div style={S.cardTitle}>人员账号（{t.accounts.length}）</div>
           <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
             + 新建账号
           </button>
+        </div>
+        <div style={S.toolbar}>
+          <input style={S.search} placeholder="搜索姓名 / 手机号 / 所属组织 / 角色" value={kw} onChange={(e) => setKw(e.target.value)} />
         </div>
         <div style={{ overflowX: "auto" }}>
           <table style={S.table}>
@@ -2083,22 +2697,37 @@ function AccountPage({ goTo }: { goTo: (k: string) => void }) {
                 <th style={S.th}>姓名</th>
                 <th style={S.th}>手机号</th>
                 <th style={S.th}>所属组织</th>
-                <th style={S.th}>岗位</th>
                 <th style={S.th}>绑定角色</th>
+                <th style={S.th}>负责范围</th>
                 <th style={S.th}>状态</th>
                 <th style={{ ...S.th, textAlign: "right" }}>操作</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((a) => {
-                const post = t.posts.find((p) => p.id === a.postId)
+                const role = resolveAccountRole(t, a)
+                const evs = resolveAccountEvents(t, a)
+                const ars = resolveAccountAreas(t, a)
+                const evLabel = fmtEventRefs(evs)
+                const arLabel =
+                  t.meta.hasSubArea === false
+                    ? "全景区通用"
+                    : ars.length === 0 || ars.includes(t.meta.rootArea)
+                      ? "继承组织辖区"
+                      : ars.join("、")
                 return (
                   <tr key={a.id}>
                     <td style={{ ...S.td, ...S.tdName }}>{a.name}</td>
                     <td style={{ ...S.td, fontFamily: "JetBrains Mono, monospace" }}>{a.phone}</td>
                     <td style={S.td}>{t.orgs.find((o) => o.id === a.orgId)?.name ?? "—"}</td>
-                    <td style={S.td}>{post?.name ?? "—"}</td>
-                    <td style={S.td}>{t.roles.find((r) => r.id === post?.roleId)?.name ?? "—"}</td>
+                    <td style={S.td}>
+                      {role ? chipOf(role.name, "var(--primary)", "rgba(50,109,255,0.10)") : "—"}
+                    </td>
+                    <td style={{ ...S.td, fontSize: "11.5px", color: "var(--muted-foreground)" }}>
+                      <span>{evLabel}</span>
+                      <span style={{ margin: "0 5px", opacity: 0.5 }}>·</span>
+                      <span>{arLabel}</span>
+                    </td>
                     <td style={S.td}>
                       <Chip status={a.status} />
                     </td>
@@ -2362,39 +2991,79 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   )
 }
 
-/** 规则命中试算与完整性体检抽屉（合入派发规则页右上角工具按钮，不再单占左侧导航） */
-function RuleSimDrawer({ onClose }: { onClose: () => void }) {
+/** 派单验证抽屉（常驻在「事件办理规则」和「办理流程」右上角，直接输出大白话办理去向与原因） */
+function RuleSimDrawer({ onClose, initialMinor }: { onClose: () => void; initialMinor?: string }) {
   const { t } = useV20()
   const enabledStds = t.stds.filter((s) => s.status === "启用")
+  const hasSubArea = t.meta.hasSubArea !== false
+  const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+  const subAreas = useMemo(
+    () => (hasSubArea ? t.orgs.filter((o) => o.type === "街道" || o.type === "游览片区").map((o) => o.name) : [t.meta.rootArea]),
+    [t, hasSubArea],
+  )
+  const workflows = useMemo(() => getWorkflowProfiles(t), [t])
+  const mainWf = workflows.find((w) => w.loopPath === "大循环") ?? workflows[0]
+  const fastWf = workflows.find((w) => w.loopPath === "小循环")
+  const gates = useMemo(() => getRoutingGates(t), [t])
+
   const [dsrc, setDsrc] = useState(SOURCE_OPTIONS[0])
-  const [dminor, setDminor] = useState(enabledStds[0]?.minor ?? "")
-  const [darea, setDarea] = useState(tenantSpatialOptions(t)[1] ?? t.meta.rootArea)
+  const [dminor, setDminor] = useState(initialMinor && enabledStds.some((s) => s.minor === initialMinor) ? initialMinor : (enabledStds[0]?.minor ?? ""))
+  const [darea, setDarea] = useState(subAreas[0] ?? t.meta.rootArea)
 
   const selStd = enabledStds.find((s) => s.minor === dminor) ?? enabledStds[0]
+  const effArea = hasSubArea ? darea : t.meta.rootArea
   const result = matchDispatchRule(
     t,
     dsrc,
     { category: selStd?.major ?? "", major: selStd?.major ?? "", minor: selStd?.minor ?? "" },
-    darea,
+    effArea,
   )
-  const matched = result.status === "MATCHED"
+  const targetOrg = result.org && result.org !== "manual" ? t.orgs.find((o) => o.id === result.org) : undefined
+  const pool = targetOrg
+    ? resolveDynamicUnitPool(t, targetOrg.id, { category: selStd?.major ?? "", major: selStd?.major ?? "", minor: selStd?.minor ?? "" }, effArea)
+    : null
 
-  const anomalies = useMemo(() => {
-    const out: { title: string; reason: string }[] = []
-    for (const sc of enumDestScenarios(t)) {
-      const m = matchDispatchRule(t, sc.source, sc.type, sc.area)
-      if (m.status === "CONFLICT") {
-        out.push({ title: `${sc.source} × ${sc.type.minor} × ${sc.area}`, reason: m.ruleSummary })
-      } else if (m.status === "MATCHED" && m.org !== "manual" && !m.postId) {
-        out.push({ title: `${sc.source} × ${sc.type.minor} × ${sc.area}`, reason: `承办单位下缺少具备「现场处置反馈」权限的岗位` })
+  const explainReason = (() => {
+    if (!selStd) return ""
+    const stdRt = resolveStdRouting(t, selStd)
+    if (result.path === "小循环") {
+      const closeDesc = fastWf?.verifyLevel === "zero" ? "处置员提交即自动结案（免审）" : "由承办单位主管审核结案"
+      const kpiDesc = fastWf?.kpiScope === "global_kpi" ? "纳入正式绩效考核" : "仅记单位内部台账（不计入上级考核）"
+      return `进入「${targetOrg?.name ?? "承办单位"}」待认领列表（当前 ${pool?.eligibleWorkers.length ?? 0} 人可认领），${closeDesc}，${kpiDesc}。`
+    }
+    let why = ""
+    if (!fastWf?.enabled) why = "当前未开启「快速办理」通道，所有事件均由中心统一受理。"
+    else if (stdRt.defaultPath !== "小循环") why = `「${selStd.minor}」的办理方式设为「中心受理」。`
+    else if (hasSubArea && !gates.enabledFastLoopAreas.includes(effArea) && !gates.enabledFastLoopAreas.includes(t.meta.rootArea)) {
+      why = `发生地「${effArea}」尚未勾选开通快速办理。`
+    } else if (gates.forceCenterSources.includes(dsrc)) {
+      why = `事件来源「${dsrc}」未勾选允许直接派发，需先由中心人工核实。`
+    } else {
+      why = "该事件未指定固定承办单位，需由中心受理员研判指派。"
+    }
+    const verifyDesc = mainWf?.verifyLevel === "two_stage_strict" ? "单位自审通过后由中心终审结案" : "单位处置后由中心直接审核结案"
+    return `${why}${targetOrg ? `系统已预填推荐承办单位为「${targetOrg.name}」` : "由受理坐席人工选择承办单位"}；后续${verifyDesc}。`
+  })()
+
+  // 体检：检查是否有启用事件指向了 0 处置人员的固定单位
+  const warnings = useMemo(() => {
+    const list: string[] = []
+    for (const s of enabledStds) {
+      const rt = resolveStdRouting(t, s)
+      if (rt.defaultOrgSpec && rt.defaultOrgSpec !== "manual" && rt.defaultOrgSpec !== "auto_spatial") {
+        const o = t.orgs.find((x) => x.id === rt.defaultOrgSpec)
+        const p = resolveDynamicUnitPool(t, rt.defaultOrgSpec, { category: s.category, major: s.major, minor: s.minor })
+        if (o && p.eligibleWorkers.length === 0) {
+          list.push(`事件「${s.minor}」指定给「${o.name}」，但该单位下暂无具备处置权限的启用账号`)
+        }
       }
     }
-    return out
-  }, [t])
+    return list
+  }, [t, enabledStds])
 
   return (
     <Drawer
-      title="派发规则命中试算与冲突体检"
+      title="派单验证（模拟真实事件分流去向）"
       onClose={onClose}
       foot={
         <button type="button" style={S.btnPrimary} onClick={onClose}>
@@ -2404,9 +3073,29 @@ function RuleSimDrawer({ onClose }: { onClose: () => void }) {
     >
       <FormStack>
         <div style={{ fontSize: "12px", color: "var(--muted-foreground)", lineHeight: 1.6 }}>
-          本工具用于模拟「当某渠道在某片区上报某类事件时，系统会命中哪条派发规则、默认推荐给哪个单位与岗位」，不产生真实案件数据。
+          选择任意事件类型、发生位置与上报来源，实时验证系统将自动直派给哪个单位，还是进入中心待受理。
         </div>
-        <Field label="模拟线索来源">
+        <Field label="事件类型">
+          <CfgSelect value={dminor} onChange={(e) => setDminor(e.target.value)}>
+            {enabledStds.map((s) => (
+              <option key={s.id} value={s.minor}>
+                {s.major} · {s.minor}
+              </option>
+            ))}
+          </CfgSelect>
+        </Field>
+        {hasSubArea && (
+          <Field label={`发生${unitTerm}`}>
+            <CfgSelect value={darea} onChange={(e) => setDarea(e.target.value)}>
+              {subAreas.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </CfgSelect>
+          </Field>
+        )}
+        <Field label="事件来源">
           <CfgSelect value={dsrc} onChange={(e) => setDsrc(e.target.value)}>
             {SOURCE_OPTIONS.map((s) => (
               <option key={s} value={s}>
@@ -2415,67 +3104,46 @@ function RuleSimDrawer({ onClose }: { onClose: () => void }) {
             ))}
           </CfgSelect>
         </Field>
-        <Field label="模拟事件（大类 / 小类）">
-          <CfgSelect value={dminor} onChange={(e) => setDminor(e.target.value)}>
-            {enabledStds.map((s) => (
-              <option key={s.id} value={s.minor}>
-                {s.major} / {s.minor}
-              </option>
-            ))}
-          </CfgSelect>
-        </Field>
-        <Field label="模拟发生空间单元">
-          <CfgSelect value={darea} onChange={(e) => setDarea(e.target.value)}>
-            {tenantSpatialOptions(t).map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </CfgSelect>
-        </Field>
 
         <div
           style={{
-            padding: "12px 14px",
-            borderRadius: "10px",
-            border: "1px solid var(--border)",
-            backgroundColor: "var(--card-2)",
+            padding: "14px 16px",
+            borderRadius: "11px",
+            border: result.path === "小循环" ? "1.5px solid rgba(11,146,137,0.45)" : "1.5px solid rgba(50,109,255,0.38)",
+            backgroundColor: result.path === "小循环" ? "rgba(36,214,210,0.07)" : "rgba(50,109,255,0.06)",
             display: "flex",
             flexDirection: "column",
             gap: "8px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            {matched
-              ? chipOf("命中规则", "var(--green)", "rgba(53,185,133,0.12)")
-              : result.status === "CONFLICT"
-                ? chipOf("规则冲突", "var(--amber)", "rgba(255,122,66,0.12)")
-                : chipOf("未命中 · 走人工指定", "var(--muted-foreground)", "rgba(110,129,151,0.14)")}
-            {chipOf(result.path === "小循环" ? "属地直派闭环" : "经中心受理派发", "var(--primary)", "rgba(50,109,255,0.10)")}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            {result.path === "小循环"
+              ? chipOf("⚡ 直接派给承办单位（快速办理）", "#0B9289", "rgba(36,214,210,0.16)")
+              : chipOf("🏛️ 进入中心待受理（中心办理）", "var(--primary)", "rgba(50,109,255,0.14)")}
           </div>
-          <div style={{ fontSize: "12px", color: "var(--foreground)", fontWeight: 600 }}>
-            默认承办单位：{result.org === "manual" ? "交由中心受理员人工指定" : (t.orgs.find((o) => o.id === result.org)?.name ?? "—")}
+          <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
+            {result.path === "小循环"
+              ? `将直接派给：${targetOrg?.name ?? "承办单位"}`
+              : `将进入中心待受理${targetOrg ? `（推荐承办单位：${targetOrg.name}）` : ""}`}
           </div>
-          <div style={{ fontSize: "12px", color: "var(--foreground)" }}>
-            承接岗位：{result.post}
+          <div style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.6 }}>
+            {explainReason}
           </div>
-          <div style={{ fontSize: "11px", color: "var(--muted-foreground)", lineHeight: 1.5 }}>{result.ruleSummary}</div>
         </div>
 
         <div style={{ paddingTop: "8px", borderTop: "1px solid var(--border)" }}>
           <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)", marginBottom: "6px" }}>
-            全量配置冲突与缺岗体检（{anomalies.length === 0 ? "0 项异常" : `${anomalies.length} 项需关注`}）
+            配置完整性检查（{warnings.length === 0 ? "全部正常" : `${warnings.length} 项提示`}）
           </div>
-          {anomalies.length === 0 ? (
+          {warnings.length === 0 ? (
             <div style={{ fontSize: "11.5px", color: "var(--green)", padding: "8px 10px", borderRadius: "8px", backgroundColor: "rgba(53,185,133,0.08)" }}>
-              ✓ 当前所有启用规则与承办单位岗位映射完整，无优先级冲突。
+              ✓ 当前所有事件的默认承办单位与人员配置完整，无派单黑洞风险。
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              {anomalies.slice(0, 8).map((a, idx) => (
-                <div key={idx} style={{ fontSize: "11.5px", padding: "8px 10px", borderRadius: "7px", backgroundColor: "rgba(255,122,66,0.08)", color: "var(--amber)" }}>
-                  <div style={{ fontWeight: 700 }}>{a.title}</div>
-                  <div style={{ marginTop: "2px", color: "var(--muted-foreground)" }}>{a.reason}</div>
+              {warnings.map((w, idx) => (
+                <div key={idx} style={{ fontSize: "11.5px", padding: "8px 10px", borderRadius: "7px", backgroundColor: "rgba(255,122,66,0.09)", color: "var(--amber)" }}>
+                  ⚠️ {w}
                 </div>
               ))}
             </div>
@@ -2598,287 +3266,1736 @@ function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[
   ]
 }
 
-function RulePage() {
-  const { t, act } = useV20()
-  const [kw, setKw] = useState("")
-  const [openId, setOpenId] = useState<string | null>(null)
-  const [simOpen, setSimOpen] = useState(false)
-  const [delId, setDelId] = useState<string | null>(null)
-  const [insightCollapsed, setInsightCollapsed] = useState(false)
-  const [adoptedIds, setAdoptedIds] = useState<string[]>([])
-  const [aiGeneratedRuleIds, setAiGeneratedRuleIds] = useState<string[]>([])
+/* ───────────────────────── 5A. 事件办理规则（四合一唯一业务表：立案标准 + 承办单位 + 办理方式 + 时限） ───────────────────────── */
 
-  const suggestions = useMemo(() => buildRuleEvolutionSuggestions(t), [t])
+function getStdSla(t: TenantState, minor: string, major: string): { disposal: string; check: string } {
+  const exact = t.slas.find((r) => r.events.some((e) => e.level === "minor" && e.value === minor))
+  if (exact) return { disposal: exact.disposal ?? "", check: exact.check ?? "" }
+  const byMajor = t.slas.find((r) => r.events.some((e) => (e.level === "major" || e.level === "category") && e.value === major))
+  if (byMajor) return { disposal: byMajor.disposal ?? "", check: byMajor.check ?? "" }
+  const byAll = t.slas.find((r) => r.events.some((e) => e.level === "all"))
+  if (byAll) return { disposal: byAll.disposal ?? "", check: byAll.check ?? "" }
+  return { disposal: t.defaultSla?.disposal ?? "4", check: t.defaultSla?.check ?? "2" }
+}
 
-  const isSuggestionAdopted = (sug: RuleEvolutionSuggestion) => {
-    if (adoptedIds.includes(sug.id)) return true
-    return t.rules.some(
-      (r) =>
-        r.source === sug.rule.source &&
-        r.area === sug.rule.area &&
-        r.path === sug.rule.path &&
-        r.org === sug.rule.org &&
-        ruleEventsOf(r).some((e) => e.level === "minor" && e.value === sug.rule.minor),
-    )
+function upsertStdSla(tt: TenantState, minor: string, disposal: string, check: string) {
+  // 先从已有 SlaRow 中移除该 minor，防止同一小类命中两条时限
+  for (const row of tt.slas) {
+    row.events = row.events.filter((e) => !(e.level === "minor" && e.value === minor))
   }
-
-  const adoptSuggestion = (sug: RuleEvolutionSuggestion) => {
-    if (isSuggestionAdopted(sug)) return
-    const newId = nid()
-    const ev: EventRef = { level: "minor", value: sug.rule.minor }
-    act.editConfig((tt) => {
-      tt.rules.unshift({
-        id: newId,
-        source: sug.rule.source,
-        event: ev,
-        events: [ev],
-        area: sug.rule.area,
-        path: sug.rule.path,
-        org: sug.rule.org,
-      })
+  tt.slas = tt.slas.filter((r) => r.events.length > 0)
+  if (disposal.trim() || check.trim()) {
+    tt.slas.push({
+      id: nid(),
+      events: [{ level: "minor", value: minor }],
+      disposal: disposal.trim(),
+      check: check.trim(),
     })
-    setAdoptedIds((prev) => (prev.includes(sug.id) ? prev : [...prev, sug.id]))
-    setAiGeneratedRuleIds((prev) => [newId, ...prev])
+  }
+}
+
+/** 平台标准订阅事件字典（用于「新增事件办理规则」时大类→小类二级联动下拉选择及默认立案标准自动带出） */
+const PLATFORM_EVENT_CATALOG: { major: string; minor: string; criteria: string; materials: string }[] = [
+  { major: "市容环境", minor: "垃圾满溢", criteria: "桶站垃圾满溢外溢超过桶容量 1/3，或散落地面超过 2㎡", materials: "清运前、清运后同角度照片" },
+  { major: "市容环境", minor: "生活垃圾", criteria: "道路、胡同及公共区域散落袋装或暴露生活垃圾", materials: "清理前、清理后同角度照片" },
+  { major: "市容环境", minor: "绿地脏乱", criteria: "绿地内垃圾滞留、暴露渣土未及时清理", materials: "清理前、清理后现场照片" },
+  { major: "市容环境", minor: "废弃家具设备", criteria: "公共空间违规弃置大件旧家具、床垫或废弃设备", materials: "清运前、清运后同角度照片" },
+  { major: "市容环境", minor: "建筑垃圾", criteria: "街面或公共空间违规倾倒装修渣土、废弃建材", materials: "清运前、清运后同角度照片" },
+  { major: "市容环境", minor: "道路不洁", criteria: "路面明显泥沙遗撒、油污或大面积散落废弃物", materials: "清扫冲洗前后同角度照片" },
+  { major: "市容环境", minor: "沿街晾挂", criteria: "临街主次干道护栏、树木或店外违规晾晒衣物杂物", materials: "劝导收整前后对比照片" },
+  { major: "街面秩序", minor: "店外经营", criteria: "沿街商铺超出门前经营线摆放商品或经营设施", materials: "整改前、整改后同角度照片" },
+  { major: "街面秩序", minor: "流动摊贩", criteria: "占用城市道路、广场等公共空间无照流动经营", materials: "劝离前、劝离后现场照片" },
+  { major: "街面秩序", minor: "共享单车占道", criteria: "共享单车无序淤积占用盲道、人行道或路口通道", materials: "规整清运前后对比照片" },
+  { major: "街面秩序", minor: "非机动车乱停", criteria: "非机动车在禁停区或盲道外无序停放阻碍通行", materials: "规整摆顺前后对比照片" },
+  { major: "街面秩序", minor: "违规户外广告", criteria: "未经审批擅自设置灯箱牌匾、占道广告牌或拉横幅", materials: "拆除清理前后同角度照片" },
+  { major: "街面秩序", minor: "道路施工", criteria: "占道施工未设规范围挡警示或超期超范围占道作业", materials: "现场核实与整改后照片" },
+  { major: "道路与安全", minor: "消防通道堵塞", criteria: "消防通道、疏散通道被车辆或杂物完全阻断", materials: "清理前、清理后现场照片" },
+  { major: "道路与安全", minor: "机动车乱停放", criteria: "机动车未按规定停放，占压人行道或消防通道", materials: "违停取证照、整改后照片" },
+  { major: "道路与安全", minor: "道路积水", criteria: "降雨或管网外溢导致路面大面积积水影响车辆行人通行", materials: "抽排前、抽排后路面照片" },
+  { major: "景区环卫", minor: "枯枝落叶堆积", criteria: "枯枝落叶堆积超 5㎡ 或阻塞游道", materials: "清理前、清理后照片" },
+  { major: "设施安全", minor: "栈道护栏破损", criteria: "栈道、护栏松动破损存在坠落风险", materials: "围挡警示照、修复后照片" },
+  { major: "公共秩序", minor: "人员聚集", criteria: "重点区域或通道出现异常人员扎堆滞留存在秩序风险", materials: "疏导前、疏导后现场照片" },
+]
+
+function EventRuleDrawer({
+  id,
+  onClose,
+  onGoFastScope,
+}: {
+  id: string | null
+  onClose: () => void
+  onGoFastScope: () => void
+}) {
+  const { s, t, act } = useV20()
+  const editing: StdRow | null = id ? t.stds.find((x) => x.id === id) ?? null : null
+  const hasSubArea = t.meta.hasSubArea !== false
+  const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+  const workflows = useMemo(() => getWorkflowProfiles(t), [t])
+  const fastWf = workflows.find((w) => w.loopPath === "小循环")
+  const fastEnabled = Boolean(fastWf?.enabled)
+  const gates = useMemo(() => getRoutingGates(t), [t])
+
+  const candidateOrgs = useMemo(
+    () => t.orgs.filter((o) => o.parentId !== null && o.type !== "社区" && o.type !== "一线班组" && o.type !== "科室"),
+    [t.orgs],
+  )
+  const deptOptions = useMemo(
+    () => (candidateOrgs.length > 0 ? candidateOrgs : t.orgs.filter((o) => o.parentId !== null)),
+    [candidateOrgs, t.orgs],
+  )
+
+  // 从该客户的「订阅事件包」+ 已有事件中构建二级联动下拉候选集（防止自由手填导致与算法事件编码不匹配）
+  const customerSubMinors = useMemo(() => {
+    const cust = s.tenants["seetime"]?.customers?.find((c) => c.id === t.meta.id)
+    const set = new Set<string>(cust?.subscribedMinors ?? [])
+    for (const row of t.stds) set.add(row.minor)
+    if (set.size === 0) {
+      for (const item of PLATFORM_EVENT_CATALOG) set.add(item.minor)
+    }
+    return set
+  }, [s.tenants, t.meta.id, t.stds])
+
+  const catalogItems = useMemo(() => {
+    const map = new Map<string, { major: string; minor: string; criteria: string; materials: string }>()
+    const isScenic = t.meta.template === "scenic"
+    for (const item of PLATFORM_EVENT_CATALOG) {
+      if (!customerSubMinors.has(item.minor)) continue
+      const adaptedMajor =
+        isScenic && item.major === "市容环境"
+          ? "景区环卫"
+          : isScenic && item.major === "街面秩序"
+            ? "游览秩序"
+            : isScenic && item.major === "道路与安全"
+              ? "设施安全"
+              : item.major
+      map.set(item.minor, { ...item, major: adaptedMajor })
+    }
+    for (const row of t.stds) {
+      if (!map.has(row.minor)) {
+        map.set(row.minor, { major: row.major, minor: row.minor, criteria: row.criteria, materials: row.materials })
+      } else {
+        const cur = map.get(row.minor)!
+        map.set(row.minor, { ...cur, major: row.major })
+      }
+    }
+    return Array.from(map.values())
+  }, [customerSubMinors, t.meta.template, t.stds])
+
+  const configuredMinorSet = useMemo(
+    () => new Set(t.stds.filter((x) => x.id !== editing?.id).map((x) => x.minor)),
+    [t.stds, editing?.id],
+  )
+
+  const majorOptions = useMemo(
+    () => Array.from(new Set(catalogItems.map((x) => x.major))),
+    [catalogItems],
+  )
+
+  const defaultNewItem = useMemo(
+    () => catalogItems.find((x) => !configuredMinorSet.has(x.minor)) ?? catalogItems[0],
+    [catalogItems, configuredMinorSet],
+  )
+
+  const initRoute = useMemo(
+    () =>
+      editing
+        ? resolveStdRouting(t, editing)
+        : {
+            defaultPath: (fastEnabled ? "小循环" : "大循环") as LoopPath,
+            defaultOrgSpec: hasSubArea ? "auto_spatial" : (deptOptions[0]?.id ?? "manual"),
+          },
+    [t, editing, fastEnabled, hasSubArea, deptOptions],
+  )
+  const initSla = useMemo(
+    () => (editing ? getStdSla(t, editing.minor, editing.major) : { disposal: "4", check: "2" }),
+    [t, editing],
+  )
+
+  const [major, setMajor] = useState(editing?.major ?? defaultNewItem?.major ?? majorOptions[0] ?? "")
+  const [minor, setMinor] = useState(editing?.minor ?? defaultNewItem?.minor ?? "")
+  const [criteria, setCriteria] = useState(editing?.criteria ?? defaultNewItem?.criteria ?? "")
+  const [materials, setMaterials] = useState(editing?.materials ?? defaultNewItem?.materials ?? "")
+  const [orgMode, setOrgMode] = useState<"auto_spatial" | "fixed" | "manual">(
+    hasSubArea && initRoute.defaultOrgSpec === "auto_spatial"
+      ? "auto_spatial"
+      : initRoute.defaultOrgSpec === "manual" || (!hasSubArea && initRoute.defaultOrgSpec === "auto_spatial")
+        ? "manual"
+        : "fixed",
+  )
+  const [fixedOrgId, setFixedOrgId] = useState<string>(
+    initRoute.defaultOrgSpec !== "auto_spatial" && initRoute.defaultOrgSpec !== "manual"
+      ? initRoute.defaultOrgSpec
+      : (deptOptions[0]?.id ?? ""),
+  )
+  const [defaultPath, setDefaultPath] = useState<LoopPath>(initRoute.defaultPath)
+  const [disposalH, setDisposalH] = useState(initSla.disposal)
+  const [checkH, setCheckH] = useState(initSla.check)
+  const [excOpen, setExcOpen] = useState(false)
+  const [openExcRuleId, setOpenExcRuleId] = useState<string | null>(null)
+  const [err, setErr] = useState("")
+
+  // 关联到当前小类的特殊例外规则
+  const relatedExceptions = useMemo(() => {
+    if (!minor.trim()) return []
+    return t.rules.filter((r) => ruleEventsOf(r).some((e) => e.level === "minor" && e.value === minor.trim()))
+  }, [t.rules, minor])
+
+  const effectiveOrgSpec =
+    orgMode === "auto_spatial" && hasSubArea ? "auto_spatial" : orgMode === "fixed" ? fixedOrgId : "manual"
+
+  const previewText = useMemo(() => {
+    const mn = minor.trim() || "该类事件"
+    const orgDesc =
+      effectiveOrgSpec === "auto_spatial"
+        ? `事发地所属${unitTerm}`
+        : effectiveOrgSpec === "manual"
+          ? "中心受理坐席人工指定的单位"
+          : (t.orgs.find((o) => o.id === effectiveOrgSpec)?.name ?? "指定单位")
+    if (fastEnabled && defaultPath === "小循环" && effectiveOrgSpec !== "manual") {
+      const allowedSrc = SOURCE_OPTIONS.filter((s) => !gates.forceCenterSources.includes(s)).join("、") || "允许直派来源"
+      const closeDesc = fastWf?.verifyLevel === "zero" ? "处置提交即结案" : "由单位主管审核结案"
+      const kpiDesc = fastWf?.kpiScope === "global_kpi" ? "计入正式绩效考核" : "仅记内部台账"
+      return hasSubArea
+        ? `当「${allowedSrc}」在已开通快处的${unitTerm}发现「${mn}」时，直接派给${orgDesc}（限 ${disposalH || "—"} 小时处置），${closeDesc}，${kpiDesc}；其他情况由中心受理。`
+        : `当「${allowedSrc}」发现「${mn}」时，直接派给${orgDesc}（限 ${disposalH || "—"} 小时处置），${closeDesc}，${kpiDesc}；其他来源由中心受理。`
+    }
+    return `发生「${mn}」时统一进入中心待受理${effectiveOrgSpec !== "manual" ? `（自动预填推荐单位：${orgDesc}）` : ""}，派发后限 ${disposalH || "—"} 小时处置${checkH ? `、${checkH} 小时核查` : ""}。`
+  }, [minor, effectiveOrgSpec, unitTerm, t.orgs, fastEnabled, defaultPath, gates, fastWf, hasSubArea, disposalH, checkH])
+
+  const save = () => {
+    if (!major.trim() || !minor.trim()) {
+      setErr("请填写事件大类与事件名称")
+      return
+    }
+    if (!criteria.trim()) {
+      setErr("请填写立案标准")
+      return
+    }
+    if ((disposalH.trim() && !/^\d+(\.\d+)?$/.test(disposalH.trim())) || (checkH.trim() && !/^\d+(\.\d+)?$/.test(checkH.trim()))) {
+      setErr("处置时限与核查时限需填写正数（单位：小时）")
+      return
+    }
+    act.editConfig((tt) => {
+      const mj = major.trim()
+      const mn = minor.trim()
+      if (editing) {
+        const row = tt.stds.find((x) => x.id === editing.id)
+        if (row) {
+          row.category = mj
+          row.major = mj
+          row.minor = mn
+          row.criteria = criteria.trim()
+          row.materials = materials.trim()
+          row.defaultOrgSpec = effectiveOrgSpec
+          row.defaultPath = effectiveOrgSpec === "manual" ? "大循环" : defaultPath
+        }
+      } else {
+        tt.stds.push({
+          id: nid(),
+          category: mj,
+          major: mj,
+          minor: mn,
+          criteria: criteria.trim(),
+          materials: materials.trim(),
+          defaultOrgSpec: effectiveOrgSpec,
+          defaultPath: effectiveOrgSpec === "manual" ? "大循环" : defaultPath,
+          status: "启用",
+        })
+      }
+      upsertStdSla(tt, mn, disposalH, checkH)
+    })
+    onClose()
   }
 
-  const pendingCount = suggestions.filter((sug) => !isSuggestionAdopted(sug)).length
+  const sectionBox: React.CSSProperties = {
+    padding: "12px 14px",
+    borderRadius: "10px",
+    border: "1px solid var(--border)",
+    backgroundColor: "var(--card-2)",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+  }
 
-  const rows = t.rules.filter((r) => {
-    const q = kw.trim()
-    if (!q) return true
-    return r.source.includes(q) || r.area.includes(q) || ruleEventsLabel(r).includes(q) || ruleOrgDisplay(t, r.org).includes(q)
-  })
-  const del = delId ? t.rules.find((r) => r.id === delId) ?? null : null
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-      {/* ✦ AI 运行洞察 · 规则自进化建议卡 */}
-      <div
-        style={{
-          borderRadius: "12px",
-          border: "1px solid rgba(50,109,255,0.26)",
-          background: "linear-gradient(135deg, rgba(50,109,255,0.08) 0%, rgba(16,185,129,0.08) 52%, rgba(139,92,246,0.07) 100%)",
-          boxShadow: "0 4px 18px rgba(50,109,255,0.07)",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-            flexWrap: "wrap",
-            borderBottom: insightCollapsed ? "none" : "1px solid rgba(50,109,255,0.14)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                fontSize: "13.5px",
-                fontWeight: 800,
-                color: "var(--foreground)",
-              }}
-            >
-              <span style={{ color: "var(--primary)" }}>✦</span>
-              <span>AI 运行洞察 · 规则自进化建议</span>
-            </span>
-            {pendingCount > 0
-              ? chipOf(`发现 ${pendingCount} 条可沉淀规则`, "var(--primary)", "rgba(50,109,255,0.12)", "rgba(50,109,255,0.25)")
-              : chipOf("✓ 本期建议已全部采纳生效", "#059669", "rgba(16,185,129,0.14)", "rgba(16,185,129,0.32)")}
-            <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>
-              基于「{t.meta.name}」近 14 天人工改派与办结耗时样本自动提炼
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setInsightCollapsed((v) => !v)}
-            style={{
-              padding: "4px 10px",
-              borderRadius: "6px",
-              border: "1px solid var(--border)",
-              backgroundColor: "var(--card)",
-              color: "var(--muted-foreground)",
-              fontSize: "11.5px",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            {insightCollapsed ? "展开建议 ▾" : "收起 ▴"}
+    <Drawer
+      title={editing ? `编辑事件规则 · ${editing.minor}` : "新增事件办理规则"}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" style={S.btnSecondary} onClick={onClose}>
+            取消
           </button>
+          <button type="button" style={S.btnPrimary} onClick={save}>
+            保存
+          </button>
+        </>
+      }
+    >
+      <FormStack>
+        {/* 一、立案与取证 */}
+        <div style={sectionBox}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>一、立案与取证</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <Field label="事件大类">
+              <CfgSelect
+                value={major}
+                disabled={Boolean(editing)}
+                onChange={(e) => {
+                  const nextMajor = e.target.value
+                  setMajor(nextMajor)
+                  const minorsInMajor = catalogItems.filter((x) => x.major === nextMajor)
+                  const pick = minorsInMajor.find((x) => !configuredMinorSet.has(x.minor)) ?? minorsInMajor[0]
+                  if (pick) {
+                    setMinor(pick.minor)
+                    setCriteria(pick.criteria)
+                    setMaterials(pick.materials)
+                  } else {
+                    setMinor("")
+                  }
+                  setErr("")
+                }}
+              >
+                {majorOptions.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </CfgSelect>
+            </Field>
+            <Field label="事件名称（小类）">
+              <CfgSelect
+                value={minor}
+                disabled={Boolean(editing)}
+                onChange={(e) => {
+                  const nextMinor = e.target.value
+                  setMinor(nextMinor)
+                  const found = catalogItems.find((x) => x.minor === nextMinor)
+                  if (found) {
+                    setCriteria(found.criteria)
+                    setMaterials(found.materials)
+                  }
+                  setErr("")
+                }}
+              >
+                {catalogItems
+                  .filter((x) => x.major === major)
+                  .map((x) => {
+                    const used = configuredMinorSet.has(x.minor)
+                    return (
+                      <option key={x.minor} value={x.minor} disabled={used}>
+                        {x.minor}{used ? "（已配置）" : ""}
+                      </option>
+                    )
+                  })}
+              </CfgSelect>
+            </Field>
+          </div>
+          <Field label="立案标准">
+            <textarea style={S.textarea} rows={2} value={criteria} onChange={(e) => setCriteria(e.target.value)} placeholder="描述现场达到何种程度予以立案…" />
+          </Field>
+          <Field label="处置取证要求">
+            <input style={S.input} value={materials} onChange={(e) => setMaterials(e.target.value)} placeholder="如 清运前、清运后同角度照片" />
+          </Field>
         </div>
 
-        {!insightCollapsed && (
-          <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
-            {suggestions.map((sug) => {
-              const adopted = isSuggestionAdopted(sug)
-              return (
+        {/* 二、默认承办单位 */}
+        <div style={sectionBox}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>二、默认承办单位</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {hasSubArea && (
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12.5px" }}>
+                <input
+                  type="radio"
+                  name="ev-org-mode"
+                  checked={orgMode === "auto_spatial"}
+                  onChange={() => setOrgMode("auto_spatial")}
+                />
+                <span style={{ fontWeight: 700, color: "var(--foreground)" }}>事发地所属{unitTerm}</span>
+              </label>
+            )}
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer", fontSize: "12.5px" }}>
+              <input
+                type="radio"
+                name="ev-org-mode"
+                checked={orgMode === "fixed"}
+                onChange={() => setOrgMode("fixed")}
+                style={{ marginTop: "3px" }}
+              />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, color: "var(--foreground)" }}>指定固定承办单位</div>
+                {orgMode === "fixed" && (
+                  <div style={{ marginTop: "6px" }}>
+                    <CfgSelect value={fixedOrgId} onChange={(e) => setFixedOrgId(e.target.value)}>
+                      {deptOptions.map((o) => (
+                        <option key={o.id} value={o.id}>{o.name}（{o.type}）</option>
+                      ))}
+                    </CfgSelect>
+                  </div>
+                )}
+              </div>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12.5px" }}>
+              <input
+                type="radio"
+                name="ev-org-mode"
+                checked={orgMode === "manual"}
+                onChange={() => setOrgMode("manual")}
+              />
+              <span style={{ fontWeight: 700, color: "var(--foreground)" }}>不预设（由中心人工指定）</span>
+            </label>
+          </div>
+        </div>
+
+        {/* 三、派发方式 */}
+        {fastEnabled && (
+          <div style={sectionBox}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>三、派发方式</span>
+              <button type="button" style={S.btnLink} onClick={() => { onClose(); onGoFastScope() }}>
+                快处范围设置 ›
+              </button>
+            </div>
+            {orgMode === "manual" ? (
+              <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>
+                未预设承办单位，固定进入「中心受理」。
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12.5px" }}>
+                  <input
+                    type="radio"
+                    name="ev-path-mode"
+                    checked={defaultPath === "大循环"}
+                    onChange={() => setDefaultPath("大循环")}
+                  />
+                  <span style={{ fontWeight: 700, color: "var(--foreground)" }}>仅中心受理</span>
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12.5px", flexWrap: "wrap" }}>
+                  <input
+                    type="radio"
+                    name="ev-path-mode"
+                    checked={defaultPath === "小循环"}
+                    onChange={() => setDefaultPath("小循环")}
+                  />
+                  <span style={{ fontWeight: 700, color: "#0B9289" }}>允许快速直派</span>
+                  <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>（不满足快处范围时自动转中心）</span>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 四、办理时限 */}
+        <div style={sectionBox}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>
+            {fastEnabled ? "四" : "三"}、办理时限
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <Field label="处置时限（小时）">
+              <input style={S.input} value={disposalH} onChange={(e) => setDisposalH(e.target.value)} placeholder="如 4" />
+            </Field>
+            <Field label="核查时限（小时）">
+              <input style={S.input} value={checkH} onChange={(e) => setCheckH(e.target.value)} placeholder="不填则不限时" />
+            </Field>
+          </div>
+        </div>
+
+        {/* 例外规则 */}
+        <div style={{ ...sectionBox, backgroundColor: "transparent" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>
+              例外规则（{relatedExceptions.length}）
+            </span>
+            <button type="button" style={S.btnLink} onClick={() => setExcOpen((v) => !v)}>
+              {excOpen ? "收起 ▴" : "展开 ▾"}
+            </button>
+          </div>
+          {excOpen && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              {relatedExceptions.map((r) => (
                 <div
-                  key={sug.id}
+                  key={r.id}
                   style={{
-                    padding: "11px 14px",
-                    borderRadius: "10px",
-                    backgroundColor: "var(--card)",
-                    border: adopted ? "1px solid rgba(16,185,129,0.38)" : "1px solid var(--border)",
+                    padding: "7px 10px",
+                    borderRadius: "7px",
+                    backgroundColor: "var(--card-2)",
+                    border: "1px solid var(--border)",
+                    fontSize: "11.5px",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: "14px",
-                    flexWrap: "wrap",
+                    gap: "8px",
                   }}
                 >
-                  <div style={{ flex: 1, minWidth: "260px", display: "flex", flexDirection: "column", gap: "5px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                      {chipOf(sug.tag, "var(--primary)", "rgba(50,109,255,0.10)")}
-                      {chipOf(sug.impact, "#059669", "rgba(16,185,129,0.12)")}
-                      <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                        拟生成：{sug.rule.source} × {sug.rule.minor} × {sug.rule.area} → {sug.rule.path === "小循环" ? "属地直派闭环" : "经中心受理派发"}（{sug.rule.orgLabel}）
-                      </span>
-                    </div>
-                    <div style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.55, fontWeight: 500 }}>
-                      {sug.summary}
-                    </div>
-                  </div>
-                  <div style={{ flexShrink: 0 }}>
-                    {adopted ? (
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          padding: "7px 13px",
-                          borderRadius: "8px",
-                          fontSize: "12px",
-                          fontWeight: 700,
-                          color: "#059669",
-                          backgroundColor: "rgba(16,185,129,0.12)",
-                          border: "1px solid rgba(16,185,129,0.34)",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        ✓ 已采纳并生效
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => adoptSuggestion(sug)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          padding: "7px 14px",
-                          borderRadius: "8px",
-                          border: "none",
-                          background: "linear-gradient(135deg, #326DFF 0%, #0EA5E9 100%)",
-                          color: "#FFFFFF",
-                          fontSize: "12px",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          boxShadow: "0 4px 12px rgba(50,109,255,0.28)",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        ✦ 一键采纳并生成规则
-                      </button>
-                    )}
-                  </div>
+                  <span>
+                    {r.source} · {r.area} → <strong>{ruleOrgDisplay(t, r.org)}</strong>（{r.path === "小循环" ? "快速直派" : "中心受理"}）
+                  </span>
+                  <button type="button" style={S.btnLink} onClick={() => setOpenExcRuleId(r.id)}>
+                    编辑
+                  </button>
                 </div>
-              )
-            })}
-          </div>
-        )}
+              ))}
+              {relatedExceptions.length === 0 && (
+                <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>暂无特定区域或来源例外。</div>
+              )}
+              <div>
+                <button type="button" style={{ ...S.btnSecondary, height: "27px", padding: "0 10px", fontSize: "11.5px" }} onClick={() => setOpenExcRuleId("")}>
+                  + 添加例外规则
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {err ? <div style={{ fontSize: "11.5px", color: "var(--red)" }}>{err}</div> : null}
+      </FormStack>
+
+      {openExcRuleId !== null && (
+        <RuleDrawer id={openExcRuleId || null} onClose={() => setOpenExcRuleId(null)} />
+      )}
+    </Drawer>
+  )
+}
+
+function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
+  const { t, act } = useV20()
+  const [kw, setKw] = useState("")
+  const [majorFilter, setMajorFilter] = useState("all")
+  const [pathFilter, setPathFilter] = useState<"all" | "fast" | "center">("all")
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [drawerId, setDrawerId] = useState<string | null>(null)
+  const [delId, setDelId] = useState<string | null>(null)
+  const [verifyMinor, setVerifyMinor] = useState<string | null>(null)
+  const [batchModal, setBatchModal] = useState<null | "org" | "path" | "sla">(null)
+
+  const hasSubArea = t.meta.hasSubArea !== false
+  const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+  const workflows = useMemo(() => getWorkflowProfiles(t), [t])
+  const fastWf = workflows.find((w) => w.loopPath === "小循环")
+  const fastEnabled = Boolean(fastWf?.enabled)
+  const gates = useMemo(() => getRoutingGates(t), [t])
+
+  const candidateOrgs = useMemo(
+    () => t.orgs.filter((o) => o.parentId !== null && o.type !== "社区" && o.type !== "一线班组" && o.type !== "科室"),
+    [t.orgs],
+  )
+  const deptOptions = useMemo(
+    () => (candidateOrgs.length > 0 ? candidateOrgs : t.orgs.filter((o) => o.parentId !== null)),
+    [candidateOrgs, t.orgs],
+  )
+
+  const [batchOrg, setBatchOrg] = useState<string>(hasSubArea ? "auto_spatial" : (deptOptions[0]?.id ?? "manual"))
+  const [batchPath, setBatchPath] = useState<LoopPath>("小循环")
+  const [batchDispH, setBatchDispH] = useState("4")
+  const [batchChkH, setBatchChkH] = useState("2")
+
+  const majors = useMemo(() => Array.from(new Set(t.stds.map((s) => s.major))), [t.stds])
+
+  const rows = useMemo(() => {
+    const q = kw.trim()
+    return t.stds.filter((s) => {
+      if (majorFilter !== "all" && s.major !== majorFilter) return false
+      const rt = resolveStdRouting(t, s)
+      if (fastEnabled && pathFilter !== "all") {
+        if (pathFilter === "fast" && rt.defaultPath !== "小循环") return false
+        if (pathFilter === "center" && rt.defaultPath !== "大循环") return false
+      }
+      if (!q) return true
+      return s.major.includes(q) || s.minor.includes(q) || s.criteria.includes(q) || ruleOrgDisplay(t, rt.defaultOrgSpec).includes(q)
+    })
+  }, [t, kw, majorFilter, pathFilter, fastEnabled])
+
+  const allChecked = rows.length > 0 && rows.every((r) => selectedIds.includes(r.id))
+  const toggleAll = () => {
+    if (allChecked) setSelectedIds([])
+    else setSelectedIds(rows.map((r) => r.id))
+  }
+  const toggleOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const updateInlineOrg = (std: StdRow, nextOrgSpec: string) => {
+    act.editConfig((tt) => {
+      const row = tt.stds.find((x) => x.id === std.id)
+      if (!row) return
+      const cur = resolveStdRouting(tt, row)
+      row.defaultOrgSpec = nextOrgSpec
+      row.defaultPath = nextOrgSpec === "manual" ? "大循环" : cur.defaultPath
+    })
+  }
+
+  const updateInlinePath = (std: StdRow, nextPath: LoopPath) => {
+    act.editConfig((tt) => {
+      const row = tt.stds.find((x) => x.id === std.id)
+      if (!row) return
+      const cur = resolveStdRouting(tt, row)
+      row.defaultOrgSpec = cur.defaultOrgSpec
+      row.defaultPath = nextPath
+    })
+  }
+
+  const updateInlineSla = (std: StdRow, nextDisp: string, nextChk: string) => {
+    if ((nextDisp.trim() && !/^\d+(\.\d+)?$/.test(nextDisp.trim())) || (nextChk.trim() && !/^\d+(\.\d+)?$/.test(nextChk.trim()))) {
+      return
+    }
+    act.editConfig((tt) => {
+      upsertStdSla(tt, std.minor, nextDisp, nextChk)
+    })
+  }
+
+  const applyBatch = () => {
+    if (selectedIds.length === 0 || !batchModal) return
+    act.editConfig((tt) => {
+      for (const id of selectedIds) {
+        const row = tt.stds.find((x) => x.id === id)
+        if (!row) continue
+        const cur = resolveStdRouting(tt, row)
+        if (batchModal === "org") {
+          row.defaultOrgSpec = batchOrg
+          row.defaultPath = batchOrg === "manual" ? "大循环" : cur.defaultPath
+        } else if (batchModal === "path") {
+          row.defaultOrgSpec = cur.defaultOrgSpec
+          row.defaultPath = cur.defaultOrgSpec === "manual" ? "大循环" : batchPath
+        } else if (batchModal === "sla") {
+          upsertStdSla(tt, row.minor, batchDispH, batchChkH)
+        }
+      }
+    })
+    setBatchModal(null)
+    setSelectedIds([])
+  }
+
+  const allowedFastSources = SOURCE_OPTIONS.filter((s) => !gates.forceCenterSources.includes(s))
+  const delStd = delId ? t.stds.find((x) => x.id === delId) ?? null : null
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      {/* 顶部当前机制一句话状态条（让管理员一眼清楚直派适用范围，并可一键跳去调整） */}
+      <div
+        style={{
+          ...S.card,
+          padding: "11px 16px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+          backgroundColor: fastEnabled ? "rgba(36,214,210,0.06)" : "var(--card-2)",
+          border: fastEnabled ? "1px solid rgba(11,146,137,0.28)" : "1px solid var(--border)",
+        }}
+      >
+        <div style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.5 }}>
+          {fastEnabled ? (
+            <>
+              <strong style={{ color: "#0B9289" }}>⚡ 快速办理已开启：</strong>
+              <span>
+                已开通 <strong>{gates.enabledFastLoopAreas.length}</strong> 个单位（{gates.enabledFastLoopAreas.join("、") || "无"}）
+                {" · "}直派来源：<strong>{allowedFastSources.join("、") || "无"}</strong>
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>快速办理未开启：</strong>全部事件统一由中心受理派发。
+            </>
+          )}
+        </div>
+        <button type="button" style={S.btnLink} onClick={() => goTo("workflow")}>
+          流程设置 ›
+        </button>
       </div>
 
+      {/* 主表卡片 */}
       <div style={S.card}>
-        <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
-            <div style={S.cardTitle}>派发规则</div>
-            <div style={S.cardNote}>支持按「来源 × 多选事件大类/小类 × 空间单元」配置流转模式与默认承办单位（更具体者优先命中）</div>
-          </div>
-        </div>
-        <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap", paddingRight: "48px" }}>
-          <input style={S.search} placeholder="搜索来源 / 事件 / 空间 / 默认承办单位…" value={kw} onChange={(e) => setKw(e.target.value)} />
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button type="button" style={S.btnSecondary} onClick={() => setSimOpen(true)}>
-              规则命中试算 / 体检
-            </button>
-            <button type="button" style={S.btnPrimary} onClick={() => setOpenId("")}>
-              + 新建派发规则
+        <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+          <div style={S.cardTitle}>事件办理规则（{t.stds.length}）</div>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <button type="button" style={S.btnPrimary} onClick={() => setDrawerId("")}>
+              + 新增事件
             </button>
           </div>
         </div>
+
+        {/* 筛选栏 + 勾选后的批量操作条 */}
+        <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <input
+              style={{ ...S.search, width: "220px" }}
+              placeholder="搜索事件名称 / 立案标准…"
+              value={kw}
+              onChange={(e) => setKw(e.target.value)}
+            />
+            <div style={{ width: "142px" }}>
+              <CfgSelect value={majorFilter} onChange={(e) => setMajorFilter(e.target.value)}>
+                <option value="all">全部事件分类</option>
+                {majors.map((m) => <option key={m} value={m}>{m}</option>)}
+              </CfgSelect>
+            </div>
+            {fastEnabled && (
+              <div style={{ width: "146px" }}>
+                <CfgSelect value={pathFilter} onChange={(e) => setPathFilter(e.target.value as "all" | "fast" | "center")}>
+                  <option value="all">全部办理方式</option>
+                  <option value="fast">⚡ 允许直派</option>
+                  <option value="center">🏛️ 中心受理</option>
+                </CfgSelect>
+              </div>
+            )}
+          </div>
+
+          {selectedIds.length > 0 && (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "4px 10px",
+                borderRadius: "8px",
+                backgroundColor: "rgba(50,109,255,0.08)",
+                border: "1px solid rgba(50,109,255,0.24)",
+                fontSize: "12px",
+              }}
+            >
+              <span style={{ fontWeight: 700, color: "var(--primary)" }}>已选 {selectedIds.length} 项：</span>
+              <button type="button" style={S.btnLink} onClick={() => setBatchModal("org")}>批量改承办单位</button>
+              {fastEnabled && (
+                <button type="button" style={S.btnLink} onClick={() => setBatchModal("path")}>批量改办理方式</button>
+              )}
+              <button type="button" style={S.btnLink} onClick={() => setBatchModal("sla")}>批量改时限</button>
+            </div>
+          )}
+        </div>
+
+        {/* 事件规则四合一主表格 */}
         <div style={{ overflowX: "auto" }}>
           <table style={S.table}>
             <thead>
               <tr>
-                <th style={S.th}>线索来源</th>
-                <th style={S.th}>适用事件（大类/小类）</th>
-                <th style={S.th}>适用空间单元</th>
-                <th style={S.th}>流转模式</th>
-                <th style={S.th}>默认承办单位（派发目标）</th>
-                <th style={{ ...S.th, textAlign: "right" }}>操作</th>
+                <th style={{ ...S.th, width: "36px" }}>
+                  <input type="checkbox" checked={allChecked} onChange={toggleAll} />
+                </th>
+                <th style={{ ...S.th, width: "200px" }}>事件名称</th>
+                <th style={{ ...S.th, minWidth: "200px" }}>立案标准</th>
+                <th style={{ ...S.th, width: "220px" }}>默认承办单位</th>
+                {fastEnabled && <th style={{ ...S.th, width: "195px" }}>办理方式</th>}
+                <th style={{ ...S.th, width: "120px" }}>处置时限</th>
+                <th style={{ ...S.th, width: "120px" }}>核查时限</th>
+                <th style={{ ...S.th, textAlign: "right", width: "110px" }}>操作</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
-                const isAiNew = aiGeneratedRuleIds.includes(r.id)
+              {rows.map((std) => {
+                const rt = resolveStdRouting(t, std)
+                const sla = getStdSla(t, std.minor, std.major)
+                const isAutoSpatial = hasSubArea && rt.defaultOrgSpec === "auto_spatial"
+                const fixedOrg = !isAutoSpatial && rt.defaultOrgSpec !== "manual" ? t.orgs.find((o) => o.id === rt.defaultOrgSpec) : undefined
+                const selectOrgVal = isAutoSpatial ? "auto_spatial" : fixedOrg ? fixedOrg.id : "manual"
+                const excCount = t.rules.filter((r) => ruleEventsOf(r).some((e) => e.level === "minor" && e.value === std.minor)).length
+                const checked = selectedIds.includes(std.id)
+
                 return (
-                  <tr key={r.id} style={isAiNew ? { backgroundColor: "rgba(16,185,129,0.06)" } : undefined}>
-                    <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>
-                      <span>{r.source}</span>
-                      {isAiNew && (
-                        <span style={{ marginLeft: "6px" }}>
-                          {chipOf("✦ AI 采纳新增", "#059669", "rgba(16,185,129,0.14)")}
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ ...S.td, maxWidth: "300px" }}>{ruleEventsLabel(r)}</td>
-                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>{r.area}</td>
-                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>
-                      {r.path === "小循环"
-                        ? chipOf("属地直派闭环", "#0B9289", "rgba(36,214,210,0.14)")
-                        : chipOf("经中心受理派发", "var(--primary)", "rgba(50,109,255,0.10)")}
+                  <tr key={std.id} style={checked ? { backgroundColor: "rgba(50,109,255,0.04)" } : undefined}>
+                    <td style={S.td}>
+                      <input type="checkbox" checked={checked} onChange={() => toggleOne(std.id)} />
                     </td>
                     <td style={S.td}>
-                      <span style={{ fontWeight: r.org === "manual" ? 400 : 600, color: r.org === "manual" ? "var(--muted-foreground)" : "var(--foreground)" }}>
-                        {ruleOrgDisplay(t, r.org)}
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        {chipOf(std.major, "var(--primary)", "rgba(50,109,255,0.10)")}
+                        <span style={{ fontWeight: 700, fontSize: "13px", color: "var(--foreground)" }}>{std.minor}</span>
+                        {std.status === "停用" && chipOf("已停用", "var(--muted-foreground)", "rgba(110,129,151,0.15)")}
+                        {excCount > 0 && chipOf(`例外 ${excCount}`, "#7C3AED", "rgba(124,58,237,0.12)")}
+                      </div>
                     </td>
-                    <td style={{ ...S.td, ...S.tdActions }}>
-                      <button type="button" style={S.btnLink} onClick={() => setOpenId(r.id)}>
+                    <td style={S.td} title={std.criteria}>
+                      <div
+                        style={{
+                          fontSize: "12px",
+                          color: "var(--muted-foreground)",
+                          maxWidth: "280px",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {std.criteria}
+                      </div>
+                    </td>
+                    <td style={S.td}>
+                      <CfgSelect value={selectOrgVal} onChange={(e) => updateInlineOrg(std, e.target.value)}>
+                        {hasSubArea && <option value="auto_spatial">📍 事发地所属{unitTerm}</option>}
+                        {deptOptions.map((o) => (
+                          <option key={o.id} value={o.id}>🏛️ {o.name}</option>
+                        ))}
+                        <option value="manual">👤 待中心人工指定</option>
+                      </CfgSelect>
+                    </td>
+                    {fastEnabled && (
+                      <td style={S.td}>
+                        {selectOrgVal === "manual" ? (
+                          <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>人工定责 · 固定中心受理</span>
+                        ) : (
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              padding: "2px",
+                              borderRadius: "7px",
+                              backgroundColor: "var(--card-2)",
+                              border: "1px solid var(--border)",
+                              gap: "2px",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => updateInlinePath(std, "小循环")}
+                              style={{
+                                padding: "4px 9px",
+                                borderRadius: "5px",
+                                border: "none",
+                                fontSize: "11.5px",
+                                fontWeight: rt.defaultPath === "小循环" ? 700 : 500,
+                                cursor: "pointer",
+                                backgroundColor: rt.defaultPath === "小循环" ? "rgba(11,146,137,0.14)" : "transparent",
+                                color: rt.defaultPath === "小循环" ? "#0B9289" : "var(--muted-foreground)",
+                              }}
+                            >
+                              ⚡ 允许直派
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateInlinePath(std, "大循环")}
+                              style={{
+                                padding: "4px 9px",
+                                borderRadius: "5px",
+                                border: "none",
+                                fontSize: "11.5px",
+                                fontWeight: rt.defaultPath === "大循环" ? 700 : 500,
+                                cursor: "pointer",
+                                backgroundColor: rt.defaultPath === "大循环" ? "rgba(50,109,255,0.13)" : "transparent",
+                                color: rt.defaultPath === "大循环" ? "var(--primary)" : "var(--muted-foreground)",
+                              }}
+                            >
+                              🏛️ 中心受理
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
+                    <td style={S.td}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <input
+                          type="number"
+                          min={0.5}
+                          step={0.5}
+                          value={sla.disposal}
+                          onChange={(e) => updateInlineSla(std, e.target.value, sla.check)}
+                          style={{ ...S.input, width: "64px", height: "28px", textAlign: "center", fontWeight: 700, padding: "0 4px" }}
+                        />
+                        <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>小时</span>
+                      </div>
+                    </td>
+                    <td style={S.td}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          value={sla.check}
+                          placeholder="—"
+                          onChange={(e) => updateInlineSla(std, sla.disposal, e.target.value)}
+                          style={{ ...S.input, width: "64px", height: "28px", textAlign: "center", fontWeight: 700, padding: "0 4px" }}
+                        />
+                        <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>小时</span>
+                      </div>
+                    </td>
+                    <td style={{ ...S.td, ...S.tdActions, whiteSpace: "nowrap" }}>
+                      <button type="button" style={S.btnLink} onClick={() => setDrawerId(std.id)}>
                         编辑
                       </button>
-                      <button type="button" style={S.btnLinkDanger} onClick={() => setDelId(r.id)}>
+                      <GuardLink check={refCheck(t, "standard", std.id)} onGuarded={() => setDelId(std.id)}>
                         删除
-                      </button>
+                      </GuardLink>
                     </td>
                   </tr>
                 )
               })}
             </tbody>
           </table>
-          {rows.length === 0 ? <div style={S.empty}>暂无派发规则</div> : null}
+          {rows.length === 0 ? <div style={S.empty}>暂无匹配的事件办理规则</div> : null}
         </div>
-        {openId !== null ? <RuleDrawer id={openId || null} onClose={() => setOpenId(null)} /> : null}
-        {simOpen ? <RuleSimDrawer onClose={() => setSimOpen(false)} /> : null}
-        {del ? (
-          <ConfirmModal
-            title="删除派发规则"
-            body="确认删除该派发规则？删除后相关事件将进入中心待受理池由人工研判指定。"
-            confirmText="删除"
-            onConfirm={() => {
-              act.editConfig((tt) => {
-                tt.rules = tt.rules.filter((x) => x.id !== del.id)
-              })
-              setDelId(null)
-            }}
-            onClose={() => setDelId(null)}
-          />
-        ) : null}
       </div>
+
+      {/* 批量设置轻量弹窗 */}
+      {batchModal && (
+        <Drawer
+          title={
+            batchModal === "org"
+              ? `批量设置承办单位（已选 ${selectedIds.length} 类事件）`
+              : batchModal === "path"
+                ? `批量设置办理方式（已选 ${selectedIds.length} 类事件）`
+                : `批量设置办理时限（已选 ${selectedIds.length} 类事件）`
+          }
+          onClose={() => setBatchModal(null)}
+          foot={
+            <>
+              <button type="button" style={S.btnSecondary} onClick={() => setBatchModal(null)}>取消</button>
+              <button type="button" style={S.btnPrimary} onClick={applyBatch}>确认批量应用</button>
+            </>
+          }
+        >
+          <FormStack>
+            {batchModal === "org" && (
+              <Field label="统一将默认承办单位设为">
+                <CfgSelect value={batchOrg} onChange={(e) => setBatchOrg(e.target.value)}>
+                  {hasSubArea && <option value="auto_spatial">📍 事发地所属{unitTerm}</option>}
+                  {deptOptions.map((o) => <option key={o.id} value={o.id}>🏛️ {o.name}</option>)}
+                  <option value="manual">👤 待中心人工指定</option>
+                </CfgSelect>
+              </Field>
+            )}
+            {batchModal === "path" && (
+              <Field label="统一将办理方式设为">
+                <CfgSelect value={batchPath} onChange={(e) => setBatchPath(e.target.value as LoopPath)}>
+                  <option value="小循环">⚡ 允许直派（符合直派范围时直接交给承办单位）</option>
+                  <option value="大循环">🏛️ 中心受理（一律进入中心待受理）</option>
+                </CfgSelect>
+              </Field>
+            )}
+            {batchModal === "sla" && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <Field label="处置时限（小时）">
+                  <input style={S.input} value={batchDispH} onChange={(e) => setBatchDispH(e.target.value)} />
+                </Field>
+                <Field label="核查时限（小时）">
+                  <input style={S.input} value={batchChkH} onChange={(e) => setBatchChkH(e.target.value)} />
+                </Field>
+              </div>
+            )}
+          </FormStack>
+        </Drawer>
+      )}
+
+      {drawerId !== null && (
+        <EventRuleDrawer
+          id={drawerId || null}
+          onClose={() => setDrawerId(null)}
+          onGoFastScope={() => goTo("workflow")}
+        />
+      )}
+      {verifyMinor !== null && (
+        <RuleSimDrawer initialMinor={verifyMinor || undefined} onClose={() => setVerifyMinor(null)} />
+      )}
+      {delStd && (
+        <ConfirmModal
+          title="删除事件规则"
+          body={`确认删除事件「${delStd.major} / ${delStd.minor}」？删除后不可恢复。`}
+          confirmText="删除"
+          onConfirm={() => {
+            act.editConfig((tt) => {
+              tt.stds = tt.stds.filter((x) => x.id !== delStd.id)
+            })
+            setDelId(null)
+          }}
+          onClose={() => setDelId(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+/* ───────────────────────── 5B. 办理流程（双页签问答式配置：中心办理 / 快速办理） ───────────────────────── */
+
+function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
+  const { t, act } = useV20()
+  const workflows = useMemo(() => getWorkflowProfiles(t), [t])
+  const mainWf = workflows.find((w) => w.loopPath === "大循环") ?? workflows[0]
+  const fastWf = workflows.find((w) => w.loopPath === "小循环")
+  const gates = useMemo(() => getRoutingGates(t), [t])
+  const hasSubArea = t.meta.hasSubArea !== false
+  const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+
+  const [tab, setTab] = useState<"center" | "fast">("center")
+  const [unitPickerOpen, setUnitPickerOpen] = useState(false)
+  const [unitSearch, setUnitSearch] = useState("")
+  const [eventPickerOpen, setEventPickerOpen] = useState(false)
+
+  // 从「组织与空间 → 组织机构」读取两类可承办组织：属地街道/片区 + 委办局/职能部门
+  const streetOrgs = useMemo(
+    () => t.orgs.filter((o) => o.parentId !== null && (o.type === "街道" || o.type === "游览片区")),
+    [t.orgs],
+  )
+  const deptOrgs = useMemo(
+    () =>
+      t.orgs.filter(
+        (o) =>
+          o.parentId !== null &&
+          o.type !== "街道" &&
+          o.type !== "游览片区" &&
+          o.type !== "社区" &&
+          o.type !== "一线班组" &&
+          o.type !== "科室",
+      ),
+    [t.orgs],
+  )
+  const allCandidateUnitNames = useMemo(
+    () => [...streetOrgs.map((o) => o.name), ...deptOrgs.map((o) => o.name)],
+    [streetOrgs, deptOrgs],
+  )
+
+  const enabledStds = useMemo(() => t.stds.filter((s) => s.status === "启用"), [t.stds])
+  const fastStds = useMemo(
+    () => enabledStds.filter((s) => resolveStdRouting(t, s).defaultPath === "小循环"),
+    [enabledStds, t],
+  )
+  const fastStdsCount = fastStds.length
+
+  const ensureWorkflowsMutable = (tt: TenantState) => {
+    if (!tt.workflows || tt.workflows.length === 0) {
+      tt.workflows = getWorkflowProfiles(tt).map((x) => ({ ...x }))
+    }
+    if (!tt.workflows.some((w) => w.loopPath === "小循环")) {
+      tt.workflows.push({
+        id: "wf-fast-auto",
+        name: hasSubArea ? `${unitTerm}小循环` : "部门日常快处",
+        loopPath: "小循环",
+        entryMode: "auto_dispatch",
+        verifyLevel: "local_single",
+        kpiScope: t.meta.template === "scenic" ? "global_kpi" : "local_only",
+        enabled: false,
+      })
+    }
+  }
+
+  const mutateMain = (fn: (w: WorkflowProfile) => void) => {
+    act.editConfig((tt) => {
+      ensureWorkflowsMutable(tt)
+      const w = tt.workflows!.find((x) => x.loopPath === "大循环") ?? tt.workflows![0]
+      if (w) fn(w)
+    })
+  }
+
+  const mutateFast = (fn: (w: WorkflowProfile) => void) => {
+    act.editConfig((tt) => {
+      ensureWorkflowsMutable(tt)
+      const w = tt.workflows!.find((x) => x.loopPath === "小循环")
+      if (w) fn(w)
+    })
+  }
+
+  const toggleFastArea = (area: string) => {
+    act.editConfig((tt) => {
+      const cur = getRoutingGates(tt)
+      const exists = cur.enabledFastLoopAreas.includes(area)
+      tt.routingGates = {
+        ...cur,
+        enabledFastLoopAreas: exists ? cur.enabledFastLoopAreas.filter((x) => x !== area) : [...cur.enabledFastLoopAreas, area],
+      }
+    })
+  }
+
+  const toggleAllowedSource = (src: string) => {
+    act.editConfig((tt) => {
+      const cur = getRoutingGates(tt)
+      const isForced = cur.forceCenterSources.includes(src)
+      tt.routingGates = {
+        ...cur,
+        forceCenterSources: isForced ? cur.forceCenterSources.filter((x) => x !== src) : [...cur.forceCenterSources, src],
+      }
+    })
+  }
+
+  const toggleFastStd = (stdId: string) => {
+    act.editConfig((tt) => {
+      const row = tt.stds.find((s) => s.id === stdId)
+      if (!row) return
+      const cur = resolveStdRouting(tt, row)
+      row.defaultOrgSpec = cur.defaultOrgSpec
+      row.defaultPath = cur.defaultPath === "小循环" ? "大循环" : "小循环"
+    })
+  }
+
+  // 自动生成的顶部当前路径摘要（严格按事件流转顺序展示，纯解释作用）
+  const centerChain = [
+    "中心受理",
+    ...(mainWf?.enableDutyReview ? ["值班长复核（按需）"] : []),
+    "承办单位处置",
+    ...(mainWf?.enableFieldCheck ? ["外场实地抽查（按需）"] : []),
+    ...(mainWf?.verifyLevel === "two_stage_strict" ? ["单位自审", "中心终审结案"] : ["中心直接审核结案"]),
+  ].join(" → ")
+
+  const fastLabel = hasSubArea ? `${unitTerm}小循环` : "部门直派快处"
+  const fastChain = fastWf?.enabled
+    ? [
+        "自动直派已开通承办单位",
+        "一线处置",
+        fastWf.verifyLevel === "zero" ? "处置提交即结案（免审）" : "单位主管审核结案",
+      ].join(" → ") + (fastWf.kpiScope === "global_kpi" ? "（纳入正式考核）" : "（仅记内部台账）")
+    : "未开启（当前所有事件均由中心统一受理）"
+
+  const radioCard = (on: boolean, accent: "blue" | "teal" = "blue"): React.CSSProperties => ({
+    padding: "12px 14px",
+    borderRadius: "10px",
+    cursor: "pointer",
+    border: on
+      ? accent === "teal"
+        ? "1.5px solid #0B9289"
+        : "1.5px solid var(--primary)"
+      : "1px solid var(--border)",
+    backgroundColor: on
+      ? accent === "teal"
+        ? "rgba(36,214,210,0.09)"
+        : "rgba(50,109,255,0.07)"
+      : "var(--control-bg)",
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "10px",
+  })
+
+  const rowItem: React.CSSProperties = {
+    padding: "14px 16px",
+    borderBottom: "1px solid var(--border)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "16px",
+    flexWrap: "wrap",
+  }
+
+  const removableTagStyle: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
+    padding: "5px 11px",
+    borderRadius: "8px",
+    fontSize: "12px",
+    fontWeight: 700,
+    border: "1px solid rgba(11,146,137,0.35)",
+    backgroundColor: "rgba(36,214,210,0.12)",
+    color: "#0B9289",
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      {/* 顶部实时路径总览卡 */}
+      <div style={S.card}>
+        <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+          <div style={S.cardTitle}>办理流程</div>
+          <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>修改仅对新产生事件生效</span>
+        </div>
+
+        <div
+          style={{
+            padding: "12px 16px",
+            backgroundColor: "var(--card-2)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            fontSize: "12.5px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {chipOf("中心办理", "var(--primary)", "rgba(50,109,255,0.12)")}
+            <span style={{ fontWeight: 600, color: "var(--foreground)" }}>{centerChain}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {fastWf?.enabled
+              ? chipOf(`快速办理`, "#0B9289", "rgba(36,214,210,0.15)")
+              : chipOf("快速办理", "var(--muted-foreground)", "rgba(110,129,151,0.14)")}
+            <span style={{ fontWeight: fastWf?.enabled ? 600 : 400, color: fastWf?.enabled ? "var(--foreground)" : "var(--muted-foreground)" }}>
+              {fastChain}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 双页签切换 */}
+      <div style={S.card}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+            padding: "10px 16px 0",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setTab("center")}
+            style={{
+              padding: "9px 18px",
+              border: "none",
+              borderBottom: tab === "center" ? "2.5px solid var(--primary)" : "2.5px solid transparent",
+              backgroundColor: "transparent",
+              color: tab === "center" ? "var(--primary)" : "var(--muted-foreground)",
+              fontSize: "13.5px",
+              fontWeight: tab === "center" ? 800 : 600,
+              cursor: "pointer",
+            }}
+          >
+            中心办理
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("fast")}
+            style={{
+              padding: "9px 18px",
+              border: "none",
+              borderBottom: tab === "fast" ? "2.5px solid #0B9289" : "2.5px solid transparent",
+              backgroundColor: "transparent",
+              color: tab === "fast" ? "#0B9289" : "var(--muted-foreground)",
+              fontSize: "13.5px",
+              fontWeight: tab === "fast" ? 800 : 600,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            <span>快速办理</span>
+            {fastWf?.enabled
+              ? chipOf("已开启", "#0B9289", "rgba(36,214,210,0.15)")
+              : chipOf("未开启", "var(--muted-foreground)", "rgba(110,129,151,0.14)")}
+          </button>
+        </div>
+
+        {tab === "center" && mainWf && (
+          <div>
+            {/* 1. 受理派发阶段 */}
+            <div style={rowItem}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {chipOf("1. 受理阶段", "var(--primary)", "rgba(50,109,255,0.10)")}
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>
+                  派发前允许转交「值班长复核」
+                </span>
+              </div>
+              <Switch
+                on={!!mainWf.enableDutyReview}
+                onChange={(v) => mutateMain((w) => { w.enableDutyReview = v })}
+                label={mainWf.enableDutyReview ? "已开启" : "已关闭"}
+              />
+            </div>
+
+            {/* 2. 处置后核查阶段 */}
+            <div style={rowItem}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {chipOf("2. 核查阶段", "var(--primary)", "rgba(50,109,255,0.10)")}
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>
+                  核查时允许指派外场人员「实地抽查」
+                </span>
+              </div>
+              <Switch
+                on={!!mainWf.enableFieldCheck}
+                onChange={(v) => mutateMain((w) => { w.enableFieldCheck = v })}
+                label={mainWf.enableFieldCheck ? "已开启" : "已关闭"}
+              />
+            </div>
+
+            {/* 3. 结案审核阶段 */}
+            <div style={{ padding: "16px", borderBottom: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
+                {chipOf("3. 结案阶段", "var(--primary)", "rgba(50,109,255,0.10)")}
+                <span style={{ fontSize: "13px", fontWeight: 800, color: "var(--foreground)" }}>
+                  处置完成后由谁审核结案？
+                </span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "10px" }}>
+                <div
+                  onClick={() => mutateMain((w) => { w.verifyLevel = "center_single" })}
+                  style={radioCard(mainWf.verifyLevel === "center_single")}
+                >
+                  <input type="radio" checked={mainWf.verifyLevel === "center_single"} readOnly style={{ marginTop: "3px" }} />
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>中心直接审核结案</div>
+                    <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
+                      承办单位提交处置结果后，直接由中心审核结案
+                    </div>
+                  </div>
+                </div>
+                <div
+                  onClick={() => mutateMain((w) => { w.verifyLevel = "two_stage_strict" })}
+                  style={radioCard(mainWf.verifyLevel === "two_stage_strict")}
+                >
+                  <input type="radio" checked={mainWf.verifyLevel === "two_stage_strict"} readOnly style={{ marginTop: "3px" }} />
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>承办单位自审后，中心终审</div>
+                    <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
+                      单位主管先自查并申请结案，通过后再提交中心终审
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 4. 全局异常作废规则 */}
+            <div style={{ ...rowItem, borderBottom: "none" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {chipOf("4. 作废规则", "var(--muted-foreground)", "rgba(110,129,151,0.14)")}
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>
+                  申请作废需经上级专岗审批
+                </span>
+              </div>
+              <Switch
+                on={!!mainWf.enableStrictVoid}
+                onChange={(v) => mutateMain((w) => { w.enableStrictVoid = v })}
+                label={mainWf.enableStrictVoid ? "已开启" : "已关闭"}
+              />
+            </div>
+          </div>
+        )}
+
+        {tab === "fast" && (
+          <div>
+            {/* 总开关 */}
+            <div style={{ ...rowItem, backgroundColor: fastWf?.enabled ? "rgba(36,214,210,0.05)" : "transparent" }}>
+              <div>
+                <div style={{ fontSize: "13.5px", fontWeight: 800, color: "var(--foreground)" }}>
+                  启用快速办理
+                </div>
+                <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
+                  符合下方范围的事件跳过中心受理，直接派给承办单位
+                </div>
+              </div>
+              <Switch
+                on={Boolean(fastWf?.enabled)}
+                onChange={(v) => mutateFast((w) => { w.enabled = v })}
+                label={fastWf?.enabled ? "已开启" : "未开启"}
+              />
+            </div>
+
+            {!fastWf?.enabled ? (
+              <div style={{ padding: "20px 18px", fontSize: "12.5px", color: "var(--muted-foreground)" }}>
+                未开启快速办理，当前所有事件均由中心统一受理。
+              </div>
+            ) : (
+              <div>
+                {/* 第一部分：自动直派适用范围 */}
+                <div style={{ padding: "16px", borderBottom: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--foreground)" }}>
+                    一、自动直派适用范围
+                  </div>
+
+                  {/* 1. 开通单位 */}
+                  <div style={{ padding: "12px 14px", borderRadius: "9px", backgroundColor: "var(--card-2)", border: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px", flexWrap: "wrap", gap: "8px" }}>
+                      <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)" }}>
+                        1. 开通快速办理的承办单位（已选 <strong style={{ color: "#0B9289" }}>{gates.enabledFastLoopAreas.length}</strong> 个）
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <button type="button" style={S.btnLink} onClick={() => goTo("org")}>
+                          组织机构维护 ›
+                        </button>
+                        <button type="button" style={S.btnSecondary} onClick={() => { setUnitSearch(""); setUnitPickerOpen(true) }}>
+                          + 添加开通单位
+                        </button>
+                      </div>
+                    </div>
+
+                    {gates.enabledFastLoopAreas.length === 0 ? (
+                      <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>
+                        暂未选择开通单位
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        {gates.enabledFastLoopAreas.map((unitName) => {
+                          const orgObj = t.orgs.find((o) => o.name === unitName)
+                          return (
+                            <span key={unitName} style={removableTagStyle}>
+                              <span>{unitName}</span>
+                              {orgObj && (
+                                <span style={{ fontSize: "10.5px", fontWeight: 500, opacity: 0.78 }}>
+                                  ({orgObj.type})
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                title="移除"
+                                onClick={() => toggleFastArea(unitName)}
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  color: "#0B9289",
+                                  cursor: "pointer",
+                                  fontWeight: 800,
+                                  fontSize: "13px",
+                                  lineHeight: 1,
+                                  padding: "0 2px",
+                                }}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. 允许来源 */}
+                  <div style={{ padding: "12px 14px", borderRadius: "9px", backgroundColor: "var(--card-2)", border: "1px solid var(--border)" }}>
+                    <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)", marginBottom: "8px" }}>
+                      2. 允许直接派发的事件来源
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      {SOURCE_OPTIONS.map((src) => {
+                        const allowed = !gates.forceCenterSources.includes(src)
+                        return (
+                          <label
+                            key={src}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              padding: "6px 12px",
+                              borderRadius: "8px",
+                              fontSize: "12px",
+                              fontWeight: allowed ? 700 : 500,
+                              cursor: "pointer",
+                              border: allowed ? "1.5px solid #0B9289" : "1px solid var(--border)",
+                              backgroundColor: allowed ? "rgba(36,214,210,0.12)" : "var(--control-bg)",
+                              color: allowed ? "#0B9289" : "var(--foreground)",
+                            }}
+                          >
+                            <input type="checkbox" checked={allowed} onChange={() => toggleAllowedSource(src)} style={{ margin: 0 }} />
+                            <span>{src}</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 3. 允许事件 */}
+                  <div style={{ padding: "12px 14px", borderRadius: "9px", backgroundColor: "var(--card-2)", border: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px", flexWrap: "wrap", gap: "8px" }}>
+                      <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)" }}>
+                        3. 允许直接派发的事件类型（已选 <strong style={{ color: "#0B9289" }}>{fastStdsCount}</strong> / {enabledStds.length} 类）
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <button type="button" style={S.btnLink} onClick={() => goTo("events")}>
+                          事件办理规则 ›
+                        </button>
+                        <button type="button" style={S.btnSecondary} onClick={() => setEventPickerOpen(true)}>
+                          + 选择直派事件
+                        </button>
+                      </div>
+                    </div>
+
+                    {fastStds.length === 0 ? (
+                      <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>
+                        暂未选择直派事件
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        {fastStds.map((s) => (
+                          <span key={s.id} style={removableTagStyle}>
+                            <span>{s.minor}</span>
+                            <button
+                              type="button"
+                              title="移除"
+                              onClick={() => toggleFastStd(s.id)}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                color: "#0B9289",
+                                cursor: "pointer",
+                                fontWeight: 800,
+                                fontSize: "13px",
+                                lineHeight: 1,
+                                padding: "0 2px",
+                              }}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 第二部分：结案与考核方式 */}
+                <div style={{ padding: "16px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                  <div>
+                    <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)", marginBottom: "8px" }}>
+                      二、直派事件结案方式
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <div
+                        onClick={() => mutateFast((w) => { w.verifyLevel = "local_single" })}
+                        style={{ ...radioCard(fastWf.verifyLevel === "local_single", "teal"), alignItems: "center", padding: "10px 12px" }}
+                      >
+                        <input type="radio" checked={fastWf.verifyLevel === "local_single"} readOnly style={{ margin: 0 }} />
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>承办单位主管审核后结案</span>
+                      </div>
+                      <div
+                        onClick={() => mutateFast((w) => { w.verifyLevel = "zero" })}
+                        style={{ ...radioCard(fastWf.verifyLevel === "zero", "teal"), alignItems: "center", padding: "10px 12px" }}
+                      >
+                        <input type="radio" checked={fastWf.verifyLevel === "zero"} readOnly style={{ margin: 0 }} />
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>处置提交即结案（免审）</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)", marginBottom: "8px" }}>
+                      三、绩效统计归属
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <div
+                        onClick={() => mutateFast((w) => { w.kpiScope = "local_only" })}
+                        style={{ ...radioCard(fastWf.kpiScope === "local_only", "teal"), alignItems: "center", padding: "10px 12px" }}
+                      >
+                        <input type="radio" checked={fastWf.kpiScope === "local_only"} readOnly style={{ margin: 0 }} />
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>仅记内部台账（不计入上级考核）</span>
+                      </div>
+                      <div
+                        onClick={() => mutateFast((w) => { w.kpiScope = "global_kpi" })}
+                        style={{ ...radioCard(fastWf.kpiScope === "global_kpi", "teal"), alignItems: "center", padding: "10px 12px" }}
+                      >
+                        <input type="radio" checked={fastWf.kpiScope === "global_kpi"} readOnly style={{ margin: 0 }} />
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>纳入正式绩效考核</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 选择开通快速办理的承办单位抽屉 */}
+      {unitPickerOpen && (
+        <Drawer
+          title="选择开通快速办理的承办单位"
+          onClose={() => setUnitPickerOpen(false)}
+          foot={
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: "10px" }}>
+              <button
+                type="button"
+                style={S.btnLink}
+                onClick={() => {
+                  setUnitPickerOpen(false)
+                  goTo("org")
+                }}
+              >
+                去「组织机构」新增单位 ›
+              </button>
+              <button type="button" style={S.btnPrimary} onClick={() => setUnitPickerOpen(false)}>
+                确定（已选 {gates.enabledFastLoopAreas.length} 个）
+              </button>
+            </div>
+          }
+        >
+          <FormStack>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <input
+                style={{ ...S.search, flex: 1 }}
+                placeholder="搜索街道或委办局/部门名称…"
+                value={unitSearch}
+                onChange={(e) => setUnitSearch(e.target.value)}
+              />
+              {gates.enabledFastLoopAreas.length > 0 && (
+                <button
+                  type="button"
+                  style={S.btnLink}
+                  onClick={() =>
+                    act.editConfig((tt) => {
+                      tt.routingGates = { ...getRoutingGates(tt), enabledFastLoopAreas: [] }
+                    })
+                  }
+                >
+                  清空已选
+                </button>
+              )}
+            </div>
+
+            {streetOrgs.length > 0 && (
+              <div
+                style={{
+                  padding: "11px 13px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--border)",
+                  backgroundColor: "var(--card-2)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>
+                    属地{unitTerm}（共 {streetOrgs.length} 个）
+                  </span>
+                  <button
+                    type="button"
+                    style={S.btnLink}
+                    onClick={() =>
+                      act.editConfig((tt) => {
+                        const cur = getRoutingGates(tt)
+                        const merged = Array.from(new Set([...cur.enabledFastLoopAreas, ...streetOrgs.map((o) => o.name)]))
+                        tt.routingGates = { ...cur, enabledFastLoopAreas: merged }
+                      })
+                    }
+                  >
+                    全选全部{unitTerm}
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {streetOrgs
+                    .filter((o) => !unitSearch.trim() || o.name.includes(unitSearch.trim()))
+                    .map((o) => {
+                      const on = gates.enabledFastLoopAreas.includes(o.name)
+                      return (
+                        <label
+                          key={o.id}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 11px",
+                            borderRadius: "7px",
+                            fontSize: "12px",
+                            fontWeight: on ? 700 : 500,
+                            cursor: "pointer",
+                            border: on ? "1.5px solid #0B9289" : "1px solid var(--border)",
+                            backgroundColor: on ? "rgba(36,214,210,0.12)" : "var(--control-bg)",
+                            color: on ? "#0B9289" : "var(--foreground)",
+                          }}
+                        >
+                          <input type="checkbox" checked={on} onChange={() => toggleFastArea(o.name)} style={{ margin: 0 }} />
+                          <span>{o.name}</span>
+                        </label>
+                      )
+                    })}
+                </div>
+              </div>
+            )}
+
+            {deptOrgs.length > 0 && (
+              <div
+                style={{
+                  padding: "11px 13px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--border)",
+                  backgroundColor: "var(--card-2)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>
+                    委办局 / 职能部门（共 {deptOrgs.length} 个）
+                  </span>
+                  <button
+                    type="button"
+                    style={S.btnLink}
+                    onClick={() =>
+                      act.editConfig((tt) => {
+                        const cur = getRoutingGates(tt)
+                        const merged = Array.from(new Set([...cur.enabledFastLoopAreas, ...deptOrgs.map((o) => o.name)]))
+                        tt.routingGates = { ...cur, enabledFastLoopAreas: merged }
+                      })
+                    }
+                  >
+                    全选全部部门
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {deptOrgs
+                    .filter((o) => !unitSearch.trim() || o.name.includes(unitSearch.trim()))
+                    .map((o) => {
+                      const on = gates.enabledFastLoopAreas.includes(o.name)
+                      return (
+                        <label
+                          key={o.id}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 11px",
+                            borderRadius: "7px",
+                            fontSize: "12px",
+                            fontWeight: on ? 700 : 500,
+                            cursor: "pointer",
+                            border: on ? "1.5px solid #0B9289" : "1px solid var(--border)",
+                            backgroundColor: on ? "rgba(36,214,210,0.12)" : "var(--control-bg)",
+                            color: on ? "#0B9289" : "var(--foreground)",
+                          }}
+                        >
+                          <input type="checkbox" checked={on} onChange={() => toggleFastArea(o.name)} style={{ margin: 0 }} />
+                          <span>{o.name}</span>
+                        </label>
+                      )
+                    })}
+                </div>
+              </div>
+            )}
+
+            {allCandidateUnitNames.length === 0 && (
+              <div style={S.empty}>当前尚未创建街道或职能部门，请先前往「组织与空间 → 组织机构」创建。</div>
+            )}
+          </FormStack>
+        </Drawer>
+      )}
+
+      {/* 批量勾选允许直派事件抽屉（与事件办理规则表读写同一字段） */}
+      {eventPickerOpen && (
+        <Drawer
+          title="选择允许直接派发的事件类型"
+          onClose={() => setEventPickerOpen(false)}
+          foot={
+            <button type="button" style={S.btnPrimary} onClick={() => setEventPickerOpen(false)}>
+              确定
+            </button>
+          }
+        >
+          <FormStack>
+            {Array.from(new Set(enabledStds.map((s) => s.major))).map((mj) => (
+              <div
+                key={mj}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "9px",
+                  border: "1px solid var(--border)",
+                  backgroundColor: "var(--card-2)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>{mj}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {enabledStds
+                    .filter((s) => s.major === mj)
+                    .map((s) => {
+                      const rt = resolveStdRouting(t, s)
+                      const on = rt.defaultPath === "小循环"
+                      return (
+                        <label
+                          key={s.id}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "5px 11px",
+                            borderRadius: "7px",
+                            fontSize: "12px",
+                            fontWeight: on ? 700 : 500,
+                            cursor: "pointer",
+                            border: on ? "1.5px solid #0B9289" : "1px solid var(--border)",
+                            backgroundColor: on ? "rgba(36,214,210,0.12)" : "var(--control-bg)",
+                            color: on ? "#0B9289" : "var(--foreground)",
+                          }}
+                        >
+                          <input type="checkbox" checked={on} onChange={() => toggleFastStd(s.id)} style={{ margin: 0 }} />
+                          <span>{s.minor}</span>
+                        </label>
+                      )
+                    })}
+                </div>
+              </div>
+            ))}
+          </FormStack>
+        </Drawer>
+      )}
     </div>
   )
 }
@@ -3138,6 +5255,8 @@ function ClaimPage() {
   const { t, act } = useV20()
   const [rows, setRows] = useState<ClaimRow[]>(() => t.claims.map((c) => ({ ...c })))
   const [savedToast, setSavedToast] = useState(false)
+  const mainWf = useMemo(() => getWorkflowProfiles(t).find((w) => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0], [t])
+  const visibleRows = rows.filter((r) => (r.id === "void" ? Boolean(mainWf?.enableStrictVoid) : true))
 
   const updateRow = (id: ClaimRow["id"], patch: Partial<ClaimRow>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
@@ -3160,28 +5279,23 @@ function ClaimPage() {
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <div style={S.card}>
         <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap" }}>
-          <div>
-            <div style={S.cardTitle}>Agent 认领与超时回收规则</div>
-            <div style={{ ...S.cardNote, marginTop: "3px" }}>
-              配置「待受理、待核查、待作废审核」三大公共坐席池的单次认领件数上限与超时未处理自动收回时长 T（保存后实时联动 AI 实时治理工作台）
-            </div>
-          </div>
-          {savedToast && chipOf("✓ 已保存并实时生效", "var(--green)", "rgba(53,185,133,0.14)")}
+          <div style={S.cardTitle}>认领与回收</div>
+          {savedToast && chipOf("✓ 已保存", "var(--green)", "rgba(53,185,133,0.14)")}
         </div>
 
         <div style={{ overflowX: "auto" }}>
           <table style={S.table}>
             <thead>
               <tr>
-                <th style={S.th}>待办认领池</th>
-                <th style={S.th}>面向角色能力</th>
-                <th style={{ ...S.th, width: "180px" }}>每次向 Agent 认领上限</th>
-                <th style={{ ...S.th, width: "220px" }}>超时未处理自动收回时长 (T)</th>
-                <th style={{ ...S.th, width: "160px" }}>超时自动回收</th>
+                <th style={S.th}>工作类型</th>
+                <th style={S.th}>适用角色</th>
+                <th style={{ ...S.th, width: "180px" }}>单次最多认领</th>
+                <th style={{ ...S.th, width: "220px" }}>超时自动回收</th>
+                <th style={{ ...S.th, width: "160px" }}>回收开关</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {visibleRows.map((r) => (
                 <tr key={r.id}>
                   <td style={{ ...S.td, ...S.tdName }}>{r.todo}</td>
                   <td style={S.td}>
@@ -3217,7 +5331,7 @@ function ClaimPage() {
                         value={r.reclaimMinutes}
                         onChange={(e) => updateRow(r.id, { reclaimMinutes: Math.max(1, Math.floor(Number(e.target.value) || 1)) })}
                       />
-                      <span style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>分钟后收回重分</span>
+                      <span style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>分钟</span>
                     </div>
                   </td>
                   <td style={S.td}>
@@ -3236,16 +5350,11 @@ function ClaimPage() {
             backgroundColor: "var(--card-2)",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-            flexWrap: "wrap",
+            justifyContent: "flex-end",
           }}
         >
-          <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", lineHeight: 1.6 }}>
-            说明：① 公共池新单默认留在 Agent 池中，坐席点击「向 Agent 认领」按上限拉取，超 T 分钟未办自动回池供在岗同事认领；② 复核退回、补齐材料回传、外场核查回传等<strong>回流件</strong>与<strong>本单位唯一主管自核件</strong>定向直达对应经办人，免重复认领且不被回收到公共池。
-          </div>
           <button type="button" style={S.btnPrimary} onClick={save}>
-            保存认领与回收配置
+            保存配置
           </button>
         </div>
       </div>
@@ -3259,10 +5368,16 @@ function StdDrawer({ id, onClose }: { id: string | null; onClose: () => void }) 
   const { t, act } = useV20()
   const editing: StdRow | null = id ? t.stds.find((x) => x.id === id) ?? null : null
   const existingMajors = useMemo(() => Array.from(new Set(t.stds.map((s) => s.major))), [t.stds])
+  const initRoute = useMemo(
+    () => (editing ? resolveStdRouting(t, editing) : { defaultPath: "小循环" as LoopPath, defaultOrgSpec: t.meta.hasSubArea === false ? (t.orgs.find((o) => o.parentId !== null)?.id ?? "manual") : "auto_spatial" }),
+    [t, editing],
+  )
   const [major, setMajor] = useState(editing?.major ?? existingMajors[0] ?? "")
   const [minor, setMinor] = useState(editing?.minor ?? "")
   const [criteria, setCriteria] = useState(editing?.criteria ?? "")
   const [materials, setMaterials] = useState(editing?.materials ?? "")
+  const [defaultPath, setDefaultPath] = useState<LoopPath>(initRoute.defaultPath)
+  const [defaultOrgSpec, setDefaultOrgSpec] = useState<string>(initRoute.defaultOrgSpec)
   const [err, setErr] = useState("")
   const [confirmDisable, setConfirmDisable] = useState(false)
   const ref = editing ? refCheck(t, "standard", editing.id) : { ok: true }
@@ -3306,9 +5421,21 @@ function StdDrawer({ id, onClose }: { id: string | null; onClose: () => void }) 
           row.minor = mn
           row.criteria = criteria.trim()
           row.materials = materials.trim()
+          row.defaultPath = defaultPath
+          row.defaultOrgSpec = defaultOrgSpec
         }
       } else {
-        tt.stds.push({ id: nid(), category: mj, major: mj, minor: mn, criteria: criteria.trim(), materials: materials.trim(), status: "启用" })
+        tt.stds.push({
+          id: nid(),
+          category: mj,
+          major: mj,
+          minor: mn,
+          criteria: criteria.trim(),
+          materials: materials.trim(),
+          defaultPath,
+          defaultOrgSpec,
+          status: "启用",
+        })
       }
     })
     onClose()
@@ -3347,6 +5474,27 @@ function StdDrawer({ id, onClose }: { id: string | null; onClose: () => void }) 
           </Field>
           <Field label="事件小类">
             <input style={S.input} value={minor} onChange={(e) => { setMinor(e.target.value); setErr("") }} placeholder="如 垃圾满溢" />
+          </Field>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+          <Field label="首选办理路径" hint="配合分流门控确定性判定">
+            <CfgSelect value={defaultPath} onChange={(e) => setDefaultPath(e.target.value as LoopPath)}>
+              <option value="小循环">优先属地/部门快处（满足门控直入待处置）</option>
+              <option value="大循环">仅走中心统筹（一律进中心待受理）</option>
+            </CfgSelect>
+          </Field>
+          <Field label="默认责任归属" hint="自动直派或待受理推荐单位">
+            <CfgSelect value={defaultOrgSpec} onChange={(e) => setDefaultOrgSpec(e.target.value)}>
+              {t.meta.hasSubArea !== false && <option value="auto_spatial">按发生地自动匹配属地单位</option>}
+              <option value="manual">待中心人工研判定责</option>
+              {t.orgs
+                .filter((o) => o.parentId !== null)
+                .map((o) => (
+                  <option key={o.id} value={o.id}>
+                    固定指定：{o.name}
+                  </option>
+                ))}
+            </CfgSelect>
           </Field>
         </div>
         <Field label="立案判定标准">
@@ -3415,8 +5563,8 @@ function StdPage() {
   return (
     <div style={S.card}>
       <div style={S.cardHead}>
-        <div style={S.cardTitle}>事件标准（两级统一标准字典）</div>
-        <div style={S.cardNote}>全平台统一采用「事件大类 → 事件小类」两级结构，供岗位范围、派发规则、时限配置与 AI 识别统一引用</div>
+        <div style={S.cardTitle}>事件标准（两级字典 + 默认办理路径与责任归属）</div>
+        <div style={S.cardNote}>统一采用「事件大类 → 事件小类」两级结构，并直接绑定首选办理路径与默认责任归属，配合「流程与分流」门控实现零冲突路由</div>
       </div>
       <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
         <input style={S.search} placeholder="搜索事件大类 / 小类 / 立案标准…" value={kw} onChange={(e) => setKw(e.target.value)} />
@@ -3430,6 +5578,8 @@ function StdPage() {
             <tr>
               <th style={S.th}>事件大类</th>
               <th style={S.th}>事件小类</th>
+              <th style={S.th}>首选办理路径</th>
+              <th style={S.th}>默认责任归属</th>
               <th style={S.th}>立案判定标准</th>
               <th style={S.th}>取证要求</th>
               <th style={S.th}>状态</th>
@@ -3437,27 +5587,38 @@ function StdPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((x) => (
-              <tr key={x.id}>
-                <td style={{ ...S.td, whiteSpace: "nowrap" }}>
-                  {chipOf(x.major, "var(--primary)", "rgba(50,109,255,0.10)")}
-                </td>
-                <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{x.minor}</td>
-                <td style={{ ...S.td, maxWidth: "320px" }}>{x.criteria}</td>
-                <td style={S.td}>{x.materials || "—"}</td>
-                <td style={S.td}>
-                  <Chip status={x.status} />
-                </td>
-                <td style={{ ...S.td, ...S.tdActions }}>
-                  <button type="button" style={S.btnLink} onClick={() => setOpenId(x.id)}>
-                    编辑
-                  </button>
-                  <GuardLink check={refCheck(t, "standard", x.id)} onGuarded={() => setDelId(x.id)}>
-                    删除
-                  </GuardLink>
-                </td>
-              </tr>
-            ))}
+            {rows.map((x) => {
+              const rt = resolveStdRouting(t, x)
+              return (
+                <tr key={x.id}>
+                  <td style={{ ...S.td, whiteSpace: "nowrap" }}>
+                    {chipOf(x.major, "var(--primary)", "rgba(50,109,255,0.10)")}
+                  </td>
+                  <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{x.minor}</td>
+                  <td style={{ ...S.td, whiteSpace: "nowrap" }}>
+                    {rt.defaultPath === "小循环"
+                      ? chipOf("优先属地/部门快处", "#0B9289", "rgba(36,214,210,0.14)")
+                      : chipOf("仅走中心统筹", "var(--primary)", "rgba(50,109,255,0.10)")}
+                  </td>
+                  <td style={{ ...S.td, whiteSpace: "nowrap", fontWeight: 600 }}>
+                    {ruleOrgDisplay(t, rt.defaultOrgSpec)}
+                  </td>
+                  <td style={{ ...S.td, maxWidth: "280px" }}>{x.criteria}</td>
+                  <td style={S.td}>{x.materials || "—"}</td>
+                  <td style={S.td}>
+                    <Chip status={x.status} />
+                  </td>
+                  <td style={{ ...S.td, ...S.tdActions }}>
+                    <button type="button" style={S.btnLink} onClick={() => setOpenId(x.id)}>
+                      编辑
+                    </button>
+                    <GuardLink check={refCheck(t, "standard", x.id)} onGuarded={() => setDelId(x.id)}>
+                      删除
+                    </GuardLink>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
         {rows.length === 0 ? <div style={S.empty}>暂无事件标准</div> : null}
@@ -3481,126 +5642,450 @@ function StdPage() {
   )
 }
 
-/* ───────────────────────── 客户管理与评价标准（平台超管） ───────────────────────── */
+/* ───────────────────────── 平台超管：客户管理（100% 对齐 emcc-qa 现网界面 + V2.0 开户初始方案） ───────────────────────── */
 
-const TPLS: { tpl: TenantTemplate; name: string; desc: string }[] = [
-  { tpl: "city", name: "城市治理", desc: "区 / 街道 / 委办局 / 社区 / 科室 五级组织，中心受理与属地闭环协同" },
-  { tpl: "scenic", name: "智慧景区", desc: "运营中心 / 游览片区 / 专业部门 / 一线班组，兼容景区电子地图" },
-  { tpl: "light", name: "轻量直派", desc: "区 / 直属单位 两级组织，精简高效直派闭环" },
+const EVENT_PACK_GROUPS: { group: string; minors: string[] }[] = [
+  { group: "执法管控", minors: ["店外经营", "流动摊贩", "共享单车占道", "非机动车乱停", "机动车乱停放", "违规户外广告", "道路施工", "消防通道堵塞"] },
+  { group: "市容环境", minors: ["垃圾满溢", "生活垃圾", "绿地脏乱", "废弃家具设备", "建筑垃圾", "道路不洁", "沿街晾挂", "枯枝落叶堆积"] },
+  { group: "应急处置与公共秩序", minors: ["栈道护栏破损", "道路积水", "人员聚集"] },
 ]
 
-function CustomerDrawer({ onClose }: { onClose: () => void }) {
+const ALL_PACK_MINORS = EVENT_PACK_GROUPS.flatMap((g) => g.minors)
+
+const CUSTOMER_MENU_TREE: { id: MenuId; label: string; children?: string[] }[] = [
+  { id: "dashboard", label: "治理大屏" },
+  { id: "realtime", label: "AI 实时治理" },
+  { id: "archive", label: "事件档案" },
+  { id: "statistics", label: "AI 统计" },
+  { id: "workbench", label: "AI 工作台" },
+  { id: "config", label: "治理配置" },
+]
+
+function presetDisplay(p?: WorkflowInitPreset): string {
+  if (p === "city_dual") return "统一受理 + 属地快处"
+  if (p === "scenic_dual") return "统一受理 + 部门快处"
+  return "统一受理"
+}
+
+function spatialDisplay(m?: SpatialTier): string {
+  if (m === "grid") return "按责任网格"
+  if (m === "flat") return "全域无片区"
+  return "按街道(无网格)"
+}
+
+function CustomerDrawer({ editing, onClose }: { editing: CustomerRec | null; onClose: () => void }) {
   const { act } = useV20()
-  const [name, setName] = useState("")
-  const [tpl, setTpl] = useState<TenantTemplate>("city")
+  const [name, setName] = useState(editing?.name ?? "")
+  const [contactName, setContactName] = useState(editing?.contactName ?? "")
+  const [contactPhone, setContactPhone] = useState(editing?.contactPhone ?? "")
+  const [expireDate, setExpireDate] = useState(editing?.expireDate ?? "2027-12-31")
+  const [city, setCity] = useState(editing?.city ?? "北京市")
+  const [cameraSource, setCameraSource] = useState(editing?.cameraSource ?? "政务视频专网接入（GB28181）")
+  const [cameraScope, setCameraScope] = useState(editing?.cameraScope ?? "")
+  const [spatialMode, setSpatialMode] = useState<SpatialTier>(editing?.spatialMode ?? "grid")
+  const [workflowPreset, setWorkflowPreset] = useState<WorkflowInitPreset>(editing?.workflowPreset ?? "city_dual")
+  const [subscribedMinors, setSubscribedMinors] = useState<string[]>(
+    editing?.subscribedMinors ?? ["垃圾满溢", "生活垃圾", "店外经营", "共享单车占道", "消防通道堵塞"],
+  )
+  const [enabledMenus, setEnabledMenus] = useState<MenuId[]>(
+    editing?.enabledMenus ?? ["dashboard", "realtime", "archive", "statistics", "workbench", "config"],
+  )
   const [err, setErr] = useState("")
-  const save = () => {
+
+  const toggleMinor = (m: string) => {
+    setSubscribedMinors((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]))
+  }
+
+  const toggleMenu = (m: MenuId) => {
+    setEnabledMenus((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]))
+  }
+
+  const save = (enterNow: boolean) => {
     if (!name.trim()) {
       setErr("请填写客户名称")
       return
     }
-    const id = act.createCustomer(name.trim(), tpl)
-    act.switchTenant(id)
+    if (!contactName.trim()) {
+      setErr("请填写客户联系人姓名")
+      return
+    }
+    const tpl: TenantTemplate =
+      spatialMode === "flat" || workflowPreset === "scenic_dual"
+        ? "scenic"
+        : workflowPreset === "single_center"
+          ? "light"
+          : "city"
+    const payload: Partial<CustomerRec> = {
+      name: name.trim(),
+      template: tpl,
+      contactName: contactName.trim(),
+      contactPhone: contactPhone.trim(),
+      expireDate: expireDate.trim() || "未设置",
+      city: city.trim(),
+      cameraSource: cameraSource.trim(),
+      cameraScope: cameraScope.trim() || `${city}全域`,
+      adminName: contactName.trim(),
+      spatialMode,
+      workflowPreset,
+      subscribedMinors,
+      enabledMenus,
+    }
+    if (editing) {
+      act.updateCustomer(editing.id, payload)
+      if (enterNow) act.switchTenant(editing.id)
+    } else {
+      const newId = act.createCustomer(name.trim(), tpl, payload)
+      if (enterNow) act.switchTenant(newId)
+    }
     onClose()
   }
+
+  const secBox: React.CSSProperties = {
+    padding: "12px 14px",
+    borderRadius: "10px",
+    border: "1px solid var(--border)",
+    backgroundColor: "var(--card-2)",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+  }
+
   return (
     <Drawer
-      title="新建客户"
+      title={editing ? `编辑客户信息 · ${editing.name}` : "创建客户信息"}
       onClose={onClose}
       foot={
         <>
           <button type="button" style={S.btnSecondary} onClick={onClose}>
             取消
           </button>
-          <button type="button" style={S.btnPrimary} onClick={save}>
-            创建并切入
+          <button type="button" style={S.btnSecondary} onClick={() => save(false)}>
+            提交客户配置
+          </button>
+          <button type="button" style={S.btnPrimary} onClick={() => save(true)}>
+            提交并切入该客户配置 ›
           </button>
         </>
       }
     >
       <FormStack>
-        <Field label="客户名称">
-          <input style={S.input} value={name} onChange={(e) => setName(e.target.value)} placeholder="如 江宁区城市治理中心" />
-        </Field>
-        <Field label="行业模板">
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {TPLS.map((x) => {
-              const on = tpl === x.tpl
+        {/* 1. 基本信息（对齐 emcc-qa 截图 2） */}
+        <div style={secBox}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>基本信息</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <Field label="* 客户名称">
+              <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="请输入客户名称" />
+            </Field>
+            <Field label="* 客户联系人姓名">
+              <input style={S.input} value={contactName} onChange={(e) => { setContactName(e.target.value); setErr("") }} placeholder="请输入姓名" />
+            </Field>
+            <Field label="联系电话">
+              <input style={S.input} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="请输入联系电话" />
+            </Field>
+            <Field label="服务到期时间 (SaaS)">
+              <input type="date" style={S.input} value={expireDate} onChange={(e) => setExpireDate(e.target.value)} />
+            </Field>
+          </div>
+        </div>
+
+        {/* 2. 相机资源配置 */}
+        <div style={secBox}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>相机资源配置</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <Field label="* 所在城市">
+              <CfgSelect value={city} onChange={(e) => setCity(e.target.value)}>
+                <option value="北京市">北京市</option>
+                <option value="南京市">江苏省 / 南京市</option>
+                <option value="池州市">安徽省 / 池州市</option>
+                <option value="杭州市">浙江省 / 杭州市</option>
+                <option value="成都市">四川省 / 成都市</option>
+              </CfgSelect>
+            </Field>
+            <Field label="* 相机来源">
+              <CfgSelect value={cameraSource} onChange={(e) => setCameraSource(e.target.value)}>
+                <option value="政务视频专网接入（GB28181）">政务视频专网接入（GB28181）</option>
+                <option value="雪亮工程共享平台">雪亮工程共享平台</option>
+                <option value="景区自有监控平台">景区自有监控平台</option>
+                <option value="天翼视联云网接入">天翼视联云网接入</option>
+              </CfgSelect>
+            </Field>
+          </div>
+          <Field label="* 相机权限分配">
+            <input
+              style={S.input}
+              value={cameraScope}
+              onChange={(e) => setCameraScope(e.target.value)}
+              placeholder={`请选择或输入区域相机范围`}
+            />
+          </Field>
+        </div>
+
+        {/* 3. 空间与初始办理方案 */}
+        <div style={{ ...secBox, border: "1.5px solid rgba(50,109,255,0.28)", backgroundColor: "rgba(50,109,255,0.04)" }}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--primary)" }}>
+            空间与初始办理方案
+          </div>
+
+          <Field label="空间管理方式">
+            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "6px" }}>
+              {([
+                { k: "grid" as const, t: "按责任网格管理" },
+                { k: "subarea" as const, t: "按街道/片区管理（无责任网格）" },
+                { k: "flat" as const, t: "全域统一管理（无片区无网格）" },
+              ]).map((item) => {
+                const on = spatialMode === item.k
+                return (
+                  <label
+                    key={item.k}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      cursor: "pointer",
+                      border: on ? "1.5px solid var(--primary)" : "1px solid var(--border)",
+                      backgroundColor: on ? "var(--card)" : "var(--control-bg)",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      checked={on}
+                      onChange={() => {
+                        setSpatialMode(item.k)
+                        if (item.k === "flat" && workflowPreset === "city_dual") setWorkflowPreset("scenic_dual")
+                      }}
+                    />
+                    <span style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)" }}>{item.t}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </Field>
+
+          <Field label="初始办理方案">
+            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "6px" }}>
+              {([
+                { k: "single_center" as const, t: "中心统一受理" },
+                { k: "city_dual" as const, t: "统一受理 + 属地快处" },
+                { k: "scenic_dual" as const, t: "统一受理 + 部门快处" },
+              ]).map((item) => {
+                const on = workflowPreset === item.k
+                return (
+                  <label
+                    key={item.k}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      cursor: "pointer",
+                      border: on ? "1.5px solid var(--primary)" : "1px solid var(--border)",
+                      backgroundColor: on ? "var(--card)" : "var(--control-bg)",
+                    }}
+                  >
+                    <input type="radio" checked={on} onChange={() => setWorkflowPreset(item.k)} />
+                    <span style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)" }}>{item.t}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </Field>
+        </div>
+
+        {/* 4. 订阅事件包 */}
+        <div style={secBox}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>订阅事件包</span>
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button type="button" style={S.btnLink} onClick={() => setSubscribedMinors([...ALL_PACK_MINORS])}>全选</button>
+              <button type="button" style={S.btnLink} onClick={() => setSubscribedMinors([])}>清空</button>
+            </div>
+          </div>
+          {EVENT_PACK_GROUPS.map((grp) => (
+            <div key={grp.group} style={{ padding: "9px 11px", borderRadius: "8px", backgroundColor: "var(--card)", border: "1px solid var(--border)" }}>
+              <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--foreground)", marginBottom: "7px" }}>{grp.group}</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                {grp.minors.map((m) => {
+                  const on = subscribedMinors.includes(m)
+                  return (
+                    <label key={m} style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px", cursor: "pointer" }}>
+                      <input type="checkbox" checked={on} onChange={() => toggleMinor(m)} style={{ margin: 0 }} />
+                      <span style={{ fontWeight: on ? 600 : 400, color: on ? "var(--primary)" : "var(--foreground)" }}>{m}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* 5. 客户可配置菜单 */}
+        <div style={secBox}>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>客户可配置菜单</div>
+          <div style={{ padding: "10px 12px", borderRadius: "8px", backgroundColor: "var(--card)", border: "1px solid var(--border)", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
+            {CUSTOMER_MENU_TREE.map((m) => {
+              const on = enabledMenus.includes(m.id)
               return (
-                <div
-                  key={x.tpl}
-                  onClick={() => setTpl(x.tpl)}
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: "10px",
-                    padding: "12px 14px",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
-                    background: on ? "rgba(50,109,255,0.06)" : "transparent",
-                  }}
-                >
-                  <span style={{ width: "14px", height: "14px", borderRadius: "999px", flex: "none", marginTop: "2px", border: on ? "4px solid var(--primary)" : "1px solid var(--muted-foreground)" }} />
-                  <span style={{ minWidth: 0 }}>
-                    <span style={{ display: "block", fontSize: "13px", fontWeight: 600 }}>{x.name}</span>
-                    <span style={{ display: "block", fontSize: "11px", color: "var(--muted-foreground)", marginTop: "2px" }}>{x.desc}</span>
-                  </span>
-                </div>
+                <label key={m.id} style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
+                  <input type="checkbox" checked={on} onChange={() => toggleMenu(m.id)} style={{ margin: 0 }} />
+                  <span>{m.label}</span>
+                </label>
               )
             })}
           </div>
-        </Field>
-        {err ? <div style={{ fontSize: "11px", color: "var(--red)" }}>{err}</div> : null}
+        </div>
+
+        {err ? <div style={{ fontSize: "11.5px", color: "var(--red)" }}>{err}</div> : null}
       </FormStack>
     </Drawer>
   )
 }
 
 function CustomersPage() {
-  const { t, act } = useV20()
-  const [open, setOpen] = useState(false)
+  const { s, t, act } = useV20()
+  const [kw, setKw] = useState("")
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [editingCustomer, setEditingCustomer] = useState<CustomerRec | null>(null)
+
   const list = t.customers ?? []
+  const filtered = list.filter((c) => {
+    const q = kw.trim()
+    if (!q) return true
+    return c.name.includes(q) || (c.contactName ?? "").includes(q) || (c.city ?? "").includes(q)
+  })
+  const activeCount = list.filter((c) => c.status !== "停用").length
+
   return (
     <div style={S.card}>
-      <div style={S.cardHead}>
-        <div style={S.cardTitle}>客户管理</div>
-        <div style={S.cardNote}>平台超管为客户开户，按行业模板初始化治理配置</div>
-      </div>
-      <div style={{ ...S.toolbar, justifyContent: "space-between" }}>
-        <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>共 {list.length} 家客户</div>
-        <button type="button" style={S.btnPrimary} onClick={() => setOpen(true)}>
-          + 新建客户
+      <div style={{ ...S.cardHead, justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+        <div style={S.cardTitle}>客户（{list.length}）</div>
+        <button
+          type="button"
+          style={S.btnPrimary}
+          onClick={() => {
+            setEditingCustomer(null)
+            setDrawerOpen(true)
+          }}
+        >
+          + 增加客户
         </button>
       </div>
-      <div style={{ overflowX: "auto" }}>
-        <table style={S.table}>
-          <thead>
-            <tr>
-              <th style={S.th}>客户名称</th>
-              <th style={S.th}>行业模板</th>
-              <th style={S.th}>租户标识</th>
-              <th style={{ ...S.th, textAlign: "right" }}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((c) => (
-              <tr key={c.id}>
-                <td style={{ ...S.td, ...S.tdName }}>{c.name}</td>
-                <td style={S.td}>{templateLabel(c.template)}</td>
-                <td style={S.td}>{c.id}</td>
-                <td style={{ ...S.td, ...S.tdActions }}>
-                  <button type="button" style={S.btnLink} onClick={() => act.switchTenant(c.id)}>
-                    切入
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list.length === 0 ? <div style={S.empty}>暂无客户，点击右上角新建</div> : null}
+
+      <div style={{ ...S.toolbar, justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <input
+            style={{ ...S.search, width: "240px" }}
+            placeholder="搜索客户名称或联系人…"
+            value={kw}
+            onChange={(e) => setKw(e.target.value)}
+          />
+          <span style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>
+            启用 <strong>{activeCount}</strong> 家
+          </span>
+        </div>
       </div>
-      {open ? <CustomerDrawer onClose={() => setOpen(false)} /> : null}
+
+        <div style={{ overflowX: "auto" }}>
+          <table style={S.table}>
+            <thead>
+              <tr>
+                <th style={S.th}>客户名称</th>
+                <th style={S.th}>联系人</th>
+                <th style={S.th}>所属城市</th>
+                <th style={S.th}>相机权限</th>
+                <th style={S.th}>订阅事件类型</th>
+                <th style={S.th}>空间与初始方案</th>
+                <th style={S.th}>服务到期</th>
+                <th style={S.th}>客户管理员</th>
+                <th style={S.th}>启用账号数</th>
+                <th style={S.th}>状态</th>
+                <th style={{ ...S.th, textAlign: "right" }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((c) => {
+                const ten = s.tenants[c.id]
+                const enabledAccCount = ten ? ten.accounts.filter((a) => a.status === "启用").length : 1
+                const st = c.status ?? "启用"
+                const subs = c.subscribedMinors && c.subscribedMinors.length > 0
+                  ? c.subscribedMinors
+                  : (ten ? ten.stds.map((x) => x.minor) : [])
+                return (
+                  <tr key={c.id}>
+                    <td style={{ ...S.td, ...S.tdName, whiteSpace: "nowrap" }}>{c.name}</td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>
+                      <div style={{ fontWeight: 600 }}>{c.contactName || "—"}</div>
+                      {c.contactPhone && (
+                        <div style={{ fontSize: "11px", color: "var(--muted-foreground)", fontFamily: "JetBrains Mono, monospace" }}>
+                          {c.contactPhone}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>{c.city || "—"}</td>
+                    <td style={{ ...S.td, maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.cameraScope}>
+                      {c.cameraScope || "—"}
+                    </td>
+                    <td style={{ ...S.td, maxWidth: "200px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={subs.join("、")}>
+                      {subs.length > 0 ? `${subs.slice(0, 3).join("、")}${subs.length > 3 ? ` 等${subs.length}类` : ""}` : "—"}
+                    </td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "3px", alignItems: "flex-start" }}>
+                        {chipOf(spatialDisplay(c.spatialMode), "var(--primary)", "rgba(50,109,255,0.10)")}
+                        {chipOf(presetDisplay(c.workflowPreset), "#0B9289", "rgba(36,214,210,0.14)")}
+                      </div>
+                    </td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap", fontSize: "12px" }}>{c.expireDate || "未设置"}</td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap" }}>{c.adminName || c.contactName || "—"}</td>
+                    <td style={{ ...S.td, whiteSpace: "nowrap", fontWeight: 700 }}>{enabledAccCount}</td>
+                    <td style={S.td}>
+                      <Chip status={st} />
+                    </td>
+                    <td style={{ ...S.td, ...S.tdActions, whiteSpace: "nowrap" }}>
+                      <button
+                        type="button"
+                        style={{ ...S.btnLink, fontWeight: 700 }}
+                        disabled={st === "停用"}
+                        onClick={() => act.switchTenant(c.id)}
+                      >
+                        切入配置
+                      </button>
+                      <button
+                        type="button"
+                        style={S.btnLink}
+                        onClick={() => {
+                          setEditingCustomer(c)
+                          setDrawerOpen(true)
+                        }}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        style={st === "启用" ? S.btnLinkDanger : S.btnLink}
+                        onClick={() => act.toggleCustomerStatus(c.id)}
+                      >
+                        {st === "启用" ? "停用" : "启用"}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {filtered.length === 0 ? <div style={S.empty}>暂无客户，点击右上角「+ 增加客户」创建</div> : null}
+        </div>
+
+        {drawerOpen && (
+          <CustomerDrawer
+            editing={editingCustomer}
+            onClose={() => {
+              setDrawerOpen(false)
+              setEditingCustomer(null)
+            }}
+          />
+        )}
     </div>
   )
 }
@@ -3658,12 +6143,15 @@ function EvalPage() {
 
 /* ───────────────────────── 空间与地图模式（三档空间能力自适应总开关） ───────────────────────── */
 
-function SpaceModePage() {
+function SpaceModePage({ onGoEvents }: { onGoEvents?: () => void }) {
   const { t, act } = useV20()
   const tier = spatialTierOf(t.meta)
   const hasSubArea = t.meta.hasSubArea !== false
-  const hasGridMap = !!t.meta.hasGridMap && hasSubArea
   const unitTerm = t.meta.unitTerm ?? (t.meta.template === "scenic" ? "片区" : "街道")
+  const spatialBoundCount = useMemo(
+    () => t.stds.filter((s) => s.status === "启用" && resolveStdRouting(t, s).defaultOrgSpec === "auto_spatial").length,
+    [t],
+  )
 
   const applyTier = (nextTier: "grid" | "subarea" | "flat") => {
     act.editConfig((tt) => {
@@ -3681,175 +6169,118 @@ function SpaceModePage() {
     })
   }
 
-  const cards: { k: "grid" | "subarea" | "flat"; badge: string; title: string; scene: string; desc: string }[] = [
+  const cards: { k: "grid" | "subarea" | "flat"; title: string; desc: string }[] = [
     {
       k: "grid",
-      badge: "档位 1 · 高精 GIS 网格底座",
-      title: `有${unitTerm} + 有责任网格 + 有街巷`,
-      scene: "代表客户：东城区城指",
-      desc: "具备区/街道边界、责任网格多边形与街巷图层；大屏展示高发网格，待立案叠加网格边界核验，统计与报告输出街道/街巷/网格三级剖析。",
+      title: "按责任网格管理",
+      desc: `启用${unitTerm}与责任网格图层，支持按网格统计与落格核验`,
     },
     {
       k: "subarea",
-      badge: "档位 2 · 标准行政区划底座",
-      title: `有${unitTerm}（相机绑定） + 无网格无街巷`,
-      scene: "代表客户：江宁政数局 / 新建区县",
-      desc: `相机绑定行政区划最小粒度至「${unitTerm}」；地图仅展示真实相机经纬度点，大屏与统计移除网格/街巷，降维至「${unitTerm} + 高频告警相机 + 承办单位」。`,
+      title: `按${unitTerm}管理（无网格）`,
+      desc: `相机绑定至${unitTerm}，地图与统计按${unitTerm}及采集相机呈现`,
     },
     {
       k: "flat",
-      badge: "档位 3 · 全域直管无片区底座",
-      title: "无地理片区 + 无网格（仅相机坐标 + 职能部门）",
-      scene: "代表客户：九华山景区（无片区模式）",
-      desc: "相机直接挂全景区根节点，不划分地理片区；全平台隐藏片区与网格字段，派发按「事件类型→职能部门」，大屏/统计/问答/日报统一聚焦「高频告警相机 + 承办部门」。",
-    },
-  ]
-
-  const previewRows = [
-    {
-      mod: "治理大屏",
-      val:
-        tier === "grid"
-          ? `高发${unitTerm} + 高发网格 TOP 5 + 网格矢量面热力`
-          : tier === "subarea"
-            ? `高发${unitTerm} + 高频告警相机 TOP 5 + 纯相机坐标热力云`
-            : "全景区态势（隐藏地理片区筛选）+ 高频告警相机 TOP 5 + 纯相机坐标热力云",
-    },
-    {
-      mod: "待立案与地图",
-      val:
-        tier === "grid"
-          ? `地图叠加${unitTerm}/网格多边形；表单展示所属${unitTerm} + 所属网格`
-          : tier === "subarea"
-            ? `纯相机经纬度 Pin 针地图（无朝向扇形/无网格开关）；表单仅展示所属${unitTerm}（隐藏网格）`
-            : "纯相机经纬度 Pin 针地图（无朝向扇形/无片区网格）；表单同时隐藏片区与网格，直接按事件匹配职能部门",
-    },
-    {
-      mod: "AI 统计",
-      val:
-        tier === "grid"
-          ? `分布：[${unitTerm} | 网格 | 街巷] · 效率：网格处置用时/待处置 · 质效：未匹配网格`
-          : tier === "subarea"
-            ? `分布：[按${unitTerm} | 按采集相机]（移除网格与街巷）· 效率：承办单位用时/待处置 · 质效：单位推荐采纳率`
-            : "分布：[按采集相机 | 按承办部门]（防单柱退化）· 效率：承办部门用时/待处置 · 质效：部门推荐采纳率",
-    },
-    {
-      mod: "AI 工作台问答与报告",
-      val:
-        tier === "grid"
-          ? `支持${unitTerm}/网格/街巷问数；日报输出「${unitTerm} + 街巷 + 网格」三级高发剖析`
-          : tier === "subarea"
-            ? `问及网格/街巷时自动降级说明；日报输出「高发${unitTerm} Top3 + 高频告警相机 Top5 + 承办单位负荷」`
-            : "问及片区/街道/网格时说明全域直管模式；日报输出「高频告警相机 Top5 + 职能承办部门受理与积压对比」",
+      title: "全域统一管理（无片区无网格）",
+      desc: "不划分地理片区，按采集相机点位与职能部门直管",
     },
   ]
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={S.card}>
-        <div style={S.cardHead}>
-          <div>
-            <div style={S.cardTitle}>空间与地图兼容模式（当前租户：{t.meta.name}）</div>
-            <div style={S.cardNote}>决定全平台大屏、待立案地图、AI统计、AI工作台问答与报告的空间维度策略，点击可实时切换体验</div>
-          </div>
-          {chipOf(
-            tier === "grid" ? "当前：有网格城区" : tier === "subarea" ? `当前：到${unitTerm}·无网格` : "当前：无片区·无网格",
-            "var(--primary)",
-            "rgba(50,109,255,0.12)",
+    <div style={S.card}>
+      {tier === "flat" && spatialBoundCount > 0 && (
+        <div
+          style={{
+            margin: "14px 18px 0",
+            padding: "10px 14px",
+            borderRadius: "8px",
+            backgroundColor: "rgba(245,158,11,0.10)",
+            border: "1px solid rgba(245,158,11,0.34)",
+            fontSize: "12px",
+            color: "var(--foreground)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            ⚠️ 有 <strong>{spatialBoundCount}</strong> 类事件原默认承办单位为「事发地所属街道」，请指定固定承办部门。
+          </span>
+          {onGoEvents && (
+            <button type="button" style={S.btnLink} onClick={onGoEvents}>
+              去调整 ›
+            </button>
           )}
         </div>
+      )}
+      <div style={S.cardHead}>
+        <div style={S.cardTitle}>空间与地图模式</div>
+      </div>
 
-        <div style={{ padding: "16px 18px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
-          {cards.map((c) => {
-            const active = tier === c.k
-            return (
-              <div
-                key={c.k}
-                onClick={() => applyTier(c.k)}
-                style={{
-                  padding: "14px 16px",
-                  borderRadius: 10,
-                  cursor: "pointer",
-                  border: active ? "2px solid var(--primary)" : "1px solid var(--border)",
-                  backgroundColor: active ? "rgba(50,109,255,0.07)" : "var(--card-2)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                  transition: "all 0.16s ease",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: active ? "var(--primary)" : "var(--muted-foreground)" }}>{c.badge}</span>
-                  <span
-                    style={{
-                      width: 15,
-                      height: 15,
-                      borderRadius: "50%",
-                      border: active ? "4.5px solid var(--primary)" : "1.5px solid var(--border-strong)",
-                    }}
-                  />
-                </div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--foreground)" }}>{c.title}</div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: "#0B9289" }}>{c.scene}</div>
-                <div style={{ fontSize: 11.5, color: "var(--muted-foreground)", lineHeight: 1.55 }}>{c.desc}</div>
+      <div style={{ padding: "16px 18px", display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+        {cards.map((c) => {
+          const active = tier === c.k
+          return (
+            <div
+              key={c.k}
+              onClick={() => applyTier(c.k)}
+              style={{
+                padding: "14px 16px",
+                borderRadius: 10,
+                cursor: "pointer",
+                border: active ? "2px solid var(--primary)" : "1px solid var(--border)",
+                backgroundColor: active ? "rgba(50,109,255,0.07)" : "var(--card-2)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                transition: "all 0.16s ease",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--foreground)" }}>{c.title}</span>
+                <span
+                  style={{
+                    width: 15,
+                    height: 15,
+                    flexShrink: 0,
+                    borderRadius: "50%",
+                    border: active ? "4.5px solid var(--primary)" : "1.5px solid var(--border-strong)",
+                  }}
+                />
               </div>
-            )
-          })}
-        </div>
-
-        <div style={{ padding: "0 18px 16px", display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-            <span style={{ color: "var(--muted-foreground)" }}>一级辖区称谓：</span>
-            {(["街道", "片区"] as const).map((term) => (
-              <button
-                key={term}
-                type="button"
-                disabled={!hasSubArea}
-                onClick={() => act.editConfig((tt) => { tt.meta.unitTerm = term })}
-                style={{
-                  padding: "3px 10px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: unitTerm === term ? 700 : 500,
-                  cursor: hasSubArea ? "pointer" : "not-allowed",
-                  opacity: hasSubArea ? 1 : 0.45,
-                  border: unitTerm === term ? "1px solid var(--primary)" : "1px solid var(--border)",
-                  backgroundColor: unitTerm === term ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
-                  color: unitTerm === term ? "var(--primary)" : "var(--foreground)",
-                }}
-              >
-                {term}
-              </button>
-            ))}
-          </div>
-          <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>
-            状态摘要：一级分区 {hasSubArea ? `已启用（按${unitTerm}）` : "未启用（全域直管）"} · 网格/街巷图层 {hasGridMap ? "已接入" : "未接入（仅相机经纬度点）"}
-          </span>
-        </div>
+              <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{c.desc}</div>
+            </div>
+          )
+        })}
       </div>
 
-      <div style={S.card}>
-        <div style={S.cardHead}>
-          <div style={S.cardTitle}>当前模式下全平台自适应联动表现</div>
-          <div style={S.cardNote}>切换上方模式或切换顶栏租户后，以下四大模块实时按此规格渲染</div>
+      {hasSubArea && (
+        <div style={{ padding: "0 18px 16px", display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>一级辖区称谓：</span>
+          {(["街道", "片区"] as const).map((term) => (
+            <button
+              key={term}
+              type="button"
+              onClick={() => act.editConfig((tt) => { tt.meta.unitTerm = term })}
+              style={{
+                padding: "3px 12px",
+                borderRadius: 6,
+                fontSize: 12,
+                fontWeight: unitTerm === term ? 700 : 500,
+                cursor: "pointer",
+                border: unitTerm === term ? "1px solid var(--primary)" : "1px solid var(--border)",
+                backgroundColor: unitTerm === term ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
+                color: unitTerm === term ? "var(--primary)" : "var(--foreground)",
+              }}
+            >
+              {term}
+            </button>
+          ))}
         </div>
-        <table style={S.table}>
-          <thead>
-            <tr>
-              <th style={{ ...S.th, width: 170 }}>功能模块</th>
-              <th style={S.th}>当前生效展示与交互规则</th>
-            </tr>
-          </thead>
-          <tbody>
-            {previewRows.map((r) => (
-              <tr key={r.mod}>
-                <td style={{ ...S.td, ...S.tdName }}>{r.mod}</td>
-                <td style={S.td}>{r.val}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      )}
     </div>
   )
 }
@@ -3857,59 +6288,66 @@ function SpaceModePage() {
 /* ═════════════════════ 默认导出：V20Config ═════════════════════ */
 
 export default function V20Config() {
-  const { s, t } = useV20()
+  const { s, t, myRole } = useV20()
   const isSuper = s.currentTenantId === "seetime"
   const [menu, setMenu] = useState(isSuper ? "customers" : "org")
-  const groups: NavGroup[] = [
-    {
-      title: "组织与权限",
-      items: [
-        { k: "org", label: "组织机构", count: t.orgs.length },
-        { k: "post", label: "岗位管理", count: t.posts.length },
-        { k: "role", label: "角色权限", count: t.roles.length },
-        { k: "account", label: "人员账号", count: t.accounts.length },
-      ],
-    },
-    {
-      title: "流转与认领策略",
-      items: [
-        { k: "rule", label: "派发规则", count: t.rules.length },
-        { k: "sla", label: "时限配置", count: t.slas.length },
-        { k: "claim", label: "认领与回收规则", count: t.claims.length },
-      ],
-    },
-    {
-      title: "标准与空间底座",
-      items: [
-        { k: "std", label: "事件标准", count: t.stds.length },
-        { k: "space", label: "空间与地图模式" },
-      ],
-    },
-  ]
-  if (isSuper) {
-    groups.push({
-      title: "平台管理",
-      items: [
-        { k: "customers", label: "客户管理", count: (t.customers ?? []).length },
-        { k: "eval", label: "治理评价标准" },
-      ],
-    })
-  }
+  const mainWf = getWorkflowProfiles(t).find((w) => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
+  const activeClaimsCount = t.claims.filter((c) => (c.id === "void" ? Boolean(mainWf?.enableStrictVoid) : true)).length
+
+  const validCfgFilter = useMemo(() => {
+    if (isSuper || !myRole?.configPages || myRole.configPages.length === 0) return null
+    const known = new Set<string>(CFG_SUB_PAGES.map((p) => p.k))
+    const matched = myRole.configPages.filter((k) => known.has(k))
+    return matched.length > 0 ? new Set(matched) : null
+  }, [isSuper, myRole])
+
+  const rawGroups: NavGroup[] = isSuper
+    ? [
+        {
+          title: "平台",
+          items: [
+            { k: "customers", label: "客户", count: (t.customers ?? []).length },
+            { k: "eval", label: "治理评价标准" },
+          ],
+        },
+      ]
+    : [
+        {
+          title: "组织与权限",
+          items: [
+            { k: "org", label: "组织与空间", count: t.orgs.length },
+            { k: "role", label: "角色权限", count: t.roles.length },
+            { k: "account", label: "人员账号", count: t.accounts.length },
+          ],
+        },
+        {
+          title: "业务配置",
+          items: [
+            { k: "workflow", label: "办理流程", count: getWorkflowProfiles(t).filter((w) => w.enabled).length },
+            { k: "events", label: "事件办理规则", count: t.stds.filter((x) => x.status === "启用").length },
+            { k: "claim", label: "认领与回收", count: activeClaimsCount },
+          ],
+        },
+      ]
+
+  const groups: NavGroup[] = validCfgFilter
+    ? rawGroups
+        .map((g) => ({ ...g, items: g.items.filter((i) => validCfgFilter.has(i.k)) }))
+        .filter((g) => g.items.length > 0)
+    : rawGroups
+
   const keys = groups.flatMap((g) => g.items.map((i) => i.k))
   const cur = keys.includes(menu) ? menu : keys[0]
   return (
     <div style={{ height: "100%", display: "flex", overflow: "hidden", backgroundColor: "var(--background)" }}>
       <Sidebar menu={cur} onNav={setMenu} groups={groups} />
       <div style={{ flex: 1, minWidth: 0, height: "100%", overflowY: "auto", padding: "18px 22px", display: "flex", flexDirection: "column" }}>
+        {cur === "events" ? <EventRulesPage goTo={setMenu} /> : null}
+        {cur === "workflow" ? <WorkflowMechanismPage goTo={setMenu} /> : null}
+        {cur === "claim" ? <ClaimPage /> : null}
         {cur === "org" ? <OrgPage goTo={setMenu} /> : null}
-        {cur === "post" ? <PostPage goTo={setMenu} /> : null}
         {cur === "role" ? <RolePage goTo={setMenu} /> : null}
         {cur === "account" ? <AccountPage goTo={setMenu} /> : null}
-        {cur === "rule" ? <RulePage /> : null}
-        {cur === "sla" ? <SlaPage /> : null}
-        {cur === "claim" ? <ClaimPage /> : null}
-        {cur === "std" ? <StdPage /> : null}
-        {cur === "space" ? <SpaceModePage /> : null}
         {cur === "customers" ? <CustomersPage /> : null}
         {cur === "eval" ? <EvalPage /> : null}
       </div>

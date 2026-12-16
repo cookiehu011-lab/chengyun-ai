@@ -60,6 +60,10 @@ export type EventRef =
 export type MenuId = "dashboard" | "realtime" | "archive" | "statistics" | "workbench" | "config"
 /** AI实时治理页签 */
 export type LiveTabId = "recognition" | "accept" | "dispose" | "verify" | "voidreview"
+/** AI统计二级页签 */
+export type StatTabId = "overview" | "events" | "process" | "quality"
+/** 治理配置二级页面 */
+export type ConfigPageId = "org" | "role" | "account" | "workflow" | "events" | "claim"
 /** 治理 App 端功能模块（决定 3 Tab 一线作业态 vs 5 Tab 管理态势态及复合入口） */
 export type AppModuleId = "app_home" | "app_warn" | "app_chat" | "app_stats" | "app_task"
 
@@ -101,6 +105,8 @@ export interface RoleDef {
   menus: MenuId[]
   /** Web 实时治理可见页签 */
   liveTabs: LiveTabId[]
+  /** Web AI统计可见二级页签（未设默认全部） */
+  statTabs?: StatTabId[]
   /** 治理 App 端可见功能模块 */
   appModules?: AppModuleId[]
   configPages: string[]
@@ -125,11 +131,18 @@ export interface Account {
   /** 11 位手机号，租户内唯一 */
   phone: string
   orgId: string
-  postId: string
+  /** 现网兼容：账号直接绑定角色（兼容读取旧 postId 映射） */
+  roleId?: string
+  /** 旧字段仅保留作种子兼容，前台已去必建岗位化 */
+  postId?: string
+  /** 可选责任收缩：可承办事件范围（未设或含 all 视为全部事件） */
+  allowedEvents?: EventRef[]
+  /** 可选责任收缩：可承办空间/相机范围（未设视为继承所属组织辖区） */
+  allowedAreas?: string[]
   status: "启用" | "停用"
 }
 
-/** 事件标准：全平台统一「大类 + 小类」两级（category 与 major 保持同值兼容） */
+/** 事件标准：全平台统一「大类 + 小类」两级，并直接绑定默认办理路径与默认责任归属 */
 export interface StdRow {
   id: string
   category: string
@@ -138,6 +151,35 @@ export interface StdRow {
   criteria: string
   materials: string
   status: "启用" | "停用"
+  /** 默认办理路径：大循环(仅走中心统筹/重点督办) | 小循环(优先属地/部门快处) */
+  defaultPath?: LoopPath
+  /** 默认责任归属："auto_spatial"(按发生地匹配属地单位) | "manual"(待中心人工定责) | 具体组织 id */
+  defaultOrgSpec?: string
+}
+
+/** 三积木处置流程配置卡（城市与景区统一流程底座） */
+export interface WorkflowProfile {
+  id: string
+  name: string
+  loopPath: LoopPath
+  /** 积木 1：入口方式 */
+  entryMode: "auto_dispatch" | "center_accept"
+  enableDutyReview?: boolean
+  /** 积木 2：核查层级 */
+  verifyLevel: "zero" | "local_single" | "center_single" | "two_stage_strict"
+  enableFieldCheck?: boolean
+  enableStrictVoid?: boolean
+  /** 积木 3：考核统计归属 */
+  kpiScope: "global_kpi" | "local_only"
+  enabled: boolean
+}
+
+/** 两道全局确定性 AND 分流门控 */
+export interface RoutingGates {
+  /** 门控 1：强制进中心统筹审核的来源渠道 */
+  forceCenterSources: string[]
+  /** 门控 2：已开通属地快处（小循环）的一级辖区街道/片区名单（无片区景区默认全域开通） */
+  enabledFastLoopAreas: string[]
 }
 
 export type LoopPath = "大循环" | "小循环"
@@ -375,9 +417,13 @@ export interface CaseRec {
   acceptorId?: string
   acceptClaimedAt?: number
   prevAcceptorId?: string
-  /** 责任单位与命中岗位 */
+  /** 责任单位与旧岗位兼容字段 */
   orgId?: string
   postId?: string
+  /** 派发方式：单位动态认领池 | 指定具体处置人 */
+  dispatchMode?: "ORG_POOL" | "DIRECT_USER"
+  /** 经办人接单时所属子组织快照（如具体社区/班组，后台自动快照供内部工作量统计） */
+  assigneeOrgId?: string
   /** 处置 */
   handlerId?: string
   disposeRounds: number
@@ -481,13 +527,31 @@ export interface TenantState {
   customers?: CustomerRec[]
   /** 大屏 AI 预测一键下发至治理 App 的明日高峰预置巡查指令 */
   aiDirectives?: AiDirective[]
+  /** 三积木处置流程配置卡列表 */
+  workflows?: WorkflowProfile[]
+  /** 两道全局确定性 AND 分流门控 */
+  routingGates?: RoutingGates
 }
+
+export type WorkflowInitPreset = "single_center" | "city_dual" | "scenic_dual"
 
 export interface CustomerRec {
   id: string
   name: string
   template: TenantTemplate
   createdAt: number
+  contactName?: string
+  contactPhone?: string
+  city?: string
+  cameraSource?: string
+  cameraScope?: string
+  expireDate?: string
+  adminName?: string
+  status?: "启用" | "停用"
+  spatialMode?: SpatialTier
+  workflowPreset?: WorkflowInitPreset
+  subscribedMinors?: string[]
+  enabledMenus?: MenuId[]
 }
 
 export interface V20State {

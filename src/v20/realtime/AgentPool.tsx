@@ -84,7 +84,8 @@ function buildTrail(c: CaseRec, t: TenantState): TrailNode[] {
   }
   for (const seg of c.sla) {
     if (!seg.pausedBy || seg.end === null) continue
-    const resume = c.sla.find(x => x.kind === seg.kind && x.start >= seg.end)
+    const endAt = seg.end
+    const resume = c.sla.find(x => x.kind === seg.kind && x.start >= endAt)
     nodes.push({
       at: seg.end,
       icon: "停",
@@ -566,9 +567,9 @@ export default function AgentPool({
           const prepared: string[] = []
           if (srcImgs > 0) prepared.push(`现场照片 ${srcImgs} 张`)
           prepared.push(`类型与等级建议：${detail.type.minor} · ${detail.level}`)
-          prepared.push(`位置与空间：${detail.locationDesc} · ${detail.spatialUnit}`)
+          prepared.push(`位置与空间：${detail.locationDesc || detail.camera || detail.spatialUnit} · ${detail.spatialUnit}`)
           if (detail.orgId) {
-            prepared.push(`规则演算去向：${orgName(t, detail.orgId)}${detail.postId ? ` · ${postName(t, detail.postId)}` : ""}`)
+            prepared.push(`规则演算去向：${orgName(t, detail.orgId)} · ${detail.handlerId ? `指定经办人` : "单位动态认领池"}`)
           }
           if (detail.ruleNote) prepared.push(detail.ruleNote)
           const infoRows = [
@@ -576,7 +577,7 @@ export default function AgentPool({
             { k: "类型", v: `${detail.type.category} · ${detail.type.major} · ${detail.type.minor}` },
             { k: "等级", v: detail.level },
             { k: "空间单元", v: detail.spatialUnit },
-            { k: "位置", v: detail.locationDesc },
+            { k: "位置", v: detail.locationDesc || detail.camera || "—" },
             { k: "办理方式", v: isLocalLoopPath(detail.path) ? "属地直派" : "人工派发" },
             { k: "发生时间", v: firstSrc ? fmtTime(firstSrc.at) : "—" },
             { k: "来源时间", v: detail.sources.map(s => `${s.source} ${fmtTime(s.at)}`).join("；") || "—" },

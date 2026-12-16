@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import type { CaseRec } from "../types"
 import { SUBSTAGE_LABEL, RESULT_LABEL, spatialTierOf } from "../types"
 import { useV20 } from "../store"
+import { getWorkflowProfiles } from "../matching"
 import { SAMPLE_IMGS } from "../seed"
 import { fmtTime, assetUrl, handleImgError } from "../ui"
 import {
@@ -572,16 +573,18 @@ export default function VerifyDetail({
           >
             未完成，退回重做
           </button>
-          <button
-            type="button"
-            onClick={() => setSubAct("field")}
-            style={{
-              width: "100%", padding: "8px 10px", borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: "pointer",
-              backgroundColor: T.card2, color: T.text, border: `1px solid ${T.border}`,
-            }}
-          >
-            证据不足，派发外场核查
-          </button>
+          {Boolean((getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0])?.enableFieldCheck) && (
+            <button
+              type="button"
+              onClick={() => setSubAct("field")}
+              style={{
+                width: "100%", padding: "8px 10px", borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: "pointer",
+                backgroundColor: T.card2, color: T.text, border: `1px solid ${T.border}`,
+              }}
+            >
+              证据不足，派发外场核查
+            </button>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7 }}>
             <button type="button" style={ghostBtn(T.primary)} onClick={() => setSubAct("supplement")}>缺材料·要求补拍</button>
             <button type="button" style={ghostBtn(T.textMuted)} onClick={() => setSubAct("void")}>申请作废</button>
@@ -990,7 +993,7 @@ export default function VerifyDetail({
                 </span>
               </div>
               <span style={{ fontSize: 10.5, color: T.textMuted, whiteSpace: "nowrap", flexShrink: 0 }}>
-                {isSameCamera && compareMode === "slider" ? "左右拖动分割线对比" : "并排实景对照"}
+                {"并排实景对照"}
               </span>
             </div>
           </Card>
@@ -1472,7 +1475,7 @@ export default function VerifyDetail({
                 </span>
               </div>
               <span style={{ fontSize: 11, color: T.textMuted, whiteSpace: "nowrap" }}>
-                {isSameCamera && compareMode === "slider" ? "左右拖动分割线对比" : "并排实景对照"}
+                {"并排实景对照"}
               </span>
             </div>
           </div>

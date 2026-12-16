@@ -383,23 +383,30 @@ function tenantCamerasOf(rootLabel?: string, tier: SpatialTier = "grid") {
   return CAMERA_DEFS
 }
 
-// 空间分组：随空间能力档位自适应（有网格：街道/网格/街巷；无网格到街道：按街道/按采集相机；无片区景区：按采集相机/按承办部门）
+// 空间分组：随空间能力档位自适应（有网格：街道/网格/街巷；无网格到街道：按街道/按采集相机；无片区景区：按采集相机/按事件类型/按已分派部门）
+// 防单柱退化守卫：若任何空间分组计算后仅 <= 1 个桶，自动下钻至采集相机或事件类型分布，杜绝渲染单根 100% 柱
 function spaceBuckets(street: string | null, gran: SpaceGran, rootLabel?: string, tier: SpatialTier = "grid"): { name: string; weight: number }[] {
   const cams = tenantCamerasOf(rootLabel, tier)
+  const ensureMulti = (list: { name: string; weight: number }[]) => {
+    if (list.length > 1) return list
+    if (cams.length > 1) return cams.map(c => ({ name: c.point, weight: c.weight }))
+    return TYPE_DEFS.map(t => ({ name: t.label, weight: t.weight }))
+  }
   if (tier === "flat") {
-    if (gran === "street") return tenantStreetsOf(rootLabel, tier)
-    return cams.map(c => ({ name: c.point, weight: c.weight }))
+    if (gran === "street") return ensureMulti(tenantStreetsOf(rootLabel, tier))
+    if (gran === "lane") return TYPE_DEFS.map(t => ({ name: t.label, weight: t.weight }))
+    return ensureMulti(cams.map(c => ({ name: c.point, weight: c.weight })))
   }
   if (tier === "subarea") {
     if (street) {
       const subCams = cams.filter(c => c.place.startsWith(street))
       const list = subCams.length > 0 ? subCams : cams.slice(0, 3)
-      return list.map(c => ({ name: c.point, weight: c.weight }))
+      return ensureMulti(list.map(c => ({ name: c.point, weight: c.weight })))
     }
     if (gran === "grid") {
-      return cams.map(c => ({ name: c.point, weight: c.weight }))
+      return ensureMulti(cams.map(c => ({ name: c.point, weight: c.weight })))
     }
-    return tenantStreetsOf(rootLabel, tier)
+    return ensureMulti(tenantStreetsOf(rootLabel, tier))
   }
   if (street) {
     const s = street.replace(/(街道|片区)$/, "")
@@ -412,9 +419,9 @@ function spaceBuckets(street: string | null, gran: SpaceGran, rootLabel?: string
     return [1, 2, 3].map((i) => ({ name: `${s}-0${i}网格`, weight: STREET_GRID_WEIGHTS[i - 1] }))
   }
   const tStreets = tenantStreetsOf(rootLabel, tier)
-  if (gran === "grid") return ALL_GRIDS.map((name, i) => ({ name, weight: ALL_GRID_WEIGHTS[i] }))
-  if (gran === "lane") return ALL_LANES.map((name, i) => ({ name, weight: ALL_LANE_WEIGHTS[i] }))
-  return tStreets
+  if (gran === "grid") return ensureMulti(ALL_GRIDS.map((name, i) => ({ name, weight: ALL_GRID_WEIGHTS[i] })))
+  if (gran === "lane") return ensureMulti(ALL_LANES.map((name, i) => ({ name, weight: ALL_LANE_WEIGHTS[i] })))
+  return ensureMulti(tStreets)
 }
 
 // ─── 切片抽屉 ────────────────────────────────────────────────────────────────
@@ -1227,7 +1234,8 @@ function GranToggle({
     tier === "flat"
       ? [
           { g: "grid", label: "按采集相机" },
-          { g: "street", label: "按承办部门" },
+          { g: "lane", label: "按事件类型" },
+          { g: "street", label: "按已分派部门" },
         ]
       : tier === "subarea"
         ? street
@@ -1481,7 +1489,15 @@ export default function AIStatisticsV2({
   const tier = spatialTierOf(v20Ctx.t?.meta)
   const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
   const execUnitWord = tier === "grid" ? "网格" : tier === "flat" ? "承办部门" : "承办单位"
-  const [cat, setCat] = useState<Cat>("overview")
+  const allowedStatTabs = v20Ctx.myRole?.statTabs
+  const visibleCats = useMemo(
+    () =>
+      allowedStatTabs === undefined
+        ? CATS
+        : CATS.filter((c) => allowedStatTabs.includes(c.id)),
+    [allowedStatTabs],
+  )
+  const [cat, setCat] = useState<Cat>(() => visibleCats[0]?.id ?? "overview")
   const [win, setWin] = useState<TimeWin>("today")
   const [street, setStreet] = useState<string | null>(tier === "flat" ? null : (lockedStreet ?? null))
   const [type, setType] = useState<string | null>(null)
@@ -1489,6 +1505,14 @@ export default function AIStatisticsV2({
   const [slice, setSlice] = useState<SliceState | null>(null)
   const [askId, setAskId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (visibleCats.length > 0 && !visibleCats.some((c) => c.id === cat)) {
+      setCat(visibleCats[0].id)
+      setSlice(null)
+      setAskId(null)
+    }
+  }, [visibleCats, cat])
 
   useEffect(() => {
     setStreet(tier === "flat" ? null : (lockedStreet ?? null))
@@ -1500,7 +1524,7 @@ export default function AIStatisticsV2({
   const allScopeLabel = rootLabel ? `${rootLabel}全域` : "东城全区"
   const streetOptions = useMemo(() => tenantStreetsOf(rootLabel, tier), [rootLabel, tier])
   const granDisplayOf = (g: SpaceGran) => {
-    if (tier === "flat") return g === "street" ? "承办部门" : "采集相机"
+    if (tier === "flat") return g === "street" ? "已分派部门" : g === "lane" ? "事件类型" : "采集相机"
     if (tier === "subarea") return g === "street" ? unitTerm : "采集相机"
     return GRAN_LABEL[g]
   }
@@ -1538,7 +1562,7 @@ export default function AIStatisticsV2({
     // 空间分布：随空间能力档位与粒度切换自适应
     const effectiveGran: SpaceGran =
       tier === "flat"
-        ? (spaceGran === "lane" ? "grid" : spaceGran)
+        ? spaceGran
         : tier === "subarea"
           ? (street ? "grid" : spaceGran === "lane" ? "grid" : spaceGran)
           : (street ? (spaceGran === "street" ? "grid" : spaceGran) : spaceGran)
@@ -2472,9 +2496,9 @@ export default function AIStatisticsV2({
           </span>
         </div>
 
-        {/* 第二行：四类 tab，下划线标明当前类 */}
+        {/* 第二行：二级页签（受当前角色 statTabs 权限控制），下划线标明当前类 */}
         <div style={{ display: "flex", gap: 24 }}>
-          {CATS.map((c) => (
+          {visibleCats.map((c) => (
             <button
               key={c.id}
               onClick={() => {
@@ -2501,8 +2525,13 @@ export default function AIStatisticsV2({
 
       {/* 独立纵向滚动内容区 */}
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 22px 32px" }}>
+        {visibleCats.length === 0 ? (
+          <div style={{ padding: "48px 20px", textAlign: "center", color: C.muted, fontSize: 13 }}>
+            当前角色未开通 AI 统计子页签权限，请在「治理配置 → 角色权限」中勾选所需统计页签。
+          </div>
+        ) : null}
         {/* ── 1 综合态势 ── */}
-        {cat === "overview" && (
+        {visibleCats.length > 0 && cat === "overview" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <SectionHead label="发生与办结" />
             <div className="stats-kpi-grid cols-2">
@@ -2710,7 +2739,7 @@ export default function AIStatisticsV2({
       )}
 
       {/* ── 2 事件发生 ── */}
-      {cat === "events" && (
+      {visibleCats.length > 0 && cat === "events" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="stats-kpi-grid cols-1">
             <KpiCard2
@@ -2745,7 +2774,11 @@ export default function AIStatisticsV2({
               extra={<GranToggle street={street} value={v.effectiveGran} onChange={setSpaceGran} tier={tier} unitTerm={unitTerm} />}
               note={
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <div>按发现时间计</div>
+                  <div>
+                    {tier === "flat" && v.effectiveGran === "street"
+                      ? "按发现时间计 · 已分派承办部门口径（未分派待立案事件不漏计入发现总量，切至「按采集相机」可看全量点位）"
+                      : "按发现时间计"}
+                  </div>
                   <RankNote by="件数" restCount={v.spaceTop.restCount} restSum={v.spaceTop.restSum} />
                 </div>
               }
@@ -2822,7 +2855,7 @@ export default function AIStatisticsV2({
       )}
 
       {/* ── 3 流程运行 ── */}
-      {cat === "process" && (
+      {visibleCats.length > 0 && cat === "process" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* 上半段：这段时间办完的用时 */}
           <SectionHead label="办结时效分析" />
@@ -2985,7 +3018,7 @@ export default function AIStatisticsV2({
       )}
 
       {/* ── 4 治理质量与 AI 成效 ── */}
-      {cat === "quality" && (
+      {visibleCats.length > 0 && cat === "quality" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <SectionHead label="治理质量" />
           <div className="stats-chart-grid">

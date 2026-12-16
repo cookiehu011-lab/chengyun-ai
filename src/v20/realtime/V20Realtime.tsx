@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { spatialTierOf, type Account, type ActionCode, type CaseRec, type ClueRec, type TenantState } from "../types"
 import { useV20 } from "../store"
-import { matchDispatchRule } from "../matching"
+import { getWorkflowProfiles, matchDispatchRule } from "../matching"
 import { T, withAlpha, eventImage, Card, ImageGallery, AgentJudgment } from "../native"
 import { assetUrl, handleImgError } from "../ui"
 import {
@@ -278,7 +278,10 @@ function ClueRightDrawer({
   const auditOk = can(t, me?.id, "clue:audit")
   const directLoop = m.status === "MATCHED" && isLocalLoopPath(m.path)
   const canPickOrg = !handled && !directLoop && can(t, me?.id, "accept:dispatch")
-  const orgOptions = useMemo(() => t.orgs.filter(o => t.posts.some(p => p.orgId === o.id)), [t])
+  const orgOptions = useMemo(
+    () => t.orgs.filter(o => o.parentId !== null && !["科室", "社区", "一线班组"].includes(o.type)),
+    [t],
+  )
 
   // 演示特征：流动摊贩类线索在「当前相机」展示现场已自行消散态，其余相机线索展示持续发生中或最新画面
   const hasCamera = !!clue.camera
@@ -679,42 +682,26 @@ export default function V20Realtime() {
     }
   })
 
-  const live = myRole?.liveTabs ?? []
-  const hasUnitDisposeAccess =
-    can(t, me?.id, "dispose:return_accept") ||
-    can(t, me?.id, "dispose:void_apply") ||
-    can(t, me?.id, "dispose:escalate") ||
-    can(t, me?.id, "dispose:execute")
-
-  const visibleTabs = TAB_DEFS.filter(d => {
-    if (d.id === "recognition") return live.includes("recognition") || can(t, me?.id, "clue:audit")
-    if (d.id === "accept") return live.includes("accept") || can(t, me?.id, "accept:dispatch") || can(t, me?.id, "accept:review")
-    if (d.id === "dispose") return live.includes("dispose") && hasUnitDisposeAccess
-    if (d.id === "verify") {
-      return (
-        live.includes("verify") ||
-        can(t, me?.id, "verify:approve_close") ||
-        can(t, me?.id, "verify:self_check") ||
-        can(t, me?.id, "verify:apply_close") ||
-        can(t, me?.id, "verify:local_close") ||
-        can(t, me?.id, "verify:supplement") ||
-        can(t, me?.id, "verify:field_feedback")
-      )
-    }
-    if (d.id === "voidreview") return live.includes("voidreview") || can(t, me?.id, "verify:approve_void")
-    return false
-  })
-
-  const effTab: TopTab = visibleTabs.some(d => d.id === tab) ? tab : visibleTabs[0]?.id ?? "accept"
-  const activeIsRec = effTab === "recognition"
-  const districtWide = !!me && isOrgWide(t, me.orgId)
-
   const pendingClues = useMemo(() => t.clues.filter(c => c.status === "待审核").length, [t])
 
   const acceptTodos = useMemo(() => myTabTodoCases(t, me?.id, "accept"), [t, me?.id])
   const disposeTodos = useMemo(() => myTabTodoCases(t, me?.id, "dispose"), [t, me?.id])
   const verifyTodos = useMemo(() => myTabTodoCases(t, me?.id, "verify"), [t, me?.id])
   const voidTodos = useMemo(() => myTabTodoCases(t, me?.id, "voidreview"), [t, me?.id])
+
+  const live = myRole?.liveTabs ?? []
+  const mainWf = useMemo(() => getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0], [t])
+  const strictVoidOn = mainWf?.enableStrictVoid !== false
+
+  const visibleTabs = TAB_DEFS.filter(d => {
+    if (d.id === "voidreview" && !strictVoidOn && voidTodos.length === 0) return false
+    if (!myRole) return false
+    return live.includes(d.id)
+  })
+
+  const effTab: TopTab = visibleTabs.some(d => d.id === tab) ? tab : visibleTabs[0]?.id ?? "accept"
+  const activeIsRec = effTab === "recognition"
+  const districtWide = !!me && isOrgWide(t, me.orgId)
 
   const todosByTab: Record<RtTab, CaseRec[]> = {
     accept: acceptTodos,
@@ -728,7 +715,7 @@ export default function V20Realtime() {
 
   const claimInfo = useMemo(() => {
     if (effTab !== "accept" && effTab !== "verify" && effTab !== "voidreview") return null
-    const poolId = effTab === "accept" ? "accept" : effTab === "verify" ? "check" : "void"
+    const poolId: "accept" | "check" | "void" = effTab === "accept" ? "accept" : effTab === "verify" ? "check" : "void"
     const canClaim =
       effTab === "accept" ? can(t, me?.id, "accept:dispatch") :
       effTab === "verify" ? can(t, me?.id, "verify:approve_close") :

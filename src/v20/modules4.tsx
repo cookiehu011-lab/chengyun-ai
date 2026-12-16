@@ -5,6 +5,7 @@ import {
   useV20, naturalMs, effectiveMs, fmtDur,
   casesInScope, workbenchGuard, slaSummary, accountOrgLabel, isOrgWide,
 } from "./store"
+import { getWorkflowProfiles } from "./matching"
 import {
   Btn, Tag, Card, SectionTitle, Drawer, TextInput,
   Table, Td, ImgThumb, ImgViewer, PageHead, assetUrl, handleImgError, fmtTime,
@@ -439,7 +440,11 @@ function ArchiveDetailDrawer({
   const dispatchTime = dispatchTrace?.at ?? c.acceptClaimedAt ?? firstDisposeSla?.start
   const dispatchActor = dispatchTrace?.actorName || accountName(c.acceptorId) || (c.path === "小循环" ? "规则引擎" : "")
   const dispatchOrg = orgName(c.orgId)
-  const dispatchPost = postName(c.postId)
+  const dispatchTargetLabel = c.handlerId
+    ? `指定 ${accountName(c.handlerId)}`
+    : dispatchOrg
+      ? "单位动态认领池"
+      : ""
   const isNoDispatchBranch =
     c.closeKind === "自然消散" ||
     c.result === "INVALID" ||
@@ -605,7 +610,10 @@ function ArchiveDetailDrawer({
             background: "rgba(53,185,133,0.08)", border: "1px solid rgba(53,185,133,0.25)",
             fontSize: 12, color: "#35B985", fontWeight: 600,
           }}>
-            ✓ {localLabel}（属地自闭环）归档，单列统计，不计入区级考核分母。
+            ✓ {localLabel}归档，
+            {getWorkflowProfiles(t).find(w => w.loopPath === "小循环")?.kpiScope === "global_kpi"
+              ? "计入正式绩效考核。"
+              : "单列统计，不计入上级考核分母。"}
           </div>
         )}
         {c.result === "VOIDED" && c.voidReason && (
@@ -767,7 +775,7 @@ function ArchiveDetailDrawer({
             <div><span style={{ color: "var(--muted-foreground)" }}>来源渠道：</span>{c.sources[0]?.source ?? c.source}{c.sources.length > 1 ? `（合案 ${c.sources.length} 源）` : ""}</div>
             <div>
               <span style={{ color: "var(--muted-foreground)" }}>发生位置：</span>
-              <span>{c.locationDesc || "未登记具体位置"}</span>
+              <span>{c.locationDesc || c.camera || "未登记具体位置"}</span>
             </div>
             <div>
               <span style={{ color: "var(--muted-foreground)" }}>
@@ -860,7 +868,7 @@ function ArchiveDetailDrawer({
                   <div>
                     <span style={{ color: "var(--muted-foreground)" }}>承办单位：</span>
                     <b>{dispatchOrg || c.spatialUnit || "—"}</b>
-                    {dispatchPost && <span style={{ color: "var(--muted-foreground)" }}> · {dispatchPost}</span>}
+                    {dispatchTargetLabel && <span style={{ color: "var(--muted-foreground)" }}> · {dispatchTargetLabel}</span>}
                   </div>
                   <div style={{ color: "var(--muted-foreground)", fontSize: 12 }}>
                     {dispatchActor ? `经办人：${dispatchActor}` : "系统自动派发"}
@@ -1456,7 +1464,11 @@ function WorkbenchCasePanel({ c }: { c: CaseRec }) {
           background: "rgba(53,185,133,0.08)", border: "1px solid rgba(53,185,133,0.25)",
           fontSize: 11, color: "#35B985",
         }}>
-          ℹ {localLabel}（小循环），不计入区级立案考核分母。
+          ℹ {localLabel}（
+          {getWorkflowProfiles(t).find(w => w.loopPath === "小循环")?.kpiScope === "global_kpi"
+            ? "计入正式绩效考核"
+            : "不计入上级考核分母"}
+          ）
         </div>
       )}
     </div>

@@ -7,6 +7,7 @@ import AIStatisticsV2 from "./modules/AIStatisticsV2"
 import GovernanceConfigNative from "./modules/gc/GovernanceConfigNative"
 import { GcProvider, useGc } from "./modules/gc/store"
 import { V20Provider, useV20, agentPool, isOrgWide, can as v20Can, caseVisibleTo as v20Visible } from "./v20/store"
+import { resolveAccountRole } from "./v20/matching"
 import { spatialTierOf } from "./v20/types"
 import V20GovernanceApp from "./v20/mobile/GovernanceAppSimulator"
 import V20Config from "./v20/config"
@@ -149,7 +150,7 @@ export type ModuleId =
 
 // V1.3：AI 统计直接进入四类收敛版，不再保留七类切换与 ?v=2 入口。
 // 原型版本标识：随评审版本更新，展示在顶栏右侧（见 TopNav）
-const APP_VERSION = "V2.0（原型）"
+const APP_VERSION = "V2.0（兼容架构预览 Demo）"
 
 function Card({
   children,
@@ -19711,7 +19712,7 @@ function TopNav({
 
   const curTenantObj = v20Ctx.s.tenants[currentTenantId]
   const curAccObj = curTenantObj?.accounts.find((a) => a.id === webAccountId)
-  const curPostObj = curTenantObj?.posts.find((p) => p.id === curAccObj?.postId)
+  const curRoleObj = curTenantObj ? resolveAccountRole(curTenantObj, curAccObj) : undefined
   const curOrgObj = curTenantObj?.orgs.find((o) => o.id === curAccObj?.orgId)
   const shortTenant = (name?: string) => {
     if (!name) return "城指中心"
@@ -19919,11 +19920,11 @@ function TopNav({
 
           <span style={{ width: 1, height: 14, backgroundColor: T.border }} />
 
-          {/* 账号·岗位段 */}
+          {/* 账号·角色段 */}
           <button
             type="button"
             onClick={() => setOpenDrop((o) => (o === "account" ? null : "account"))}
-            title={curAccObj ? `${curAccObj.name} · ${curOrgObj?.name ?? ""} · ${curPostObj?.name ?? ""}` : "切换账号"}
+            title={curAccObj ? `${curAccObj.name} · ${curOrgObj?.name ?? ""} · ${curRoleObj?.name ?? ""}` : "切换账号"}
             style={{
               display: "flex",
               alignItems: "center",
@@ -19955,9 +19956,9 @@ function TopNav({
               {(curAccObj?.name ?? "用").slice(0, 1)}
             </span>
             <span style={{ fontSize: 11, fontWeight: 700 }}>{curAccObj?.name ?? "选择账号"}</span>
-            {curPostObj && (
-              <span style={{ fontSize: 10, color: T.textMuted, maxWidth: 54, overflow: "hidden", textOverflow: "ellipsis" }}>
-                · {curPostObj.name}
+            {curRoleObj && (
+              <span style={{ fontSize: 10, color: T.textMuted, maxWidth: 68, overflow: "hidden", textOverflow: "ellipsis" }}>
+                · {curRoleObj.name}
               </span>
             )}
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6 }}>
@@ -19984,12 +19985,24 @@ function TopNav({
               <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, padding: "4px 8px 6px" }}>切换演示租户场景</div>
               {Object.values(v20Ctx.s.tenants).map((tn) => {
                 const on = tn.meta.id === currentTenantId
-                const tplTag = tn.meta.id === "seetime" ? "SaaS超管" : tn.meta.template === "city" ? "城市治理" : tn.meta.template === "scenic" ? "智慧景区" : "轻量直派"
+                const custRec = v20Ctx.s.tenants["seetime"]?.customers?.find((c) => c.id === tn.meta.id)
+                const isDisabledCust = custRec?.status === "停用"
+                const tplTag = isDisabledCust
+                  ? "已停用"
+                  : tn.meta.id === "seetime"
+                    ? "SaaS超管"
+                    : tn.meta.template === "city"
+                      ? "城市治理"
+                      : tn.meta.template === "scenic"
+                        ? "智慧景区"
+                        : "轻量直派"
                 return (
                   <button
                     key={tn.meta.id}
                     type="button"
+                    disabled={isDisabledCust}
                     onClick={() => {
+                      if (isDisabledCust) return
                       onSwitchTenant(tn.meta.id)
                       setOpenDrop(null)
                     }}
@@ -20002,14 +20015,15 @@ function TopNav({
                       padding: "7px 9px",
                       borderRadius: 8,
                       border: "none",
-                      cursor: "pointer",
+                      cursor: isDisabledCust ? "not-allowed" : "pointer",
+                      opacity: isDisabledCust ? 0.45 : 1,
                       textAlign: "left",
                       backgroundColor: on ? "var(--nav-active-bg)" : "transparent",
                       color: on ? T.primary : T.text,
                     }}
                   >
                     <span style={{ fontSize: 12, fontWeight: on ? 700 : 500 }}>{tn.meta.name}</span>
-                    <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, backgroundColor: "var(--card-2)", color: T.textMuted, flexShrink: 0 }}>
+                    <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, backgroundColor: "var(--card-2)", color: isDisabledCust ? T.red : T.textMuted, flexShrink: 0 }}>
                       {tplTag}
                     </span>
                   </button>
@@ -20037,18 +20051,20 @@ function TopNav({
               }}
             >
               <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, padding: "4px 8px 6px" }}>
-                切换 Web 登录岗位账号（实时联动数据范围与动作权限）
+                切换登录账号
               </div>
               {curTenantObj.accounts.map((acc) => {
                 const on = acc.id === webAccountId
+                const isAccDisabled = acc.status === "停用"
                 const org = curTenantObj.orgs.find((o) => o.id === acc.orgId)
-                const post = curTenantObj.posts.find((p) => p.id === acc.postId)
-                const role = curTenantObj.roles.find((r) => r.id === post?.roleId)
+                const role = resolveAccountRole(curTenantObj, acc)
                 return (
                   <button
                     key={acc.id}
                     type="button"
+                    disabled={isAccDisabled}
                     onClick={() => {
+                      if (isAccDisabled) return
                       onSwitchWeb(acc.id)
                       setOpenDrop(null)
                     }}
@@ -20061,7 +20077,8 @@ function TopNav({
                       padding: "7px 9px",
                       borderRadius: 8,
                       border: "none",
-                      cursor: "pointer",
+                      cursor: isAccDisabled ? "not-allowed" : "pointer",
+                      opacity: isAccDisabled ? 0.45 : 1,
                       textAlign: "left",
                       backgroundColor: on ? "var(--nav-active-bg)" : "transparent",
                       color: on ? T.primary : T.text,
@@ -20071,14 +20088,9 @@ function TopNav({
                       <div style={{ fontSize: 12, fontWeight: on ? 700 : 600 }}>
                         {acc.name}
                         <span style={{ fontSize: 10.5, fontWeight: 400, color: T.textMuted, marginLeft: 6 }}>
-                          {org?.name ?? ""} · {post?.name ?? ""}
+                          {org?.name ?? ""}{role ? ` · ${role.name}` : ""}{isAccDisabled ? "（已停用）" : ""}
                         </span>
                       </div>
-                      {role && (
-                        <div style={{ fontSize: 10, color: T.textMuted, marginTop: 1 }}>
-                          角色：{role.name}
-                        </div>
-                      )}
                     </div>
                     {on && <span style={{ fontSize: 12, fontWeight: 700, color: T.primary, flexShrink: 0 }}>✓</span>}
                   </button>
@@ -20823,6 +20835,27 @@ function AppShell() {
     }).length
   }, [topCurrentT, topS.appAccountId])
 
+  const effectiveNavList = useMemo(() => {
+    if (topS.currentTenantId === "seetime") {
+      return navConfig.filter((n) => n.id === "config")
+    }
+    const custRec = topS.tenants["seetime"]?.customers?.find((c) => c.id === topS.currentTenantId)
+    const custMenus = custRec?.enabledMenus && custRec.enabledMenus.length > 0 ? new Set<string>(custRec.enabledMenus) : null
+    const roleMenus = v20.myRole?.menus ? new Set<string>(v20.myRole.menus) : null
+    return navConfig.filter((n) => {
+      if (!BUILTIN_MODULE_IDS.includes(n.id)) return true
+      if (custMenus && !custMenus.has(n.id)) return false
+      if (roleMenus && !roleMenus.has(n.id)) return false
+      return true
+    })
+  }, [navConfig, topS.currentTenantId, topS.tenants, v20.myRole])
+
+  useEffect(() => {
+    if (effectiveNavList.length > 0 && !effectiveNavList.some((n) => n.id === activeModule)) {
+      setActiveModule(effectiveNavList[0].id as ModuleId)
+    }
+  }, [effectiveNavList, activeModule])
+
   const mainRef = useRef<HTMLElement>(null)
   const mainContentRef = useRef<HTMLDivElement>(null)
   // 切换一级模块或切换租户时，自动复位页面及主容器横向滚动位置 scrollLeft = 0
@@ -20872,7 +20905,7 @@ function AppShell() {
           onToggleApp={() => topAct.toggleApp(!topS.appOpen)}
           onResetAll={() => topAct.resetAll()}
           // V1.3 兼容（可选，保留签名不崩）
-          navList={navConfig}
+          navList={effectiveNavList}
           identity={identity}
           onIdentityChange={setIdentity}
           onModuleChange={(id) => {

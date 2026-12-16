@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import { spatialTierOf, type CaseRec, type ClueRec } from "../types"
 import { useV20 } from "../store"
-import { matchDispatchRule, resolveReceivingPosts } from "../matching"
+import { getWorkflowProfiles, matchDispatchRule, resolveDynamicUnitPool } from "../matching"
 import {
   T, withAlpha, Card, AgentJudgment, eventImage,
 } from "../native"
@@ -101,38 +101,43 @@ export default function AcceptDetail({
     [t, c.source, effectiveType, c.spatialUnit],
   )
 
-  /* 可选承办单位：包含所有具备一线处置或单位统筹角色岗位的业务组织（不限定死必须是一线处置岗！） */
+  const mainWf = useMemo(
+    () => getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0],
+    [t],
+  )
+
+  /* 可选承办单位：展示全部主责承办组织（街道/片区、委办局、景区职能部门；下辖社区/班组归入上级单位池） */
   const candidateOrgs = useMemo(() => {
-    return t.orgs.filter(o => {
-      const res = resolveReceivingPosts(t, o.id)
-      return res.candidates.length > 0 && o.type !== "科室" && o.parentId !== null
-    })
+    return t.orgs.filter(o => o.parentId !== null && o.type !== "科室" && o.type !== "社区" && o.type !== "一线班组")
   }, [t])
 
-  // 兼容江宁单层直属单位场景（若过滤后为空则放开所有含承接岗的组织）
+  // 兼容单层直属单位场景
   const orgs = useMemo(() => {
     if (candidateOrgs.length > 0) return candidateOrgs
-    return t.orgs.filter(o => resolveReceivingPosts(t, o.id).candidates.length > 0)
+    return t.orgs.filter(o => o.parentId !== null)
   }, [candidateOrgs, t])
 
-  const defaultOrg = m.status === "MATCHED" && m.org !== "manual" ? m.org : ""
+  const defaultOrg = m.org && m.org !== "manual" ? m.org : ""
   const [orgId, setOrgId] = useState(defaultOrg)
 
   useEffect(() => {
     setOrgId(defaultOrg)
   }, [defaultOrg])
 
-  /* ── 承接岗位三级漏斗实时解析 ── */
-  const postRes = useMemo(
-    () => resolveReceivingPosts(t, orgId, effectiveType, c.spatialUnit),
+  /* ── 第 2 级：单位动态认领池与可选指定具体处置人 ── */
+  const unitPool = useMemo(
+    () => resolveDynamicUnitPool(t, orgId, effectiveType, c.spatialUnit),
     [t, orgId, effectiveType, c.spatialUnit],
   )
-  const [selectedPostId, setSelectedPostId] = useState<string>("")
+  const [selectedHandlerId, setSelectedHandlerId] = useState<string>("")
   useEffect(() => {
-    setSelectedPostId(postRes.defaultPost?.postId ?? "")
-  }, [postRes.defaultPost?.postId, orgId])
-
-  const activePostCand = postRes.candidates.find(p => p.postId === selectedPostId) ?? postRes.defaultPost
+    // 轻量单级直派客户若该单位仅 1 名处置人可默认预填，城市/景区默认保持「不指定（进单位动态认领池）」
+    if (t.meta.template === "light" && unitPool.eligibleWorkers.length === 1) {
+      setSelectedHandlerId(unitPool.eligibleWorkers[0].id)
+    } else {
+      setSelectedHandlerId("")
+    }
+  }, [orgId, t.meta.template, unitPool.eligibleWorkers.length])
 
   /* 左栏视图模式与右栏子面板状态（新增 "duty" 转值班长复核确认面板！） */
   const [mediaMode, setMediaMode] = useState<MediaMode>("photo")
@@ -245,17 +250,18 @@ export default function AcceptDetail({
   }
 
   const handleConfirmDispatch = () => {
-    if (!orgId) return
+    if (!orgId || unitPool.totalEnabledInSubtree === 0) return
     const orgLabel = selectedOrgObj?.name ?? orgId
-    const postLabel = activePostCand?.postName ?? "默认承接岗"
+    const chosenWorker = selectedHandlerId ? unitPool.eligibleWorkers.find(w => w.id === selectedHandlerId) : undefined
+    const targetDesc = chosenWorker ? `${orgLabel} · ${chosenWorker.name}` : orgLabel
     act.dispatchCase(c.id, orgId, {
       level: updLevel,
       locationDesc: updLoc,
       minor: updMinor,
       note: dispatchNote.trim() || undefined,
-      postId: activePostCand?.postId,
+      handlerId: chosenWorker?.id,
     })
-    onActionDone?.(`案件 #${c.id} 已立案派发至「${orgLabel} · ${postLabel}」`)
+    onActionDone?.(`案件 #${c.id} 已立案派发至「${targetDesc}」`)
   }
 
   const canReleaseCurrent = c.subStage === "ACCEPT_HANDLING" && c.acceptorId === meId && !c.isReflow
@@ -894,24 +900,51 @@ export default function AcceptDetail({
                 本案正在等待值班长复核，复核完成后将自动回流原受理人列表。
               </div>
             )
-          ) : c.subStage === "ACCEPT_POOL" ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ padding: 12, borderRadius: 8, border: `1px solid ${T.border}`, backgroundColor: T.card2, fontSize: 12, color: T.textSub, lineHeight: 1.6 }}>
-                本案当前在待受理池中尚未领取。请先点击领取待办后再核定派发。
-              </div>
-              {can(t, meId, "accept:dispatch") && (
-                <button type="button" style={solidBtn(T.primary, true)} onClick={() => act.claimAcceptBatch()}>
-                  🃏 领取待办
-                </button>
-              )}
-            </div>
-          ) : !can(t, meId, "accept:dispatch") ? (
-            <div style={{ padding: 12, borderRadius: 8, border: `1px solid ${T.border}`, backgroundColor: T.card2, fontSize: 12, color: T.textSub, lineHeight: 1.6 }}>
-              当前环节由 {handlerLabel(t, c)} 办理，您的角色为只读查阅视图。
-            </div>
           ) : (
-            /* ── ACCEPT_HANDLING：一屏核改 + 承办单位→承接岗位智能匹配 + 底部裁定 ── */
+            /* ── ACCEPT_HANDLING / 预览视图：一屏核改 + 承办单位→指定处置人两级级联 + 底部裁定 ── */
             <>
+              {(c.subStage === "ACCEPT_POOL" || !can(t, meId, "accept:dispatch")) && (
+                <div
+                  style={{
+                    padding: "9px 11px", borderRadius: 8,
+                    border: `1px solid ${withAlpha(T.primary, 0.30)}`,
+                    backgroundColor: withAlpha(T.primary, 0.06),
+                    display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.5 }}>
+                    {c.subStage === "ACCEPT_POOL"
+                      ? "本单当前在待受理池中（下方可直接预览两级派单设计）"
+                      : "当前为管理员界面预览视图（可切换受理坐席实操派单）"}
+                  </span>
+                  {c.subStage === "ACCEPT_POOL" && can(t, meId, "accept:dispatch") ? (
+                    <button
+                      type="button"
+                      onClick={() => act.claimAcceptBatch()}
+                      style={{
+                        padding: "4px 10px", borderRadius: 6, border: "none",
+                        backgroundColor: T.primary, color: "#fff", fontSize: 11.5, fontWeight: 700, cursor: "pointer",
+                      }}
+                    >
+                      🃏 领取待办实操
+                    </button>
+                  ) : !can(t, meId, "accept:dispatch") ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const acc = t.accounts.find(a => a.status === "启用" && can(t, a.id, "accept:dispatch"))
+                        if (acc) act.switchWeb(acc.id)
+                      }}
+                      style={{
+                        padding: "4px 10px", borderRadius: 6, border: "none",
+                        backgroundColor: T.primary, color: "#fff", fontSize: 11.5, fontWeight: 700, cursor: "pointer",
+                      }}
+                    >
+                      切至受理坐席实操 ›
+                    </button>
+                  ) : null}
+                </div>
+              )}
               <div
                 style={{
                   padding: "11px 12px", borderRadius: 10, border: `1px solid ${T.border}`,
@@ -944,7 +977,7 @@ export default function AcceptDetail({
                     </div>
                     <Select
                       value={updLevel}
-                      onChange={v => setUpdLevel(v as CaseRec["level"])}
+                      onChange={(v: string) => setUpdLevel(v as CaseRec["level"])}
                       options={[
                         { value: "一般", label: "一般" },
                         { value: "较重", label: "较重" },
@@ -1002,62 +1035,49 @@ export default function AcceptDetail({
                     style={{ width: "100%" }}
                   />
 
-                  {/* 默认承接岗位/角色解析结果与职责越界防呆提示 / 跨辖区柔和提示 */}
+                  {/* 第 2 级级联：指定处置人（选填） */}
                   {orgId && (
-                    postRes.mismatchWarning ? (
-                      <div
-                        style={{
-                          marginTop: 6, padding: "6px 9px", borderRadius: 7, fontSize: 11, lineHeight: 1.5,
-                          backgroundColor: withAlpha(T.amber, 0.10), border: `1px solid ${withAlpha(T.amber, 0.35)}`, color: T.amber, fontWeight: 600,
-                        }}
-                      >
-                        ⚠️ {postRes.mismatchWarning}
+                    <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: T.text }}>
+                          指定处置人 <span style={{ fontWeight: 500, color: T.textMuted }}>（选填）</span>
+                        </span>
+                        {unitPool.eligibleWorkers.length === 0 && unitPool.managers.length === 0 && (
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: T.amber }}>
+                            暂无启用人员
+                          </span>
+                        )}
                       </div>
-                    ) : activePostCand ? (
-                      <>
+                      <Select
+                        value={selectedHandlerId}
+                        onChange={setSelectedHandlerId}
+                        options={[
+                          {
+                            value: "",
+                            label: "不指定",
+                          },
+                          ...unitPool.eligibleWorkers.map(w => {
+                            const wOrg = t.orgs.find(o => o.id === w.orgId)?.name ?? ""
+                            return {
+                              value: w.id,
+                              label: `${w.name}${wOrg ? `（${wOrg}）` : ""}`,
+                            }
+                          }),
+                        ]}
+                        style={{ width: "100%" }}
+                      />
+
+                      {unitPool.mismatchWarning && (
                         <div
                           style={{
-                            marginTop: 6, padding: "6px 9px", borderRadius: 7, fontSize: 11,
-                            backgroundColor: withAlpha(T.primary, 0.06), border: `1px solid ${withAlpha(T.primary, 0.18)}`,
-                            display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap",
+                            padding: "6px 9px", borderRadius: 7, fontSize: 11, lineHeight: 1.5,
+                            backgroundColor: withAlpha(T.amber, 0.10), border: `1px solid ${withAlpha(T.amber, 0.35)}`, color: T.amber, fontWeight: 600,
                           }}
                         >
-                          <span style={{ color: T.textSub }}>
-                            默认承接：<b style={{ color: T.text }}>{activePostCand.postName}</b>
-                            <span style={{ color: T.textMuted }}>（{activePostCand.roleName} · {activePostCand.tier === "exec" ? "一线作业接单" : "单位统筹接单"}）</span>
-                          </span>
-                          {postRes.candidates.length > 1 && (
-                            <select
-                              value={selectedPostId}
-                              onChange={e => setSelectedPostId(e.target.value)}
-                              title="该单位存在多个合格承接岗位，可按需微调"
-                              style={{
-                                height: 22, fontSize: 10.5, borderRadius: 5, border: `1px solid ${T.border}`,
-                                backgroundColor: T.card, color: T.primary, fontWeight: 700, padding: "0 4px", cursor: "pointer",
-                              }}
-                            >
-                              {postRes.candidates.map(cand => (
-                                <option key={cand.postId} value={cand.postId}>
-                                  切换：{cand.postName}（{cand.roleName}）
-                                </option>
-                              ))}
-                            </select>
-                          )}
+                          ⚠️ {unitPool.mismatchWarning}
                         </div>
-                        {postRes.crossAreaNotice && (
-                          <div
-                            style={{
-                              marginTop: 6, padding: "6px 9px", borderRadius: 7, fontSize: 11, lineHeight: 1.5,
-                              backgroundColor: withAlpha(T.primary, 0.05), border: `1px solid ${withAlpha(T.primary, 0.24)}`,
-                              color: T.textSub, fontWeight: 500, display: "flex", alignItems: "flex-start", gap: 6,
-                            }}
-                          >
-                            <span style={{ color: T.primary, fontWeight: 800, flexShrink: 0 }}>ℹ</span>
-                            <span>{postRes.crossAreaNotice}</span>
-                          </div>
-                        )}
-                      </>
-                    ) : null
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -1065,7 +1085,7 @@ export default function AcceptDetail({
                   <input
                     value={dispatchNote}
                     onChange={e => setDispatchNote(e.target.value)}
-                    placeholder={postRes.crossAreaNotice ? "跨辖区改派备注 / 现场处置提示（建议填写）…" : "派发批注 / 现场处置提示（选填）…"}
+                    placeholder="派发批注 / 现场处置提示（选填）…"
                     style={{ ...inputStyle, height: 30, fontSize: 11.5 }}
                   />
                 </div>
@@ -1156,8 +1176,8 @@ export default function AcceptDetail({
                   <>
                     <button
                       type="button"
-                      style={solidBtn(T.primary, !!orgId && !postRes.mismatchWarning)}
-                      disabled={!orgId || !!postRes.mismatchWarning}
+                      style={solidBtn(T.primary, !!orgId && unitPool.totalEnabledInSubtree > 0 && c.subStage === "ACCEPT_HANDLING" && can(t, meId, "accept:dispatch"))}
+                      disabled={!orgId || unitPool.totalEnabledInSubtree === 0 || c.subStage !== "ACCEPT_HANDLING" || !can(t, meId, "accept:dispatch")}
                       onClick={handleConfirmDispatch}
                     >
                       ✓ 确认立案并派发（推送至治理 App 处置）
@@ -1178,7 +1198,7 @@ export default function AcceptDetail({
                       <button type="button" style={subActionBtn(T.green)} onClick={() => setPanel("natural")}>自然消散结案</button>
                       <button type="button" style={subActionBtn(T.red)} onClick={() => setPanel("invalid")}>不予立案</button>
                       <button type="button" style={subActionBtn(T.amber)} onClick={() => setPanel("void")}>申请作废</button>
-                      {tenantHasAction(t, "accept:review") && (
+                      {Boolean(mainWf?.enableDutyReview) && tenantHasAction(t, "accept:review") && (
                         <button type="button" style={subActionBtn(T.primary)} onClick={() => setPanel("duty")}>转值班长复核</button>
                       )}
                     </div>

@@ -1,6 +1,272 @@
 // V2.0 派发规则演算：来源 × 事件(小类 > 大类 > 全部事件) × 空间(具体街道/片区 > 全区域 > 不限)
 // 支持单条规则多选大类/小类（Rule.events），并支持 org = "auto_spatial"（按事件空间自动匹配属地街道/片区）。
-import type { EventRef, MatchResult, OrgNode, Post, Rule, TenantState } from "./types"
+import type { Account, ActionCode, EventRef, LoopPath, MatchResult, OrgNode, Post, RoleDef, RoutingGates, Rule, StdRow, TenantState, WorkflowProfile } from "./types"
+
+/** 兼容解析账号绑定的角色（优先读取账号直接绑定的 roleId，兼容旧种子 postId） */
+export function resolveAccountRole(t: TenantState, acc?: Account): RoleDef | undefined {
+  if (!acc) return undefined
+  if (acc.roleId) return t.roles.find(r => r.id === acc.roleId)
+  const post = acc.postId ? t.posts.find(p => p.id === acc.postId) : undefined
+  return post ? t.roles.find(r => r.id === post.roleId) : undefined
+}
+
+/** 解析账号可选的事件收缩范围（未设或空表示全部事件） */
+export function resolveAccountEvents(t: TenantState, acc?: Account): EventRef[] {
+  if (!acc) return []
+  if (acc.allowedEvents && acc.allowedEvents.length > 0) return acc.allowedEvents
+  const post = acc.postId ? t.posts.find(p => p.id === acc.postId) : undefined
+  return post?.events ?? []
+}
+
+/** 解析账号可选的空间收缩范围（未设或空表示继承所属组织辖区） */
+export function resolveAccountAreas(t: TenantState, acc?: Account): string[] {
+  if (!acc) return []
+  if (acc.allowedAreas && acc.allowedAreas.length > 0) return acc.allowedAreas
+  const post = acc.postId ? t.posts.find(p => p.id === acc.postId) : undefined
+  return post?.areas ?? []
+}
+
+export function accountCoversEvent(t: TenantState, acc: Account, type?: { category: string; major: string; minor: string }): boolean {
+  if (!type) return true
+  const evs = resolveAccountEvents(t, acc)
+  if (evs.length === 0) return true
+  return evs.some(e => eventMatch(e, type.category, type.major, type.minor))
+}
+
+export function accountCoversArea(t: TenantState, acc: Account, spatialUnit?: string): boolean {
+  if (t.meta.hasSubArea === false || !spatialUnit) return true
+  const areas = resolveAccountAreas(t, acc)
+  if (areas.length === 0) return true
+  return areas.includes("不限") || areas.includes(t.meta.rootArea) || areas.includes(spatialUnit)
+}
+
+/** 获取租户当前生效的三积木处置流程卡列表（若未初始化则按行业模板生成标准默认项） */
+export function getWorkflowProfiles(t: TenantState): WorkflowProfile[] {
+  if (t.workflows && t.workflows.length > 0) return t.workflows
+  if (t.meta.template === "scenic") {
+    return [
+      {
+        id: "wf-scenic-fast",
+        name: "部门日常快处",
+        loopPath: "小循环",
+        entryMode: "auto_dispatch",
+        verifyLevel: "local_single",
+        kpiScope: "global_kpi",
+        enabled: true,
+      },
+      {
+        id: "wf-scenic-center",
+        name: "中心重点督办",
+        loopPath: "大循环",
+        entryMode: "center_accept",
+        enableDutyReview: false,
+        verifyLevel: "center_single",
+        enableFieldCheck: false,
+        enableStrictVoid: false,
+        kpiScope: "global_kpi",
+        enabled: true,
+      },
+      {
+        id: "wf-scenic-zero",
+        name: "保洁即处即结（旺季预留）",
+        loopPath: "小循环",
+        entryMode: "auto_dispatch",
+        verifyLevel: "zero",
+        kpiScope: "global_kpi",
+        enabled: false,
+      },
+    ]
+  }
+  if (t.meta.template === "light") {
+    return [
+      {
+        id: "wf-light-center",
+        name: "标准中心办理",
+        loopPath: "大循环",
+        entryMode: "center_accept",
+        enableDutyReview: false,
+        verifyLevel: "center_single",
+        enableFieldCheck: false,
+        enableStrictVoid: false,
+        kpiScope: "global_kpi",
+        enabled: true,
+      },
+    ]
+  }
+  return [
+    {
+      id: "wf-city-big",
+      name: "区级大循环",
+      loopPath: "大循环",
+      entryMode: "center_accept",
+      enableDutyReview: true,
+      verifyLevel: "two_stage_strict",
+      enableFieldCheck: true,
+      enableStrictVoid: true,
+      kpiScope: "global_kpi",
+      enabled: true,
+    },
+    {
+      id: "wf-city-small",
+      name: "街道小循环",
+      loopPath: "小循环",
+      entryMode: "auto_dispatch",
+      verifyLevel: "local_single",
+      kpiScope: "local_only",
+      enabled: true,
+    },
+  ]
+}
+
+/** 根据当前已启用的三积木流程，计算角色编辑页需要展示的原子动作编码集合（动态藏废项） */
+export function visibleActionCodesForTenant(t: TenantState): Set<ActionCode> {
+  const wfs = getWorkflowProfiles(t).filter(w => w.enabled)
+  const set = new Set<ActionCode>(["clue:audit", "dispose:execute"])
+  const hasCenterAccept = wfs.some(w => w.entryMode === "center_accept") || wfs.length === 0
+  if (hasCenterAccept) set.add("accept:dispatch")
+  if (wfs.some(w => w.enableDutyReview)) set.add("accept:review")
+  if (wfs.some(w => w.verifyLevel === "two_stage_strict")) {
+    set.add("verify:self_check")
+    set.add("verify:apply_close")
+    set.add("verify:supplement")
+  }
+  if (wfs.some(w => w.verifyLevel === "center_single" || w.verifyLevel === "two_stage_strict")) {
+    set.add("verify:approve_close")
+    set.add("dispose:return_accept")
+  }
+  if (wfs.some(w => w.enableFieldCheck) || t.roles.some(r => r.actions.includes("verify:field_feedback"))) {
+    set.add("verify:field_feedback")
+  }
+  if (wfs.some(w => w.enableStrictVoid)) {
+    set.add("accept:void_apply")
+    set.add("dispose:void_apply")
+    set.add("verify:approve_void")
+  }
+  if (wfs.some(w => w.loopPath === "小循环" || w.verifyLevel === "local_single")) {
+    set.add("verify:local_close")
+    set.add("dispose:escalate")
+    set.add("app:warn_dispatch")
+  }
+  return set
+}
+
+/** 获取租户两道全局确定性 AND 分流门控（enabledFastLoopAreas 统一存储已开通快处的承办单位名称，兼容属地街道/片区与委办局/职能部门） */
+export function getRoutingGates(t: TenantState): RoutingGates {
+  const deptNames = t.orgs
+    .filter(o => o.parentId !== null && o.type !== "社区" && o.type !== "一线班组" && o.type !== "科室")
+    .map(o => o.name)
+  if (t.routingGates) {
+    if (t.routingGates.enabledFastLoopAreas.includes(t.meta.rootArea)) {
+      return {
+        ...t.routingGates,
+        enabledFastLoopAreas: deptNames,
+      }
+    }
+    return t.routingGates
+  }
+  if (t.meta.template === "scenic") {
+    return {
+      forceCenterSources: ["游客投诉上报", "监督员上报"],
+      enabledFastLoopAreas: deptNames,
+    }
+  }
+  if (t.meta.template === "light") {
+    return {
+      forceCenterSources: ["监督员上报", "群众上报", "消防上报"],
+      enabledFastLoopAreas: [],
+    }
+  }
+  // 从现有小循环规则反推已开通小循环的试点单位（如永外街道）
+  const fastAreas = Array.from(
+    new Set(
+      t.rules
+        .filter(r => r.path === "小循环" && r.area && r.area !== "不限" && r.area !== t.meta.rootArea)
+        .map(r => r.area),
+    ),
+  )
+  return {
+    forceCenterSources: ["监督员上报", "群众上报", "消防上报", "专项点位"],
+    enabledFastLoopAreas: fastAreas.length > 0 ? fastAreas : ["永外街道"],
+  }
+}
+
+/** 获取某条事件标准的默认办理路径与默认责任归属（若未显式设置则从存量规则智能推导） */
+export function resolveStdRouting(t: TenantState, std: StdRow): { defaultPath: LoopPath; defaultOrgSpec: string } {
+  if (std.defaultPath && std.defaultOrgSpec) {
+    return { defaultPath: std.defaultPath, defaultOrgSpec: std.defaultOrgSpec }
+  }
+  // 从现有规则推导
+  const hitSmall = t.rules.find(r => r.path === "小循环" && ruleEventsOf(r).some(e => eventMatch(e, std.category, std.major, std.minor)))
+  const hitAny = t.rules.find(r => ruleEventsOf(r).some(e => eventMatch(e, std.category, std.major, std.minor)))
+  if (t.meta.template === "scenic") {
+    const defaultOrg = hitSmall?.org ?? hitAny?.org ?? (t.orgs.find(o => o.parentId !== null)?.id ?? "manual")
+    const isMajorHazard = std.minor.includes("护栏") || std.minor.includes("消防") || std.minor.includes("投诉")
+    return {
+      defaultPath: std.defaultPath ?? (hitSmall ? "小循环" : isMajorHazard ? "大循环" : "小循环"),
+      defaultOrgSpec: std.defaultOrgSpec ?? defaultOrg,
+    }
+  }
+  if (t.meta.template === "light") {
+    return {
+      defaultPath: std.defaultPath ?? "大循环",
+      defaultOrgSpec: std.defaultOrgSpec ?? (hitAny?.org ?? "auto_spatial"),
+    }
+  }
+  const isSeriousOrDept = std.minor.includes("消防") || std.minor.includes("渣土") || std.minor.includes("违建")
+  return {
+    defaultPath: std.defaultPath ?? (hitSmall && !isSeriousOrDept ? "小循环" : "大循环"),
+    defaultOrgSpec: std.defaultOrgSpec ?? (hitSmall?.org ?? hitAny?.org ?? "auto_spatial"),
+  }
+}
+
+/** 单位动态认领池实时计算（替代原三级岗位漏斗）：目标组织子树 ∩ 启用账号 ∩ 角色含处置权限 ∩ 事件与空间收缩范围 */
+export interface DynamicUnitPoolResult {
+  eligibleWorkers: Account[]
+  managers: Account[]
+  allUnitWorkers: Account[]
+  totalEnabledInSubtree: number
+  mismatchWarning?: string
+}
+
+export function resolveDynamicUnitPool(
+  t: TenantState,
+  orgId: string,
+  type?: { category: string; major: string; minor: string },
+  spatialUnit?: string,
+): DynamicUnitPoolResult {
+  if (!orgId || orgId === "manual") {
+    return { eligibleWorkers: [], managers: [], allUnitWorkers: [], totalEnabledInSubtree: 0 }
+  }
+  const org = t.orgs.find(o => o.id === orgId)
+  const tree = orgSubtree(t.orgs, orgId)
+  const inTreeEnabled = t.accounts.filter(a => a.status === "启用" && tree.has(a.orgId))
+  const allUnitWorkers = inTreeEnabled.filter(a => resolveAccountRole(t, a)?.actions.includes("dispose:execute"))
+  const eligibleWorkers = allUnitWorkers.filter(
+    a => accountCoversEvent(t, a, type) && accountCoversArea(t, a, spatialUnit),
+  )
+  const managers = inTreeEnabled.filter(a => {
+    const acts = resolveAccountRole(t, a)?.actions ?? []
+    return (
+      acts.includes("verify:local_close") ||
+      acts.includes("verify:apply_close") ||
+      acts.includes("dispose:return_accept") ||
+      acts.includes("verify:self_check")
+    )
+  })
+  let mismatchWarning: string | undefined
+  if (inTreeEnabled.length === 0) {
+    mismatchWarning = `「${org?.name ?? "所选单位"}」及其下属组织暂无启用账号，请先补齐人员账号后再派发。`
+  } else if (allUnitWorkers.length > 0 && eligibleWorkers.length === 0 && type) {
+    mismatchWarning = `「${org?.name ?? "所选单位"}」下属处置账号的事件/空间范围未覆盖当前「${type.minor}」，请核实承办单位。`
+  }
+  return {
+    eligibleWorkers,
+    managers,
+    allUnitWorkers,
+    totalEnabledInSubtree: inTreeEnabled.length,
+    mismatchWarning,
+  }
+}
 
 /** 获取规则关联的全部事件引用（兼容旧单值 event 与新多选 events） */
 export function ruleEventsOf(r: Rule): EventRef[] {
@@ -96,6 +362,97 @@ export function matchDispatchRule(
   type: { category: string; major: string; minor: string },
   spatialUnit: string,
 ): MatchResult {
+  const std = t.stds.find(s => s.status === "启用" && s.minor === type.minor)
+  const gates = getRoutingGates(t)
+  const wfs = getWorkflowProfiles(t).filter(w => w.enabled)
+  const hasFastWf = wfs.some(w => w.loopPath === "小循环")
+
+  // 1. 优先匹配高优先级「特殊区域 / 特定来源例外规则」（对应底层 event_dispatch_rule 精确匹配 > 全局默认基线）
+  const overrideHits: { r: Rule; score: number; matchedRef?: EventRef }[] = []
+  for (const r of t.rules) {
+    const isSpecificSource = r.source !== "不限来源"
+    const isSpecificArea = r.area !== "不限" && r.area !== t.meta.rootArea
+    if (!isSpecificSource && !isSpecificArea) continue
+    if (isSpecificSource && r.source !== source) continue
+    if (t.meta.hasSubArea !== false && isSpecificArea && r.area !== spatialUnit) continue
+    const em = ruleEventMatchPriority(r, type)
+    if (!em.hit) continue
+    // 优先级：指定区域+指定来源(30) > 指定区域(20) > 指定来源(10)
+    const specificity = (isSpecificArea ? 20 : 0) + (isSpecificSource ? 10 : 0)
+    overrideHits.push({ r, score: specificity * 10 + em.priority, matchedRef: em.matchedRef })
+  }
+  if (overrideHits.length > 0) {
+    overrideHits.sort((a, b) => b.score - a.score)
+    const { r, matchedRef } = overrideHits[0]
+    const resolvedOrg = resolveRuleOrg(t, r.org, spatialUnit)
+    const orgText = resolvedOrg === "manual"
+      ? "待中心人工定责"
+      : (t.orgs.find(o => o.id === resolvedOrg)?.name ?? "—")
+    const pool = resolvedOrg !== "manual" ? resolveDynamicUnitPool(t, resolvedOrg, type, spatialUnit) : undefined
+    const poolLabel = pool
+      ? (pool.eligibleWorkers.length > 0 ? `单位动态认领池（${pool.eligibleWorkers.length}人可领）` : pool.managers.length > 0 ? "单位主管内部指派" : "待补充人员")
+      : "中心受理核定"
+    const effectivePath: LoopPath = r.path === "小循环" && hasFastWf && resolvedOrg !== "manual" ? "小循环" : "大循环"
+    const evText = matchedRef ? eventLabel(matchedRef) : ruleEventsLabel(r)
+    return {
+      status: resolvedOrg === "manual" ? "UNMATCHED" : "MATCHED",
+      path: effectivePath,
+      org: resolvedOrg,
+      post: poolLabel,
+      ruleId: r.id,
+      ruleSummary: `命中例外规则：${r.source} × ${evText} × ${r.area} → ${orgText}（${effectivePath === "小循环" ? "快速直派" : "中心受理"}）`,
+    }
+  }
+
+  // 2. 匹配「事件全局默认规则（ALL + ALL 基线） + 快速办理全局 AND 门控」
+  if (std) {
+    const { defaultPath, defaultOrgSpec } = resolveStdRouting(t, std)
+    const resolvedOrg = resolveRuleOrg(t, defaultOrgSpec, spatialUnit)
+    const orgText = resolvedOrg === "manual"
+      ? "待中心人工定责"
+      : (t.orgs.find(o => o.id === resolvedOrg)?.name ?? "—")
+    const pool = resolvedOrg !== "manual" ? resolveDynamicUnitPool(t, resolvedOrg, type, spatialUnit) : undefined
+    const poolLabel = pool
+      ? (pool.eligibleWorkers.length > 0 ? `单位动态认领池（${pool.eligibleWorkers.length}人可领）` : pool.managers.length > 0 ? "单位主管内部指派" : "待补充人员")
+      : "中心受理核定"
+
+    const isForcedCenterSource = gates.forceCenterSources.includes(source)
+    // 统一按解析出的目标承办单位（兼容属地街道/片区、委办局及景区职能部门）判断是否已开通快速办理
+    const isOrgFastEnabled =
+      resolvedOrg !== "manual" &&
+      (gates.enabledFastLoopAreas.includes(orgText) ||
+        (t.meta.hasSubArea !== false && gates.enabledFastLoopAreas.includes(spatialUnit)))
+
+    if (hasFastWf && defaultPath === "小循环" && isOrgFastEnabled && !isForcedCenterSource && resolvedOrg !== "manual") {
+      return {
+        status: "MATCHED",
+        path: "小循环",
+        org: resolvedOrg,
+        post: poolLabel,
+        ruleId: std.id,
+        ruleSummary: `确定性分流：事件「${type.minor}」允许直派 ∧ 承办单位「${orgText}」已开通快处 ∧ 允许来源 → 直派 ${orgText}`,
+      }
+    }
+
+    const fallbackReason = !hasFastWf || defaultPath === "大循环"
+      ? `事件「${type.minor}」设为仅中心受理`
+      : isForcedCenterSource
+        ? `来源「${source}」未开启直派`
+        : !isOrgFastEnabled
+          ? `目标承办单位「${orgText}」未开通快速办理，自动转为中心受理`
+          : "需人工核定唯一责任单位"
+
+    return {
+      status: resolvedOrg === "manual" ? "UNMATCHED" : "MATCHED",
+      path: "大循环",
+      org: resolvedOrg,
+      post: poolLabel,
+      ruleId: std.id,
+      ruleSummary: `${fallbackReason} → 进中心待受理（推荐承办：${orgText}）`,
+    }
+  }
+
+  // 2. 兜底兼容存量例外规则表
   const hits: { r: Rule; score: number; matchedRef?: EventRef }[] = []
   for (const r of t.rules) {
     if (r.source !== source && r.source !== "不限来源") continue
