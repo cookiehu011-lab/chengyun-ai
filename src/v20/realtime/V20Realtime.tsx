@@ -38,10 +38,11 @@ const SEARCH_PH: Record<TopTab, string> = {
   voidreview: "搜索待审作废案号 / 类型 / 位置",
 }
 
-const CASE_COLS = "96px 60px minmax(104px,1.1fr) 42px minmax(106px,1fr) minmax(72px,0.75fr) 86px 104px 98px minmax(96px,0.9fr) 96px"
-const CASE_COLS_COMPACT = "94px 56px minmax(98px,1.1fr) 42px minmax(74px,0.8fr) 88px 104px 96px minmax(96px,0.95fr) 92px"
-const CLUE_COLS = "92px 108px minmax(104px,1fr) 70px minmax(120px,1.2fr) 76px minmax(110px,1.1fr) 82px 74px"
-const CLUE_COLS_NARROW = "88px minmax(98px,1fr) 64px minmax(112px,1.2fr) 78px 68px"
+// 统一列布局：全部页签第 1 列为「现场图 / 事件编号」，第 2 列为「发现时间」，「位置」单独成列；删除独立的「认领倒计时」列，已领单倒计时以轻量胶囊置行右上角
+const CASE_COLS_ACCEPT = "minmax(210px,1.2fr) 108px 60px minmax(118px,0.9fr) minmax(186px,1.25fr) minmax(134px,0.9fr) minmax(118px,0.8fr) minmax(150px,1fr) 96px"
+const CASE_COLS_WORK = "minmax(204px,1.15fr) 104px 56px minmax(112px,0.85fr) minmax(170px,1.15fr) minmax(104px,0.75fr) minmax(128px,0.88fr) minmax(114px,0.78fr) minmax(144px,0.95fr) 92px"
+const CLUE_COLS = "minmax(188px,1.1fr) 104px minmax(112px,0.9fr) minmax(170px,1.3fr) minmax(124px,0.95fr) 92px 80px"
+const CLUE_COLS_NARROW = "minmax(160px,1.15fr) 94px minmax(98px,0.9fr) minmax(126px,1.2fr) 82px 68px"
 
 const LEVEL_RGB: Record<CaseRec["level"], string> = {
   严重: T.redRGB,
@@ -624,6 +625,17 @@ export default function V20Realtime() {
   const [clueFilter, setClueFilter] = useState<"all" | "待审核" | "有效" | "无效">("all")
   const [clueId, setClueId] = useState<string | null>(null)
   const [aiTier, setAiTier] = useState<"all" | "high" | "manual">("all")
+  // 全量识别平铺 4 列查询条件
+  const [recType, setRecType] = useState<string>("all")
+  const [recTime, setRecTime] = useState<string>("all")
+  const [recStreet, setRecStreet] = useState<string>("all")
+  const [recSource, setRecSource] = useState<string>("all")
+  const [recScene, setRecScene] = useState<string>("all")
+  // 作业页签「同表不同栏」只读督导 / 兼岗主管高级筛选条件
+  const [supType, setSupType] = useState<string>("all")
+  const [supStreet, setSupStreet] = useState<string>("all")
+  const [supRisk, setSupRisk] = useState<"all" | "timeout" | "returned">("all")
+  const [mgrFilterOpen, setMgrFilterOpen] = useState(false)
   const [batchModalOpen, setBatchModalOpen] = useState(false)
   const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(() => new Set())
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "warn" | "ai" } | null>(null)
@@ -666,6 +678,8 @@ export default function V20Realtime() {
     setView({ k: "list" })
     setClueId(null)
     setAiTier("all")
+    setRecType("all"); setRecTime("all"); setRecStreet("all"); setRecSource("all"); setRecScene("all")
+    setSupType("all"); setSupStreet("all"); setSupRisk("all"); setMgrFilterOpen(false)
     setBatchModalOpen(false)
     setBatchSelectedIds(new Set())
     setMoreMenuOpen(false)
@@ -702,6 +716,42 @@ export default function V20Realtime() {
   const effTab: TopTab = visibleTabs.some(d => d.id === tab) ? tab : visibleTabs[0]?.id ?? "accept"
   const activeIsRec = effTab === "recognition"
   const districtWide = !!me && isOrgWide(t, me.orgId)
+  const tier = spatialTierOf(t.meta)
+  const unitTerm = t.meta.unitTerm ?? "街道"
+
+  // 「同表不同栏」：按当前登录账号对该作业页签是否具备办理权限判定工具栏形态
+  const canOperateTab = useMemo(() => {
+    if (effTab === "recognition") return can(t, me?.id, "clue:audit")
+    if (effTab === "accept") return can(t, me?.id, "accept:dispatch") || can(t, me?.id, "accept:review")
+    if (effTab === "dispose") {
+      return (
+        can(t, me?.id, "dispose:return_accept") ||
+        can(t, me?.id, "dispose:void_apply") ||
+        can(t, me?.id, "dispose:escalate") ||
+        can(t, me?.id, "verify:local_close")
+      )
+    }
+    if (effTab === "verify") {
+      return (
+        can(t, me?.id, "verify:approve_close") ||
+        can(t, me?.id, "verify:self_check") ||
+        can(t, me?.id, "verify:apply_close") ||
+        can(t, me?.id, "verify:local_close") ||
+        can(t, me?.id, "verify:supplement")
+      )
+    }
+    return can(t, me?.id, "verify:approve_void")
+  }, [t, me?.id, effTab])
+
+  const isHybridManager = useMemo(() => {
+    if (!canOperateTab || effTab === "recognition") return false
+    return (
+      can(t, me?.id, "accept:review") ||
+      can(t, me?.id, "verify:local_close") ||
+      can(t, me?.id, "verify:apply_close") ||
+      can(t, me?.id, "verify:approve_void")
+    )
+  }, [t, me?.id, canOperateTab, effTab])
 
   const todosByTab: Record<RtTab, CaseRec[]> = {
     accept: acceptTodos,
@@ -811,31 +861,72 @@ export default function V20Realtime() {
 
   const q = search.trim().toLowerCase()
   const hitQ = (...parts: string[]) => !q || parts.some(p => p.toLowerCase().includes(q))
+  const nowFilterTs = Date.now()
+  const timeWinMs: Record<string, number> = {
+    "24h": 24 * 3600_000,
+    "7d": 7 * 24 * 3600_000,
+    "30d": 30 * 24 * 3600_000,
+  }
+
+  const activeSupFilterCount =
+    (q ? 1 : 0) +
+    (supType !== "all" ? 1 : 0) +
+    (tier !== "flat" && supStreet !== "all" ? 1 : 0) +
+    (supRisk !== "all" ? 1 : 0)
+
+  const tabBaseCases = activeIsRec ? [] : todosByTab[effTab as RtTab]
+  const supTypeOpts = useMemo(() => Array.from(new Set(tabBaseCases.map(c => c.type.minor))), [tabBaseCases])
+  const supStreetOpts = useMemo(() => Array.from(new Set(tabBaseCases.map(c => c.spatialUnit).filter(Boolean))), [tabBaseCases])
 
   const caseRows = activeIsRec
     ? []
-    : todosByTab[effTab as RtTab].filter(c =>
-        hitQ(c.id, `${c.type.major} ${c.type.minor}`, c.locationDesc, c.spatialUnit),
-      )
+    : tabBaseCases.filter(c => {
+        if (!hitQ(c.id, `${c.type.major} ${c.type.minor}`, c.locationDesc, c.spatialUnit)) return false
+        if (supType !== "all" && c.type.minor !== supType) return false
+        if (tier !== "flat" && supStreet !== "all" && c.spatialUnit !== supStreet) return false
+        if (supRisk === "timeout" && !slaStatus(t, c).overdue) return false
+        if (supRisk === "returned" && c.returnedCount === 0) return false
+        return true
+      })
+
+  const recTypeOpts = useMemo(() => Array.from(new Set(t.clues.map(cl => cl.minor))), [t.clues])
+  const recStreetOpts = useMemo(() => Array.from(new Set(t.clues.map(cl => cl.spatialUnit).filter(Boolean))), [t.clues])
+  const recSourceOpts = useMemo(() => Array.from(new Set(t.clues.map(cl => cl.source ?? "摄像头识别"))), [t.clues])
 
   const clueList = useMemo(() => {
     const qq = search.trim().toLowerCase()
     return [...t.clues]
-      .filter(cl => !qq || [cl.id, cl.camera ?? "", cl.major, cl.minor, cl.locationDesc, cl.spatialUnit]
-        .some(x => x.toLowerCase().includes(qq)))
+      .filter(cl => {
+        if (qq && ![cl.id, cl.camera ?? "", cl.major, cl.minor, cl.locationDesc, cl.spatialUnit].some(x => x.toLowerCase().includes(qq))) return false
+        if (recType !== "all" && cl.minor !== recType) return false
+        if (tier !== "flat" && recStreet !== "all" && cl.spatialUnit !== recStreet) return false
+        if (recSource !== "all" && (cl.source ?? "摄像头识别") !== recSource) return false
+        if (recScene !== "all" && (cl.sceneState ?? (cl.status === "无效" ? "已消散" : "发生中")) !== recScene) return false
+        if (recTime !== "all" && nowFilterTs - cl.at > (timeWinMs[recTime] ?? Infinity)) return false
+        return true
+      })
       .sort((a, b) => {
         const pa = a.status === "待审核" ? 0 : 1
         const pb = b.status === "待审核" ? 0 : 1
         return pa !== pb ? pa - pb : b.at - a.at
       })
-  }, [t, search])
+  }, [t, search, recType, recStreet, recSource, recScene, recTime, tier])
   const clueRows = clueList.filter(cl => clueFilter === "all" || cl.status === clueFilter)
+
+  const resetRecFilters = () => {
+    setSearch(""); setClueFilter("all"); setRecType("all"); setRecTime("all"); setRecStreet("all"); setRecSource("all"); setRecScene("all")
+  }
+  const resetSupFilters = () => {
+    setSearch(""); setSupType("all"); setSupStreet("all"); setSupRisk("all")
+  }
 
   const openClue = clueId ? t.clues.find(c => c.id === clueId) : undefined
   const openDetail = (tabKey: RtTab, c: CaseRec) => setView({ k: "detail", tab: tabKey, caseId: c.id })
   const switchTab = (id: TopTab) => {
     setTab(id)
     setSearch("")
+    setRecType("all"); setRecTime("all"); setRecStreet("all"); setRecSource("all"); setRecScene("all")
+    setSupType("all"); setSupStreet("all"); setSupRisk("all"); setMgrFilterOpen(false)
     setClueId(null)
     setAiTier("all")
     setBatchModalOpen(false)
@@ -1192,40 +1283,32 @@ export default function V20Realtime() {
       )
     }
 
-    const cols = compactMode ? CASE_COLS_COMPACT : CASE_COLS
+    const showOwnerOrgCol = effTab !== "accept"
+    const cols = showOwnerOrgCol ? CASE_COLS_WORK : CASE_COLS_ACCEPT
     const showClaimCol = effTab === "accept" || effTab === "verify" || effTab === "voidreview"
+    const spatialTier = spatialTierOf(t.meta)
     return (
-      <div style={{ width: "100%", minWidth: compactMode ? 900 : 1050 }}>
+      <div style={{ width: "100%", minWidth: showOwnerOrgCol ? 1120 : 1040 }}>
         <div
           style={{
-            border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden",
-            backgroundColor: "var(--row-bg)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-            boxShadow: "0 8px 24px rgba(22,45,77,0.06)",
+            border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden",
+            backgroundColor: T.card,
           }}
         >
           <div
             style={{
-              display: "grid", gridTemplateColumns: cols, columnGap: 8, padding: "11px 12px", backgroundColor: T.card2,
-              borderBottom: `1px solid ${T.border}`, fontSize: 11.5, color: T.textMuted, fontWeight: 700,
-              letterSpacing: "0.02em", whiteSpace: "nowrap",
+              display: "grid", gridTemplateColumns: cols, columnGap: 14, padding: "11px 16px", backgroundColor: T.card2,
+              borderBottom: `1px solid ${T.border}`, fontSize: 12, lineHeight: "18px", color: T.textSub, fontWeight: 500,
+              whiteSpace: "nowrap",
             }}
           >
-            <span>案号</span>
-            <span>现场图</span>
-            <span>事件类型（大类/小类）</span>
+            <span>现场图 / 事件编号</span>
+            <span>发现时间</span>
             <span>等级</span>
-            {!compactMode && (
-              <span>
-                {spatialTierOf(t.meta) === "grid"
-                  ? "街道·网格"
-                  : spatialTierOf(t.meta) === "subarea"
-                    ? `所属${t.meta.unitTerm ?? "街道"}`
-                    : "采集相机/来源"}
-              </span>
-            )}
-            <span>承办单位</span>
+            <span>事件类型</span>
+            <span>位置</span>
+            {showOwnerOrgCol && <span>承办单位</span>}
             <span>当前经办</span>
-            <span>{showClaimCol ? "认领保护倒计时" : "处置轮次"}</span>
             <span>SLA 时限</span>
             <span>当前情况</span>
             <span style={{ textAlign: "center" }}>操作</span>
@@ -1241,6 +1324,12 @@ export default function V20Realtime() {
                 (effTab === "verify" && c.verifyReviewerId === me?.id) ||
                 (effTab === "voidreview" && c.voidReviewerId === me?.id))
             const openMs = currentOpenMs(c)
+            const locationSub =
+              spatialTier === "grid"
+                ? (c.gridName ? `${c.spatialUnit} · ${c.gridName}` : c.spatialUnit)
+                : spatialTier === "subarea"
+                  ? c.spatialUnit
+                  : (c.camera || c.source)
 
             const dealIdx = dealAnimIds.indexOf(c.id)
             const isDealing = dealIdx >= 0
@@ -1250,9 +1339,13 @@ export default function V20Realtime() {
               <div
                 key={c.id}
                 onClick={() => openDetail(effTab as RtTab, c)}
+                onMouseEnter={e => { if (!isCritical) e.currentTarget.style.backgroundColor = "var(--row-hover)" }}
+                onMouseLeave={e => { if (!isCritical) e.currentTarget.style.backgroundColor = "transparent" }}
                 style={{
-                  display: "grid", gridTemplateColumns: cols, columnGap: 8, alignItems: "center", padding: "10px 12px",
-                  borderBottom: `1px solid ${T.border}`, cursor: "pointer",
+                  position: "relative",
+                  display: "grid", gridTemplateColumns: cols, columnGap: 14, alignItems: "center",
+                  padding: remMs !== null ? "22px 16px 12px" : "12px 16px",
+                  borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "background-color 0.12s ease",
                   backgroundColor: isCritical ? withAlpha(T.red, 0.04) : "transparent",
                   animation: isReclaiming
                     ? "rowReclaimFly 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards"
@@ -1261,55 +1354,77 @@ export default function V20Realtime() {
                       : "none",
                 }}
               >
-                <span style={{ fontFamily: T.mono, fontSize: 11.5, fontWeight: 700, color: T.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.id}</span>
-                <CellGallery urls={c.sources[0]?.imgs} type={c.type.minor} w={compactMode ? 60 : 66} h={compactMode ? 40 : 44} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.minor}</div>
-                  <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {c.type.major} · {c.locationDesc}
-                  </div>
-                </div>
-                <div><LevelTag level={c.level} /></div>
-                {!compactMode && (
-                  <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {spatialTierOf(t.meta) === "grid"
-                      ? (c.gridName ? `${c.spatialUnit}·${c.gridName}` : c.spatialUnit)
-                      : spatialTierOf(t.meta) === "subarea"
-                        ? c.spatialUnit
-                        : (c.camera || c.source)}
+                {/* 仅已认领且开启自动回收的工单在行右上角挂载轻量倒计时胶囊 */}
+                {showClaimCol && remMs !== null && (
+                  <span
+                    style={{
+                      position: "absolute", top: 4, right: 16,
+                      display: "inline-flex", alignItems: "center", gap: 4,
+                      fontSize: 10.5, fontWeight: 600, lineHeight: "16px",
+                      padding: "1px 8px", borderRadius: 999, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap",
+                      color: isCritical ? "#FFFFFF" : remMs < 5 * 60_000 ? T.red : T.primary,
+                      backgroundColor: isCritical ? T.red : withAlpha(remMs < 5 * 60_000 ? T.red : T.primary, 0.10),
+                      border: `1px solid ${isCritical ? T.red : withAlpha(remMs < 5 * 60_000 ? T.red : T.primary, 0.24)}`,
+                      animation: isCritical ? "urgentRowPulse 1.1s ease-in-out infinite" : "none",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    {isCritical ? `⚠️ ${fmtCountdown(remMs)} 将收回` : `⏱ 认领保护剩 ${fmtCountdown(remMs)}`}
                   </span>
                 )}
-                <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{orgName(t, c.orgId)}</span>
+                {/* 1. 现场图 / 事件编号 */}
+                <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+                  <CellGallery urls={c.sources[0]?.imgs} type={c.type.minor} w={58} h={40} />
+                  <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={{ fontSize: 12, lineHeight: "18px", fontWeight: 600, color: T.primary, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {c.id}
+                    </span>
+                    <span style={{ fontSize: 12, lineHeight: "18px", color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {c.sources[0]?.source ?? c.source}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 2. 发现时间 */}
+                <span style={{ fontSize: 12, lineHeight: "18px", fontWeight: 400, color: T.textMuted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                  {fmtTime(c.sources[0]?.at ?? c.createdAt)}
+                </span>
+
+                {/* 3. 等级 */}
+                <div><LevelTag level={c.level} /></div>
+
+                {/* 4. 事件类型 */}
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{handlerLabel(t, c)}</div>
-                  {openMs > 0 && (
-                    <div style={{ fontSize: 10, color: T.textMuted, fontFamily: T.mono }}>已历时 {fmtDur(openMs)}</div>
+                  <div style={{ fontSize: 13, lineHeight: "19.5px", fontWeight: 400, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.minor}</div>
+                  <div style={{ fontSize: 12, lineHeight: "18px", color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.major}</div>
+                </div>
+
+                {/* 5. 位置（单独成列） */}
+                <div style={{ minWidth: 0 }} title={c.locationDesc}>
+                  <div style={{ fontSize: 13, lineHeight: "19.5px", fontWeight: 400, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {c.locationDesc || (c.camera ?? "—")}
+                  </div>
+                  {locationSub && (
+                    <div style={{ fontSize: 12, lineHeight: "18px", color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {locationSub}
+                    </div>
                   )}
                 </div>
 
-                {/* 认领保护倒计时（最后 60 秒进入红色呼吸强提醒） */}
+                {/* 6. 承办单位（待受理页签隐藏） */}
+                {showOwnerOrgCol && (
+                  <span style={{ fontSize: 13, lineHeight: "19.5px", color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {orgName(t, c.orgId)}
+                  </span>
+                )}
+
+                {/* 7. 当前经办 */}
                 <div style={{ minWidth: 0 }}>
-                  {showClaimCol ? (
-                    remMs !== null ? (
-                      <span
-                        style={{
-                          display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700,
-                          padding: "3px 8px", borderRadius: 5, fontFamily: T.mono, whiteSpace: "nowrap",
-                          color: isCritical ? "#fff" : remMs < 5 * 60_000 ? T.red : T.primary,
-                          backgroundColor: isCritical ? T.red : withAlpha(remMs < 5 * 60_000 ? T.red : T.primary, 0.08),
-                          border: `1px solid ${isCritical ? T.red : withAlpha(remMs < 5 * 60_000 ? T.red : T.primary, 0.25)}`,
-                          animation: isCritical ? "urgentRowPulse 1.1s ease-in-out infinite" : "none",
-                        }}
-                      >
-                        {isCritical ? `⚠️ ${fmtCountdown(remMs)} 将收回` : `⏱ 剩 ${fmtCountdown(remMs)}`}
-                      </span>
-                    ) : c.isReflow ? (
-                      <span style={{ fontSize: 11, color: T.purple, fontWeight: 600 }}>定向回流 · 免回收</span>
-                    ) : (
-                      <span style={{ fontSize: 11, color: T.textMuted }}>直达待办 · 免回收</span>
-                    )
-                  ) : (
-                    <span style={{ fontSize: 11.5, color: T.textSub }}>{roundsLabel(c)}</span>
+                  <div style={{ fontSize: 13, lineHeight: "19.5px", color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{handlerLabel(t, c)}</div>
+                  {openMs > 0 && (
+                    <div style={{ fontSize: 12, lineHeight: "18px", color: T.textMuted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                      已历时 {fmtDur(openMs)}{effTab === "dispose" ? ` · ${roundsLabel(c)}` : ""}
+                    </div>
                   )}
                 </div>
 
@@ -1407,32 +1522,27 @@ export default function V20Realtime() {
     }
     const narrow = !!openClue || compactMode
     const cols = narrow ? CLUE_COLS_NARROW : CLUE_COLS
+    const clueTier = spatialTierOf(t.meta)
     return (
-      <div style={{ width: "100%", minWidth: narrow ? 560 : 900 }}>
+      <div style={{ width: "100%", minWidth: narrow ? 580 : 900 }}>
         <div
           style={{
-            border: `1px solid ${T.border}`, borderRadius: 12, overflow: "hidden",
-            backgroundColor: "var(--row-bg)", boxShadow: "0 8px 24px rgba(22,45,77,0.06)",
+            border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden",
+            backgroundColor: T.card,
           }}
         >
           <div
             style={{
-              display: "grid", gridTemplateColumns: cols, columnGap: 10, padding: "11px 14px", backgroundColor: T.card2,
-              borderBottom: `1px solid ${T.border}`, fontSize: 11.5, color: T.textMuted, fontWeight: 700,
+              display: "grid", gridTemplateColumns: cols, columnGap: 10, padding: "10px 14px", backgroundColor: T.card2,
+              borderBottom: `1px solid ${T.border}`, fontSize: 12, lineHeight: "18px", color: T.textSub, fontWeight: 500,
               whiteSpace: "nowrap",
             }}
           >
-            <span>线索号</span>
-            {!narrow && <span>来源</span>}
+            <span>现场图 / 事件编号</span>
+            <span>发现时间</span>
             <span>事件类型</span>
-            <span>现场图</span>
-            <span>{narrow ? "发生位置" : "AI 提示"}</span>
-            {!narrow && (
-              <span>
-                {spatialTierOf(t.meta) === "flat" ? "上报渠道" : `所属${t.meta.unitTerm ?? "街道"}`}
-              </span>
-            )}
-            {!narrow && <span>位置</span>}
+            <span>位置</span>
+            {!narrow && <span>采集来源</span>}
             <span>判定状态</span>
             <span style={{ textAlign: "center" }}>操作</span>
           </div>
@@ -1443,52 +1553,70 @@ export default function V20Realtime() {
               <div
                 key={cl.id}
                 onClick={() => setClueId(cl.id)}
+                onMouseEnter={e => { if (!selected) e.currentTarget.style.backgroundColor = "var(--row-hover)" }}
+                onMouseLeave={e => { if (!selected) e.currentTarget.style.backgroundColor = "transparent" }}
                 style={{
-                  display: "grid", gridTemplateColumns: cols, columnGap: 8, alignItems: "center", padding: "10px 12px",
-                  borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "background-color 0.15s ease",
-                  backgroundColor: selected ? withAlpha(T.primary, 0.08) : "transparent",
-                  boxShadow: selected ? `inset 3.5px 0 0 ${T.primary}` : "none",
+                  display: "grid", gridTemplateColumns: cols, columnGap: 10, alignItems: "center", padding: "10px 14px",
+                  borderBottom: `1px solid ${T.border}`, cursor: "pointer", transition: "background-color 0.12s ease",
+                  backgroundColor: selected ? "var(--primary-light)" : "transparent",
+                  boxShadow: selected ? `inset 3px 0 0 ${T.primary}` : "none",
                 }}
               >
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 3, minWidth: 0 }}>
-                  <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.primary, whiteSpace: "nowrap" }}>{cl.id}</span>
-                  {isAiHigh && <AiBadge pct={aiConfidenceOf(cl.id)} />}
+                {/* 1. 现场图 / 事件编号 */}
+                <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+                  <CellGallery urls={cl.imgs} type={cl.minor} w={58} h={40} />
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 3, minWidth: 0 }}>
+                    <span style={{ fontSize: 12, lineHeight: "18px", fontWeight: 600, color: T.primary, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{cl.id}</span>
+                    {isAiHigh && <AiBadge pct={aiConfidenceOf(cl.id)} />}
+                  </div>
                 </div>
-                {!narrow && (
-                  <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {cl.camera || cl.source || "人工上报"}
-                  </span>
-                )}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.minor}</div>
-                  <div style={{ fontSize: 10.5, color: T.textMuted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.major}</div>
-                </div>
-                <CellGallery urls={cl.imgs} type={cl.minor} w={64} h={42} />
-                <span
-                  title={narrow ? cl.locationDesc : cl.aiHint}
-                  style={{ fontSize: 11.5, color: narrow ? T.textSub : T.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                >
-                  {narrow ? (spatialTierOf(t.meta) === "flat" ? cl.locationDesc : `${cl.spatialUnit} · ${cl.locationDesc}`) : cl.aiHint}
+
+                {/* 2. 发现时间 */}
+                <span style={{ fontSize: 12, lineHeight: "18px", fontWeight: 400, color: T.textMuted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                  {fmtTime(cl.at)}
                 </span>
+
+                {/* 3. 事件类型 */}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, lineHeight: "19.5px", fontWeight: 400, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.minor}</div>
+                  <div style={{ fontSize: 12, lineHeight: "18px", color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.major}</div>
+                </div>
+
+                {/* 4. 位置（单独成列，去除了原 AI 提示列） */}
+                <div style={{ minWidth: 0 }} title={cl.locationDesc}>
+                  <div style={{ fontSize: 13, lineHeight: "19.5px", fontWeight: 400, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {cl.locationDesc || (cl.camera ?? "—")}
+                  </div>
+                  {clueTier !== "flat" && cl.spatialUnit && (
+                    <div style={{ fontSize: 12, lineHeight: "18px", color: T.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {cl.spatialUnit}
+                    </div>
+                  )}
+                </div>
+
+                {/* 5. 采集来源 */}
                 {!narrow && (
-                  <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {spatialTierOf(t.meta) === "flat" ? (cl.source || "摄像头识别") : cl.spatialUnit}
+                  <span style={{ fontSize: 12, lineHeight: "18px", color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {cl.camera || cl.source || "摄像头识别"}
                   </span>
                 )}
-                {!narrow && <span style={{ fontSize: 12, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cl.locationDesc}</span>}
+
+                {/* 6. 判定状态 */}
                 {cl.status === "待审核"
                   ? <div><Pill color={T.primary} label="待审核" dot /></div>
                   : cl.status === "有效"
                     ? <div><Pill color={T.green} label="有效" /></div>
                     : <div><Pill color={T.red} label="无效" /></div>}
+
+                {/* 7. 操作 */}
                 <div style={{ textAlign: "center" }}>
                   <button
                     type="button"
                     onClick={e => { e.stopPropagation(); setClueId(cl.id) }}
                     style={{
-                      padding: "4px 9px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, cursor: "pointer",
+                      padding: "4px 10px", borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: "pointer",
                       color: cl.status === "待审核" ? "#fff" : T.primary,
-                      backgroundColor: cl.status === "待审核" ? T.primary : withAlpha(T.primary, 0.08),
+                      backgroundColor: cl.status === "待审核" ? T.primary : "var(--primary-light)",
                       border: `1px solid ${cl.status === "待审核" ? T.primary : withAlpha(T.primary, 0.30)}`,
                     }}
                   >
@@ -1652,240 +1780,430 @@ export default function V20Realtime() {
             </button>
           </div>
 
-          {/* 全量识别判定状态过滤胶囊 */}
-          {activeIsRec && (
-            <div style={{ padding: "8px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
-              {([
-                { value: "all", label: "全部" },
-                { value: "待审核", label: `待审核 (${clueList.filter(x => x.status === "待审核").length})` },
-                { value: "有效", label: `已判有效 (${clueList.filter(x => x.status === "有效").length})` },
-                { value: "无效", label: `已判无效 (${clueList.filter(x => x.status === "无效").length})` },
-              ] as const).map(chip => {
-                const on = clueFilter === chip.value
-                return (
-                  <button
-                    key={chip.value}
-                    onClick={() => setClueFilter(chip.value)}
-                    style={{
-                      fontSize: 11.5, fontWeight: on ? 700 : 600, padding: "3px 12px", borderRadius: 999,
-                      cursor: "pointer", lineHeight: 1.6,
-                      color: on ? T.primary : T.textMuted,
-                      backgroundColor: on ? withAlpha(T.primary, 0.10) : "transparent",
-                      border: `1px solid ${on ? withAlpha(T.primary, 0.38) : T.border}`,
-                    }}
-                  >{chip.label}</button>
-                )
-              })}
-            </div>
-          )}
-
-          {/* 第 2 层：单行清爽融合工具栏（检索 + AI 分段控件 · 精简计数/? + 唯一高光AI按钮 + 领取待办 + ⋯演示菜单） */}
-          <div style={{ padding: "9px 16px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flexShrink: 0 }}>
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder={SEARCH_PH[effTab]}
-              style={{
-                width: 210, height: 32, padding: "0 10px", borderRadius: 7, border: `1px solid ${T.border}`,
-                backgroundColor: T.card, color: T.text, fontSize: 12, outline: "none",
-              }}
-            />
-
-            {aiBucket && (
-              <div
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 2, padding: 3, borderRadius: 9,
-                  backgroundColor: T.card2, border: `1px solid ${T.border}`, flexShrink: 0,
-                }}
-              >
-                {([
-                  { key: "all" as const, label: `全部 (${aiBucket.totalCount})` },
-                  { key: "high" as const, label: `✦ AI 高置信推荐 (${aiBucket.highIds.size})` },
-                  { key: "manual" as const, label: `需人工研判 (${aiBucket.manualIds.size})` },
-                ]).map(seg => {
-                  const active = aiTier === seg.key
-                  const isHigh = seg.key === "high"
-                  return (
-                    <button
-                      key={seg.key}
-                      type="button"
-                      onClick={() => setAiTier(seg.key)}
-                      style={{
-                        height: 26, padding: "0 10px", borderRadius: 7, fontSize: 11.5,
-                        fontWeight: active ? 700 : 600, cursor: "pointer", whiteSpace: "nowrap",
-                        transition: "all 0.16s ease",
-                        backgroundColor: active ? T.panelSolid : "transparent",
-                        color: active
-                          ? isHigh ? "#4F46E5" : seg.key === "manual" ? T.amber : T.text
-                          : T.textMuted,
-                        border: active
-                          ? isHigh
-                            ? "1px solid rgba(99,102,241,0.38)"
-                            : `1px solid ${withAlpha(T.textMuted, 0.16)}`
-                          : "1px solid transparent",
-                        boxShadow: active
-                          ? isHigh
-                            ? "0 1px 4px rgba(79,70,229,0.14), 0 0 0 1px rgba(124,58,237,0.06)"
-                            : "0 1px 3px rgba(15,23,42,0.08)"
-                          : "none",
-                      }}
-                    >
-                      {seg.label}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            <span style={{ flex: 1 }} />
-
-            {claimInfo && claimInfo.canClaim && (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap" }}>
-                <span>
-                  待领 <b style={{ color: T.primary, fontFamily: T.mono }}>{claimInfo.poolCount}</b>
-                  {" · "}在办 <b style={{ color: T.text, fontFamily: T.mono }}>{claimInfo.myClaimedCount}/{claimInfo.cfg.count}</b>
-                </span>
-                <span
-                  title={`领取规则：点击「领取待办」从 Agent 池批量认领（单次上限 ${claimInfo.cfg.count} 件）；认领后超 ${claimInfo.cfg.reclaimMinutes} 分钟未办自动收回重分；单位自核 / 属地闭环 / 回流件直达列表无需认领。`}
-                  style={{
-                    width: 16, height: 16, borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center",
-                    fontSize: 10, fontWeight: 700, color: T.textMuted, border: `1px solid ${T.borderStrong}`,
-                    backgroundColor: T.card2, cursor: "help", flexShrink: 0,
-                  }}
-                >
-                  ?
-                </span>
-              </span>
-            )}
-
-            {aiBucket && aiBucket.highItems.length > 0 && (
-              <button
-                type="button"
-                onClick={openBatchModal}
-                style={{
-                  height: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 800,
-                  cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
-                  background: "linear-gradient(135deg, #2563EB, #4F46E5, #7C3AED)",
-                  display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
-                  animation: "aiShimmerGlow 2.4s ease-in-out infinite",
-                }}
-              >
-                ✦ 一键采纳 AI 建议 ({aiBucket.highItems.length})
-              </button>
-            )}
-
-            {claimInfo && claimInfo.canClaim && (() => {
-              const hasAiBatchBtn = !!(aiBucket && aiBucket.highItems.length > 0)
-              const canTake = claimInfo.nextTake > 0
-              return (
-                <>
-                  <button
-                    type="button"
-                    disabled={!canTake}
-                    onClick={handleClaimBatch}
-                    style={{
-                      height: 32, padding: "0 13px", borderRadius: 8, fontSize: 12, fontWeight: 700,
-                      cursor: canTake ? "pointer" : "not-allowed",
-                      border: canTake
-                        ? hasAiBatchBtn ? `1px solid ${withAlpha(T.primary, 0.36)}` : "none"
-                        : `1px solid ${T.border}`,
-                      backgroundColor: canTake
-                        ? hasAiBatchBtn ? T.panelSolid : T.primary
-                        : T.card2,
-                      color: canTake
-                        ? hasAiBatchBtn ? T.primary : "#fff"
-                        : T.textMuted,
-                      boxShadow: canTake
-                        ? hasAiBatchBtn ? "0 1px 2px rgba(15,23,42,0.05)" : `0 4px 12px ${withAlpha(T.primary, 0.28)}`
-                        : "none",
-                      display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
-                    }}
-                  >
-                    <span>领取待办</span>
-                    {canTake && (
-                      <span style={{ fontSize: 11, fontFamily: T.mono, opacity: 0.9 }}>({claimInfo.nextTake})</span>
+          {/* 全量识别：4 列对齐平铺查询栏（取消“更多筛选”折叠与底部重复胶囊行） */}
+          {activeIsRec ? (
+            <div className="cy-rq-zone" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <div className="cy-rq-bar">
+                <div className="cy-rq-grid">
+                  <div className="cy-rq-kw">
+                    <span className="cy-rq-kw-icon" aria-hidden="true">⌕</span>
+                    <input
+                      className="cy-rq-kw-input"
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      placeholder={SEARCH_PH.recognition}
+                    />
+                    {search && (
+                      <button type="button" className="cy-rq-clear" onClick={() => setSearch("")} title="清空">×</button>
                     )}
-                  </button>
+                  </div>
 
-                  {claimInfo.myClaimedCount > 0 && claimInfo.cfg.autoReclaim && (
-                    <div ref={moreMenuRef} style={{ position: "relative", flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        onClick={() => setMoreMenuOpen(v => !v)}
-                        title="更多演示操作"
-                        style={{
-                          width: 32, height: 32, borderRadius: 8, fontSize: 15, fontWeight: 800, cursor: "pointer",
-                          border: `1px solid ${moreMenuOpen ? withAlpha(T.primary, 0.42) : T.border}`,
-                          backgroundColor: moreMenuOpen ? withAlpha(T.primary, 0.06) : T.panelSolid,
-                          color: moreMenuOpen ? T.primary : T.textSub,
-                          display: "inline-flex", alignItems: "center", justifyContent: "center",
-                          lineHeight: 1,
-                        }}
+                  <div className="cy-rq-field">
+                    <select
+                      className={`cy-rq-trigger${recType !== "all" ? " has-value" : ""}`}
+                      value={recType}
+                      onChange={e => setRecType(e.target.value)}
+                    >
+                      <option value="all">全部事件类型</option>
+                      {recTypeOpts.map(tp => <option key={tp} value={tp}>{tp}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="cy-rq-field">
+                    <select
+                      className={`cy-rq-trigger${clueFilter !== "all" ? " has-value" : ""}`}
+                      value={clueFilter}
+                      onChange={e => setClueFilter(e.target.value as "all" | "待审核" | "有效" | "无效")}
+                    >
+                      <option value="all">初筛状态：全部</option>
+                      <option value="待审核">待审核 ({clueList.filter(x => x.status === "待审核").length})</option>
+                      <option value="有效">已判有效 ({clueList.filter(x => x.status === "有效").length})</option>
+                      <option value="无效">已判无效 ({clueList.filter(x => x.status === "无效").length})</option>
+                    </select>
+                  </div>
+
+                  <div className="cy-rq-field">
+                    <select
+                      className={`cy-rq-trigger${recTime !== "all" ? " has-value" : ""}`}
+                      value={recTime}
+                      onChange={e => setRecTime(e.target.value)}
+                    >
+                      <option value="all">识别时间：全部</option>
+                      <option value="24h">近 24 小时</option>
+                      <option value="7d">近 7 天</option>
+                      <option value="30d">近 30 天</option>
+                    </select>
+                  </div>
+
+                  {tier !== "flat" && (
+                    <div className="cy-rq-field">
+                      <select
+                        className={`cy-rq-trigger${recStreet !== "all" ? " has-value" : ""}`}
+                        value={recStreet}
+                        onChange={e => setRecStreet(e.target.value)}
                       >
-                        ⋯
-                      </button>
-                      {moreMenuOpen && (
-                        <div
-                          style={{
-                            position: "absolute", top: "calc(100% + 6px)", right: 0, zIndex: 50,
-                            minWidth: 168, padding: 5, borderRadius: 10,
-                            backgroundColor: T.panelSolid, border: `1px solid ${T.border}`,
-                            boxShadow: "0 10px 28px rgba(15,23,42,0.14), 0 2px 6px rgba(15,23,42,0.06)",
-                            display: "flex", flexDirection: "column", gap: 2,
-                          }}
-                        >
-                          <div style={{ fontSize: 10.5, fontWeight: 700, color: T.textMuted, padding: "4px 8px 3px" }}>
-                            演示调试
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => { setMoreMenuOpen(false); handleSimulateNearExpiry() }}
-                            title="演示测试：将已认领案件拨至仅剩 52 秒，体验临期闪烁提醒与详情页顺延守护"
-                            style={{
-                              width: "100%", padding: "7px 9px", borderRadius: 7, border: "none",
-                              backgroundColor: "transparent", color: T.red, fontSize: 12, fontWeight: 700,
-                              cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 6,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            <span>⏱</span>
-                            <span>模拟剩50s</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setMoreMenuOpen(false); handleSimulateTimeout() }}
-                            title="演示测试：立即模拟超时并播放 Agent 收回动效"
-                            style={{
-                              width: "100%", padding: "7px 9px", borderRadius: 7, border: "none",
-                              backgroundColor: "transparent", color: T.amber, fontSize: 12, fontWeight: 700,
-                              cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 6,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            <span>⚡</span>
-                            <span>模拟超时回收</span>
-                          </button>
-                        </div>
-                      )}
+                        <option value="all">全部{unitTerm}</option>
+                        {recStreetOpts.map(st => <option key={st} value={st}>{st}</option>)}
+                      </select>
                     </div>
                   )}
-                </>
-              )
-            })()}
 
-            {effTab === "dispose" && (
-              <button
-                type="button"
-                onClick={() => act.toggleApp(true, disposeTodos[0]?.id ?? null)}
-                style={{
-                  height: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer",
-                  border: `1px solid ${T.orange}`, backgroundColor: withAlpha(T.orange, 0.10), color: T.orange,
-                }}
+                  <div className="cy-rq-field">
+                    <select
+                      className={`cy-rq-trigger${recSource !== "all" ? " has-value" : ""}`}
+                      value={recSource}
+                      onChange={e => setRecSource(e.target.value)}
+                    >
+                      <option value="all">全部采集来源</option>
+                      {recSourceOpts.map(sc => <option key={sc} value={sc}>{sc}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="cy-rq-field">
+                    <select
+                      className={`cy-rq-trigger${recScene !== "all" ? " has-value" : ""}`}
+                      value={recScene}
+                      onChange={e => setRecScene(e.target.value)}
+                    >
+                      <option value="all">现场态势：全部</option>
+                      <option value="发生中">发生中</option>
+                      <option value="已消散">已消散</option>
+                    </select>
+                  </div>
+
+                  {aiBucket && (
+                    <div className="cy-rq-field">
+                      <select
+                        className={`cy-rq-trigger${aiTier !== "all" ? " has-value" : ""}`}
+                        value={aiTier}
+                        onChange={e => setAiTier(e.target.value as "all" | "high" | "manual")}
+                      >
+                        <option value="all">AI 置信分级：全部 ({aiBucket.totalCount})</option>
+                        <option value="high">✦ AI 高置信推荐 ({aiBucket.highIds.size})</option>
+                        <option value="manual">需人工研判 ({aiBucket.manualIds.size})</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <div className="cy-rq-side-actions">
+                  <div className="cy-rq-actions">
+                    <button type="button" className="cy-rq-btn-reset" onClick={resetRecFilters}>重置</button>
+                    <button type="button" className="cy-rq-btn-query" onClick={() => setClueId(null)}>查询</button>
+                  </div>
+                  <div className="cy-rq-side-bottom">
+                    {aiBucket && aiBucket.highItems.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={openBatchModal}
+                        style={{
+                          height: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 800,
+                          cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
+                          background: "linear-gradient(135deg, #2563EB, #4F46E5, #7C3AED)",
+                          display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+                          animation: "aiShimmerGlow 2.4s ease-in-out infinite",
+                        }}
+                      >
+                        ✦ 一键采纳 AI 建议 ({aiBucket.highItems.length})
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 12, color: T.textMuted }}>共 {clueRows.length} 条线索</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : !canOperateTab ? (
+            /* 只读督导/管理视角：单行在途多维查询栏（无领单干扰） */
+            <div className="cy-sup-qbar" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <div className="cy-rq-kw">
+                <span className="cy-rq-kw-icon" aria-hidden="true">⌕</span>
+                <input
+                  className="cy-rq-kw-input"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder={SEARCH_PH[effTab]}
+                />
+                {search && (
+                  <button type="button" className="cy-rq-clear" onClick={() => setSearch("")} title="清空">×</button>
+                )}
+              </div>
+
+              <select
+                className={`cy-rq-trigger cy-rq-trigger-type${supType !== "all" ? " has-value" : ""}`}
+                value={supType}
+                onChange={e => setSupType(e.target.value)}
               >
-                📱 打开治理 App 执行现场处置 ›
-              </button>
-            )}
-          </div>
+                <option value="all">全部事件类型</option>
+                {supTypeOpts.map(tp => <option key={tp} value={tp}>{tp}</option>)}
+              </select>
+
+              {tier !== "flat" && supStreetOpts.length > 0 && (
+                <select
+                  className={`cy-rq-trigger cy-rq-trigger-area${supStreet !== "all" ? " has-value" : ""}`}
+                  value={supStreet}
+                  onChange={e => setSupStreet(e.target.value)}
+                >
+                  <option value="all">全部{unitTerm}</option>
+                  {supStreetOpts.map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
+              )}
+
+              <select
+                className={`cy-rq-trigger cy-rq-trigger-sla${supRisk !== "all" ? " has-value" : ""}`}
+                value={supRisk}
+                onChange={e => setSupRisk(e.target.value as "all" | "timeout" | "returned")}
+              >
+                <option value="all">全部在途件</option>
+                <option value="timeout">仅看已超时</option>
+                <option value="returned">仅看退回重办</option>
+              </select>
+
+              <span style={{ flex: 1 }} />
+              {activeSupFilterCount > 0 && (
+                <button type="button" className="cy-rq-btn-reset" onClick={resetSupFilters}>重置</button>
+              )}
+              <span className="cy-work-hint">只读督导视角 · 共 {caseRows.length} 件</span>
+            </div>
+          ) : (
+            /* 经办坐席极简 AI 作业栏（无搜索框干扰；兼岗主管提供轻量「高级筛选 ▾」按需展开） */
+            <>
+              <div className="cy-work-toolbar" style={{ borderBottom: mgrFilterOpen ? "none" : `1px solid ${T.border}` }}>
+                {aiBucket ? (
+                  <div className="cy-ai-seg">
+                    <span className="cy-ai-seg-label">AI 分层</span>
+                    {([
+                      { key: "all" as const, label: `全部 (${aiBucket.totalCount})` },
+                      { key: "high" as const, label: `✦ 高置信推荐 (${aiBucket.highIds.size})` },
+                      { key: "manual" as const, label: `需人工研判 (${aiBucket.manualIds.size})` },
+                    ]).map(seg => (
+                      <button
+                        key={seg.key}
+                        type="button"
+                        onClick={() => setAiTier(seg.key)}
+                        className={`cy-ai-seg-btn${aiTier === seg.key ? " is-active" : ""}`}
+                      >
+                        {seg.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="cy-work-hint">当前待办 {caseRows.length} 件</span>
+                )}
+
+                {isHybridManager && (
+                  <button
+                    type="button"
+                    onClick={() => setMgrFilterOpen(v => !v)}
+                    className={`cy-mgr-filter-link${mgrFilterOpen ? " is-open" : ""}`}
+                  >
+                    <span>高级筛选 {mgrFilterOpen ? "▴" : "▾"}</span>
+                    {activeSupFilterCount > 0 && <span className="cy-mgr-badge">{activeSupFilterCount}</span>}
+                  </button>
+                )}
+
+                <span style={{ flex: 1 }} />
+
+                {claimInfo && claimInfo.canClaim && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap" }}>
+                    <span>
+                      待领 <b style={{ color: T.primary, fontFamily: T.mono }}>{claimInfo.poolCount}</b>
+                      {" · "}在办 <b style={{ color: T.text, fontFamily: T.mono }}>{claimInfo.myClaimedCount}/{claimInfo.cfg.count}</b>
+                    </span>
+                    <span
+                      title={`领取规则：点击「领取待办」从 Agent 池批量认领（单次上限 ${claimInfo.cfg.count} 件）；认领后超 ${claimInfo.cfg.reclaimMinutes} 分钟未办自动收回重分；单位自核 / 属地闭环 / 回流件直达列表无需认领。`}
+                      style={{
+                        width: 16, height: 16, borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center",
+                        fontSize: 10, fontWeight: 700, color: T.textMuted, border: `1px solid ${T.borderStrong}`,
+                        backgroundColor: T.card2, cursor: "help", flexShrink: 0,
+                      }}
+                    >
+                      ?
+                    </span>
+                  </span>
+                )}
+
+                {aiBucket && aiBucket.highItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={openBatchModal}
+                    style={{
+                      height: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 800,
+                      cursor: "pointer", border: "1px solid rgba(255,255,255,0.28)", color: "#fff",
+                      background: "linear-gradient(135deg, #2563EB, #4F46E5, #7C3AED)",
+                      display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+                      animation: "aiShimmerGlow 2.4s ease-in-out infinite",
+                    }}
+                  >
+                    ✦ 一键采纳 AI 建议 ({aiBucket.highItems.length})
+                  </button>
+                )}
+
+                {claimInfo && claimInfo.canClaim && (() => {
+                  const hasAiBatchBtn = !!(aiBucket && aiBucket.highItems.length > 0)
+                  const canTake = claimInfo.nextTake > 0
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!canTake}
+                        onClick={handleClaimBatch}
+                        style={{
+                          height: 32, padding: "0 13px", borderRadius: 8, fontSize: 12, fontWeight: 700,
+                          cursor: canTake ? "pointer" : "not-allowed",
+                          border: canTake
+                            ? hasAiBatchBtn ? `1px solid ${withAlpha(T.primary, 0.36)}` : "none"
+                            : `1px solid ${T.border}`,
+                          backgroundColor: canTake
+                            ? hasAiBatchBtn ? T.panelSolid : T.primary
+                            : T.card2,
+                          color: canTake
+                            ? hasAiBatchBtn ? T.primary : "#fff"
+                            : T.textMuted,
+                          boxShadow: canTake
+                            ? hasAiBatchBtn ? "0 1px 2px rgba(15,23,42,0.05)" : `0 4px 12px ${withAlpha(T.primary, 0.28)}`
+                            : "none",
+                          display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+                        }}
+                      >
+                        <span>领取待办</span>
+                        {canTake && (
+                          <span style={{ fontSize: 11, fontFamily: T.mono, opacity: 0.9 }}>({claimInfo.nextTake})</span>
+                        )}
+                      </button>
+
+                      {claimInfo.myClaimedCount > 0 && claimInfo.cfg.autoReclaim && (
+                        <div ref={moreMenuRef} style={{ position: "relative", flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => setMoreMenuOpen(v => !v)}
+                            title="更多演示操作"
+                            style={{
+                              width: 32, height: 32, borderRadius: 8, fontSize: 15, fontWeight: 800, cursor: "pointer",
+                              border: `1px solid ${moreMenuOpen ? withAlpha(T.primary, 0.42) : T.border}`,
+                              backgroundColor: moreMenuOpen ? withAlpha(T.primary, 0.06) : T.panelSolid,
+                              color: moreMenuOpen ? T.primary : T.textSub,
+                              display: "inline-flex", alignItems: "center", justifyContent: "center",
+                              lineHeight: 1,
+                            }}
+                          >
+                            ⋯
+                          </button>
+                          {moreMenuOpen && (
+                            <div
+                              style={{
+                                position: "absolute", top: "calc(100% + 6px)", right: 0, zIndex: 50,
+                                minWidth: 168, padding: 5, borderRadius: 10,
+                                backgroundColor: T.panelSolid, border: `1px solid ${T.border}`,
+                                boxShadow: "0 10px 28px rgba(15,23,42,0.14), 0 2px 6px rgba(15,23,42,0.06)",
+                                display: "flex", flexDirection: "column", gap: 2,
+                              }}
+                            >
+                              <div style={{ fontSize: 10.5, fontWeight: 700, color: T.textMuted, padding: "4px 8px 3px" }}>
+                                演示调试
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => { setMoreMenuOpen(false); handleSimulateNearExpiry() }}
+                                title="演示测试：将已认领案件拨至仅剩 52 秒，体验临期闪烁提醒与详情页顺延守护"
+                                style={{
+                                  width: "100%", padding: "7px 9px", borderRadius: 7, border: "none",
+                                  backgroundColor: "transparent", color: T.red, fontSize: 12, fontWeight: 700,
+                                  cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 6,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                <span>⏱</span>
+                                <span>模拟剩50s</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setMoreMenuOpen(false); handleSimulateTimeout() }}
+                                title="演示测试：立即模拟超时并播放 Agent 收回动效"
+                                style={{
+                                  width: "100%", padding: "7px 9px", borderRadius: 7, border: "none",
+                                  backgroundColor: "transparent", color: T.amber, fontSize: 12, fontWeight: 700,
+                                  cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 6,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                <span>⚡</span>
+                                <span>模拟超时回收</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
+
+                {effTab === "dispose" && (
+                  <button
+                    type="button"
+                    onClick={() => act.toggleApp(true, disposeTodos[0]?.id ?? null)}
+                    style={{
+                      height: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                      border: `1px solid ${T.orange}`, backgroundColor: withAlpha(T.orange, 0.10), color: T.orange,
+                    }}
+                  >
+                    📱 打开治理 App 执行现场处置 ›
+                  </button>
+                )}
+              </div>
+
+              {isHybridManager && mgrFilterOpen && (
+                <div className="cy-sup-qbar is-subrow" style={{ borderBottom: `1px solid ${T.border}` }}>
+                  <div className="cy-rq-kw">
+                    <span className="cy-rq-kw-icon" aria-hidden="true">⌕</span>
+                    <input
+                      className="cy-rq-kw-input"
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      placeholder={SEARCH_PH[effTab]}
+                    />
+                    {search && (
+                      <button type="button" className="cy-rq-clear" onClick={() => setSearch("")} title="清空">×</button>
+                    )}
+                  </div>
+
+                  <select
+                    className={`cy-rq-trigger cy-rq-trigger-type${supType !== "all" ? " has-value" : ""}`}
+                    value={supType}
+                    onChange={e => setSupType(e.target.value)}
+                  >
+                    <option value="all">全部事件类型</option>
+                    {supTypeOpts.map(tp => <option key={tp} value={tp}>{tp}</option>)}
+                  </select>
+
+                  {tier !== "flat" && supStreetOpts.length > 0 && (
+                    <select
+                      className={`cy-rq-trigger cy-rq-trigger-area${supStreet !== "all" ? " has-value" : ""}`}
+                      value={supStreet}
+                      onChange={e => setSupStreet(e.target.value)}
+                    >
+                      <option value="all">全部{unitTerm}</option>
+                      {supStreetOpts.map(st => <option key={st} value={st}>{st}</option>)}
+                    </select>
+                  )}
+
+                  <select
+                    className={`cy-rq-trigger cy-rq-trigger-sla${supRisk !== "all" ? " has-value" : ""}`}
+                    value={supRisk}
+                    onChange={e => setSupRisk(e.target.value as "all" | "timeout" | "returned")}
+                  >
+                    <option value="all">全部在途件</option>
+                    <option value="timeout">仅看已超时</option>
+                    <option value="returned">仅看退回重办</option>
+                  </select>
+
+                  {activeSupFilterCount > 0 && (
+                    <button type="button" className="cy-rq-btn-reset" onClick={resetSupFilters}>重置</button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
 
           {/* 表体 + 全量识别右侧推出抽屉分屏容器 */}
           <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>

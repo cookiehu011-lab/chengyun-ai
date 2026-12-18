@@ -18,11 +18,11 @@ import { RESULT_LABEL, SUBSTAGE_LABEL, spatialTierOf } from "./types"
 /* ─────────────────────── 颜色映射 ─────────────────────── */
 
 const resultColor: Record<CloseResult, string> = {
-  CLOSED: "#35B985",
-  LOCAL_CLOSED: "#35B985",
-  VOIDED: "#6E8197",
-  INVALID: "#E45E58",
-  SPECIAL_NO_ISSUE: "#E45E58",
+  CLOSED: "#16865F",
+  LOCAL_CLOSED: "#16865F",
+  VOIDED: "#66758A",
+  INVALID: "#D63D4A",
+  SPECIAL_NO_ISSUE: "#D63D4A",
 }
 
 /* ─────────────────────── 范围隔离（P0-1）共用 ─────────────────────── */
@@ -83,6 +83,10 @@ export function V20Archive() {
   const [tab, setTab] = useState<string>("all")
   const [closeSub, setCloseSub] = useState<string>("all")
   const [kw, setKw] = useState("")
+  const [typeFilter, setTypeFilter] = useState<string>("all")
+  const [timeFilter, setTimeFilter] = useState<string>("all")
+  const [streetFilter, setStreetFilter] = useState<string>("all")
+  const [sourceFilter, setSourceFilter] = useState<string>("all")
   const [selectedCase, setSelectedCase] = useState<CaseRec | null>(null)
   const [viewer, setViewer] = useState<string | null>(null)
 
@@ -91,88 +95,169 @@ export function V20Archive() {
     return <ArchiveSuperAdmin t={t} />
   }
 
+  const tier = spatialTierOf(t.meta)
+  const unitTerm = t.meta.unitTerm ?? "街道"
   const localLabel = t.meta.localClosedLabel
   const tabs = ARCHIVE_TABS(localLabel)
   // 范围隔离（P0-1）：按顶栏账号辖区过滤；档案仅收录终态案件（result 非空，已结束）
   const all = casesInScope(t, me?.id).filter(c => c.result && !c.mergedInto)
+  const typeOptions = Array.from(new Set(all.map(c => c.type.minor)))
+  const streetOptions = Array.from(new Set(all.map(c => c.spatialUnit).filter(Boolean)))
+  const sourceOptions = Array.from(new Set(all.map(c => c.sources[0]?.source ?? c.source).filter(Boolean)))
 
   // 搜索索引：主案号 + 位置/类型 + 全部外部源单号
   const q = kw.trim().toLowerCase()
+  const nowTs = Date.now()
+  const timeWindowMs: Record<string, number> = {
+    "24h": 24 * 3600_000,
+    "7d": 7 * 24 * 3600_000,
+    "30d": 30 * 24 * 3600_000,
+  }
   const hitKw = (c: CaseRec) => {
     if (!q) return true
     return [c.id, c.locationDesc, c.type.category, c.type.major, c.type.minor, ...c.sources.map(s => s.sourceNo)]
       .join("\n").toLowerCase().includes(q)
   }
-  let filtered = (tab === "all" ? all : all.filter(c => c.result === tab)).filter(hitKw)
-  // 结案 Tab 二级筛选：核查结案（默认）/ 自然消散（closeKind）
+  let filtered = (tab === "all" ? all : all.filter(c => c.result === tab)).filter(c => {
+    if (!hitKw(c)) return false
+    if (typeFilter !== "all" && c.type.minor !== typeFilter) return false
+    if (tier !== "flat" && streetFilter !== "all" && c.spatialUnit !== streetFilter) return false
+    if (sourceFilter !== "all" && (c.sources[0]?.source ?? c.source) !== sourceFilter) return false
+    if (timeFilter !== "all") {
+      const ts = c.endedAt ?? c.createdAt
+      if (nowTs - ts > (timeWindowMs[timeFilter] ?? Infinity)) return false
+    }
+    return true
+  })
+  // 结案 Tab 二级筛选：核查结案 / 自然消散（并入单行下拉框）
   if (tab === "CLOSED" && closeSub !== "all") {
     filtered = filtered.filter(c => closeSub === "自然消散" ? c.closeKind === "自然消散" : c.closeKind !== "自然消散")
   }
+  const hasAnyFilter = Boolean(q || typeFilter !== "all" || timeFilter !== "all" || streetFilter !== "all" || sourceFilter !== "all" || (tab === "CLOSED" && closeSub !== "all"))
+  const resetArchiveFilters = () => {
+    setKw(""); setTypeFilter("all"); setTimeFilter("all"); setStreetFilter("all"); setSourceFilter("all"); setCloseSub("all")
+  }
 
   return (
-    <div style={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", padding: 18, gap: 10 }}>
-      <PageHead
-        title={
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            <span>事件档案</span>
-            <Tag c="var(--primary)">数据范围：{scopeRangeLabel(t, me?.id)}</Tag>
-          </span>
-        }
-        tabs={tabs}
-        tab={tab}
-        onTab={setTab}
-        right={
-          <>
-            <TextInput
-              value={kw}
-              onChange={e => setKw(e.target.value)}
-              placeholder="搜索案号 / 位置 / 类型 / 外部源单号"
-              style={{ width: 256, height: 32 }}
-            />
-            <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>已结束归档 · 共 {filtered.length} 件</span>
-          </>
-        }
-      />
-
-      {tab === "CLOSED" && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>结案细类</span>
-          {CLOSE_SUB_TABS.map(x => (
-            <div
-              key={x.k}
-              onClick={() => setCloseSub(x.k)}
-              style={{
-                padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: "pointer",
-                background: closeSub === x.k ? "var(--primary)" : "var(--card)",
-                color: closeSub === x.k ? "var(--primary-foreground)" : "var(--muted-foreground)",
-                border: `1px solid ${closeSub === x.k ? "var(--primary)" : "var(--border)"}`,
-              }}
-            >
-              {x.label}
-            </div>
-          ))}
+    <div style={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: "var(--background)", padding: 14, boxSizing: "border-box" }}>
+      <div
+        style={{
+          flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden",
+          backgroundColor: "var(--card)", border: "1px solid var(--border)", borderRadius: 12,
+        }}
+      >
+        <div style={{ padding: "12px 18px 10px", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+          <PageHead
+            title={
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 16, fontWeight: 600, color: "var(--foreground)" }}>事件档案</span>
+                <Tag c="var(--primary)">数据范围：{scopeRangeLabel(t, me?.id)}</Tag>
+              </span>
+            }
+            tabs={tabs}
+            tab={tab}
+            onTab={next => { setTab(next); if (next !== "CLOSED") setCloseSub("all") }}
+            right={
+              <span style={{ fontSize: 12, color: "var(--muted-foreground)" }}>已结束归档 · 共 {filtered.length} 件</span>
+            }
+          />
         </div>
-      )}
 
-      <div style={{ flex: 1, overflow: "auto" }}>
-        <Table
-          cols={[
-            { k: "id", label: "案件号", w: 140 },
-            { k: "thumb", label: "现场图", w: 78 },
-            { k: "source", label: "来源渠道", w: 126 },
-            { k: "type", label: "事件类型", w: 148 },
-            { k: "location", label: "发生位置" },
-            { k: "result", label: "归档结论", w: 148 },
-            { k: "dur", label: "有效耗时", w: 106 },
-            { k: "time", label: "归档时间", w: 118 },
-            { k: "op", label: "操作", w: 76 },
-          ]}
-          empty={q ? "未找到匹配的已归档事件" : "当前范围内暂无已结束归档事件"}
+        {/* 单行平铺多维查询栏（切结案页签时结案细类并入下拉框；无片区租户自动隐藏所属街道） */}
+        <div className="cy-arch-qzone" style={{ borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+        <div className="cy-rq-kw">
+          <span className="cy-rq-kw-icon" aria-hidden="true">⌕</span>
+          <input
+            className="cy-rq-kw-input"
+            value={kw}
+            onChange={e => setKw(e.target.value)}
+            placeholder="搜索案号 / 位置 / 类型 / 外部源单号"
+          />
+          {kw && (
+            <button type="button" className="cy-rq-clear" onClick={() => setKw("")} title="清空">×</button>
+          )}
+        </div>
+
+        <select
+          className={`cy-rq-trigger cy-rq-trigger-type${typeFilter !== "all" ? " has-value" : ""}`}
+          value={typeFilter}
+          onChange={e => setTypeFilter(e.target.value)}
         >
-          {filtered.map(c => (
-            <ArchiveRow key={c.id} c={c} localLabel={localLabel} onOpen={() => setSelectedCase(c)} />
-          ))}
-        </Table>
+          <option value="all">全部事件类型</option>
+          {typeOptions.map(tp => <option key={tp} value={tp}>{tp}</option>)}
+        </select>
+
+        <select
+          className={`cy-rq-trigger cy-rq-trigger-time${timeFilter !== "all" ? " has-value" : ""}`}
+          value={timeFilter}
+          onChange={e => setTimeFilter(e.target.value)}
+        >
+          <option value="all">归档时间：全部</option>
+          <option value="24h">近 24 小时</option>
+          <option value="7d">近 7 天</option>
+          <option value="30d">近 30 天</option>
+        </select>
+
+        {tier !== "flat" && streetOptions.length > 0 && (
+          <select
+            className={`cy-rq-trigger cy-rq-trigger-street${streetFilter !== "all" ? " has-value" : ""}`}
+            value={streetFilter}
+            onChange={e => setStreetFilter(e.target.value)}
+          >
+            <option value="all">全部{unitTerm}</option>
+            {streetOptions.map(st => <option key={st} value={st}>{st}</option>)}
+          </select>
+        )}
+
+        <select
+          className={`cy-rq-trigger cy-rq-trigger-source${sourceFilter !== "all" ? " has-value" : ""}`}
+          value={sourceFilter}
+          onChange={e => setSourceFilter(e.target.value)}
+        >
+          <option value="all">全部来源渠道</option>
+          {sourceOptions.map(src => <option key={src} value={src}>{src}</option>)}
+        </select>
+
+        {tab === "CLOSED" && (
+          <select
+            className={`cy-rq-trigger cy-rq-trigger-subkind${closeSub !== "all" ? " has-value" : ""}`}
+            value={closeSub}
+            onChange={e => setCloseSub(e.target.value)}
+          >
+            {CLOSE_SUB_TABS.map(x => (
+              <option key={x.k} value={x.k}>{x.k === "all" ? "结案细类：全部" : x.label}</option>
+            ))}
+          </select>
+        )}
+
+        {hasAnyFilter && (
+          <div className="cy-arch-right">
+            <button type="button" className="cy-rq-btn-reset" onClick={resetArchiveFilters}>
+              重置
+            </button>
+          </div>
+        )}
+      </div>
+
+        <div style={{ flex: 1, overflow: "auto", padding: "12px 14px 14px" }}>
+          <Table
+            cols={[
+              { k: "id", label: "现场图 / 事件编号", w: 220 },
+              { k: "discover", label: "发现时间", w: 124 },
+              { k: "type", label: "事件类型", w: 148 },
+              { k: "location", label: "位置" },
+              { k: "result", label: "归档结论", w: 148 },
+              { k: "dur", label: "有效耗时", w: 112 },
+              { k: "time", label: "归档时间", w: 124 },
+              { k: "op", label: "操作", w: 80 },
+            ]}
+            empty={q ? "未找到匹配的已归档事件" : "当前范围内暂无已结束归档事件"}
+          >
+            {filtered.map(c => (
+              <ArchiveRow key={c.id} c={c} tier={tier} localLabel={localLabel} onOpen={() => setSelectedCase(c)} />
+            ))}
+          </Table>
+        </div>
       </div>
 
       {selectedCase && (
@@ -189,8 +274,14 @@ export function V20Archive() {
   )
 }
 
-function ArchiveRow({ c, localLabel, onOpen }: { c: CaseRec; localLabel: string; onOpen: () => void }) {
+function ArchiveRow({ c, tier, localLabel, onOpen }: { c: CaseRec; tier: "grid" | "subarea" | "flat"; localLabel: string; onOpen: () => void }) {
   const r = c.result
+  const locationSub =
+    tier === "grid"
+      ? (c.gridName ? `${c.spatialUnit} · ${c.gridName}` : c.spatialUnit)
+      : tier === "subarea"
+        ? c.spatialUnit
+        : (c.camera || c.source)
   return (
     <tr
       onClick={onOpen}
@@ -198,33 +289,51 @@ function ArchiveRow({ c, localLabel, onOpen }: { c: CaseRec; localLabel: string;
       onMouseEnter={e => { e.currentTarget.style.background = "var(--row-hover)" }}
       onMouseLeave={e => { e.currentTarget.style.background = "transparent" }}
     >
+      {/* 1. 现场图 / 事件编号（与 AI 实时治理 100% 统一） */}
       <Td>
-        <span style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, fontWeight: 700, color: "var(--primary)" }}>
-          {c.id}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+          <ImgThumb src={c.sources[0]?.imgs[0] ?? ""} w={58} h={40} />
+          <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+            <span style={{ fontSize: 12, lineHeight: "18px", fontWeight: 600, color: "var(--primary)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              {c.id}
+            </span>
+            <span style={{ fontSize: 12, lineHeight: "18px", color: "var(--muted-foreground)", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span>{c.sources[0]?.source ?? c.source}</span>
+              {c.sources.length > 1 && <Tag c="var(--primary)">+{c.sources.length - 1}</Tag>}
+            </span>
+          </div>
+        </div>
       </Td>
+      {/* 2. 发现时间 */}
+      <Td style={{ fontSize: 12, lineHeight: "18px", color: "var(--muted-foreground)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+        {fmtTime(c.sources[0]?.at ?? c.createdAt)}
+      </Td>
+      {/* 3. 事件类型（小类 + 大类） */}
       <Td>
-        <ImgThumb src={c.sources[0]?.imgs[0] ?? ""} w={56} h={38} />
+        <div style={{ fontSize: 13, lineHeight: "19.5px", fontWeight: 400, color: "var(--foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.minor}</div>
+        <div style={{ fontSize: 12, lineHeight: "18px", color: "var(--muted-foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.major}</div>
       </Td>
-      <Td style={{ whiteSpace: "nowrap" }}>
-        <span>{c.sources[0]?.source ?? c.source}</span>
-        {c.sources.length > 1 && <Tag c="var(--primary)" style={{ marginLeft: 4 }}>+{c.sources.length - 1}</Tag>}
-      </Td>
+      {/* 4. 位置（具体位置 + 街道·网格 / 街道 / 相机，与 AI 实时治理粒度 100% 一致） */}
       <Td>
-        <div style={{ fontWeight: 600, color: "var(--foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.type.minor}</div>
-        <div style={{ fontSize: 11, color: "var(--muted-foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.spatialUnit}</div>
+        <div style={{ fontSize: 13, lineHeight: "19.5px", fontWeight: 400, color: "var(--foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={c.locationDesc}>
+          {c.locationDesc || (c.camera ?? "—")}
+        </div>
+        {locationSub && (
+          <div style={{ fontSize: 12, lineHeight: "18px", color: "var(--muted-foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {locationSub}
+          </div>
+        )}
       </Td>
-      <Td style={{ whiteSpace: "nowrap" }}><span title={c.locationDesc}>{c.locationDesc}</span></Td>
       <Td style={{ whiteSpace: "nowrap" }}>
         {r
           ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
               <Tag c={resultColor[r]}>{r === "LOCAL_CLOSED" ? localLabel : RESULT_LABEL[r]}</Tag>
-              {r === "CLOSED" && c.closeKind === "自然消散" && <Tag c="#8B5CF6">自然消散</Tag>}
+              {r === "CLOSED" && c.closeKind === "自然消散" && <Tag c="#7568D8">自然消散</Tag>}
             </span>
           : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>已归档</span>}
       </Td>
-      <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 12, whiteSpace: "nowrap" }}>{fmtDur(effectiveLedgerMs(c))}</Td>
-      <Td style={{ fontFamily: "JetBrains Mono, monospace", fontSize: 11.5, color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>{c.endedAt ? fmtTime(c.endedAt) : "—"}</Td>
+      <Td style={{ fontSize: 12, lineHeight: "18px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmtDur(effectiveLedgerMs(c))}</Td>
+      <Td style={{ fontSize: 12, lineHeight: "18px", color: "var(--muted-foreground)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c.endedAt ? fmtTime(c.endedAt) : "—"}</Td>
       <Td onClick={e => { e.stopPropagation(); onOpen() }}><Btn v="soft" sm onClick={onOpen}>详情</Btn></Td>
     </tr>
   )

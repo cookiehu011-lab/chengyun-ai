@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client"
 import { setWorkerUrl } from "maplibre-gl"
 import App from "./App?rev=cr50"
 import "./index.css"
+import "./v20/styles/topbar.css"
+import "./v20/styles/query-recognition.css"
 
 // 显式指定 MapLibre worker 地址：maplibre-gl 6.x 默认在运行时用
 // new URL('./maplibre-gl-worker.mjs', import.meta.url) 拼路径，文件名动态计算

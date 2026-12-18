@@ -19724,53 +19724,16 @@ function TopNav({
   }
 
   return (
-    <header
-      style={{
-        height: 56,
-        flexShrink: 0,
-        display: "flex",
-        alignItems: "center",
-        background: "var(--topbar-bg)",
-        backdropFilter: "blur(20px)",
-        WebkitBackdropFilter: "blur(20px)",
-        borderBottom: `1px solid var(--topbar-border)`,
-        boxShadow: "var(--topbar-shadow)",
-        paddingLeft: 10,
-        paddingRight: 10,
-        gap: 0,
-        overflow: "visible",
-        position: "relative",
-        zIndex: 60,
-      }}
-    >
-      {/* 品牌区：城运AI + V2.0 徽标 */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          marginRight: 8,
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: `linear-gradient(135deg,${T.primary} 0%,${T.accent} 100%)`,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 5px 16px rgba(50,109,255,0.36), inset 0 1px 0 rgba(255,255,255,0.30)",
-          }}
-        >
+    <header className="app-topbar">
+      {/* 品牌区：纯平面 34x34 主色圆角标识 + 城运AI + V2.0 */}
+      <div className="app-brand">
+        <div className="app-brand-mark" aria-hidden="true">
           <svg
-            width="15"
-            height="15"
+            width="17"
+            height="17"
             viewBox="0 0 24 24"
             fill="none"
-            stroke={T.cardSolid}
+            stroke="currentColor"
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -19778,398 +19741,174 @@ function TopNav({
             <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
           </svg>
         </div>
-        <div>
-          <div
-            style={{
-              fontWeight: 800,
-              fontSize: 14,
-              color: T.text,
-              lineHeight: 1.15,
-              letterSpacing: "0.02em",
-              whiteSpace: "nowrap",
-            }}
-          >
-            城运AI
-          </div>
-          <div style={{ fontSize: 9.5, color: T.textMuted, fontWeight: 500, letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
-            {shortTenant(curTenantObj?.meta.name)}
-          </div>
-        </div>
-        <span
-          title={APP_VERSION}
-          style={{
-            fontSize: 9.5,
-            fontWeight: 700,
-            color: T.primary,
-            backgroundColor: "var(--primary-light)",
-            whiteSpace: "nowrap",
-            padding: "1px 6px",
-            borderRadius: 999,
-            border: "1px solid rgba(50,109,255,0.22)",
-          }}
-        >
-          V2.0
-        </span>
+        <span className="app-brand-name">城运AI</span>
+        <span className="app-brand-version" title={APP_VERSION}>V2.0</span>
       </div>
 
-      {/* Divider */}
-      <div
-        style={{
-          width: 1,
-          height: 20,
-          backgroundColor: T.border,
-          marginRight: 6,
-          flexShrink: 0,
-        }}
-      />
-
-      {/* 导航（6 模块 · 禁止挤压重叠） */}
-      <nav style={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
+      {/* 业务主导航（64px 全高点击区，选中态主色 600 + 底部 3px 线） */}
+      <nav className="app-primary-nav" aria-label="主导航">
         {(navList ?? []).map((item) => {
           const isActive = activeModule === item.id
           return (
             <button
               key={item.id}
               type="button"
+              className="app-nav-item"
+              aria-current={isActive ? "page" : undefined}
               onClick={() => onModuleChange(item.id)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-                padding: "5px 7px",
-                borderRadius: 8,
-                border: "none",
-                cursor: "pointer",
-                position: "relative",
-                backgroundColor: isActive ? "var(--nav-active-bg)" : "transparent",
-                color: isActive ? T.primary : T.textSub,
-                fontWeight: isActive ? 700 : 500,
-                fontSize: 12,
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-                transition: "all 0.2s ease",
-                boxShadow: isActive ? "inset 0 1px 0 var(--inset-hi)" : "none",
-              }}
             >
-              <span style={{ opacity: isActive ? 1 : 0.65, display: "flex" }}>
+              <span className="app-nav-icon" aria-hidden="true">
                 {navIcon(item.iconKey)}
               </span>
-              {item.label}
-              {isActive && (
-                <span
-                  style={{
-                    position: "absolute",
-                    bottom: -1,
-                    left: 10,
-                    right: 10,
-                    height: 2.5,
-                    borderRadius: "2px 2px 0 0",
-                    background: `linear-gradient(90deg,transparent,${T.primary},transparent)`,
-                    boxShadow: "0 0 10px rgba(50,109,255,0.55)",
-                  }}
-                />
-              )}
+              <span>{item.label}</span>
             </button>
           )
         })}
       </nav>
 
-      {/* 右侧控制器组：一体化玻璃身份胶囊 → 治理App分屏 → 皮肤 → 重置 */}
-      <div style={{ display: "flex", alignItems: "center", gap: 5, marginLeft: "auto", flexShrink: 0 }}>
-        {/* 一体化玻璃拟态租户 & 身份切换器（对齐 V1.3 IdentityPicker，告别原生 select） */}
-        <div
-          ref={pickerRef}
-          style={{
-            position: "relative",
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            padding: 2,
-            borderRadius: 10,
-            border: `1px solid ${T.border}`,
-            backgroundColor: "var(--chip-bg)",
-            boxShadow: "inset 0 1px 0 var(--inset-hi)",
-          }}
-        >
-          {/* 租户段 */}
-          <button
-            type="button"
-            onClick={() => setOpenDrop((o) => (o === "tenant" ? null : "tenant"))}
-            title={curTenantObj?.meta.name ?? "切换租户"}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 3,
-              padding: "4px 6px",
-              borderRadius: 8,
-              border: "none",
-              background: openDrop === "tenant" ? "var(--nav-active-bg)" : "transparent",
-              color: T.text,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            <span style={{ fontSize: 10, color: T.textMuted, fontWeight: 500 }}>租户</span>
-            <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 72, overflow: "hidden", textOverflow: "ellipsis" }}>
-              {shortTenant(curTenantObj?.meta.name)}
-            </span>
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6 }}>
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
-
-          <span style={{ width: 1, height: 14, backgroundColor: T.border }} />
-
-          {/* 账号·角色段 */}
-          <button
-            type="button"
-            onClick={() => setOpenDrop((o) => (o === "account" ? null : "account"))}
-            title={curAccObj ? `${curAccObj.name} · ${curOrgObj?.name ?? ""} · ${curRoleObj?.name ?? ""}` : "切换账号"}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              padding: "4px 6px",
-              borderRadius: 8,
-              border: "none",
-              background: openDrop === "account" ? "var(--nav-active-bg)" : "transparent",
-              color: T.text,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            <span
-              style={{
-                width: 17,
-                height: 17,
-                borderRadius: "50%",
-                background: `linear-gradient(135deg,${T.primary},${T.accent})`,
-                color: "#fff",
-                fontSize: 9.5,
-                fontWeight: 700,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
+      {/* 右侧控制器组：客户与账号独立选择 → 治理App → 清爽/科技 → 重置 */}
+      <div className="app-topbar-tools">
+        <div ref={pickerRef} className="app-context-picker">
+          {/* 客户（租户）独立选择 */}
+          <div className="app-context-control">
+            <button
+              type="button"
+              className="app-context-trigger"
+              aria-expanded={openDrop === "tenant"}
+              onClick={() => setOpenDrop((o) => (o === "tenant" ? null : "tenant"))}
+              title={curTenantObj?.meta.name ?? "切换客户"}
             >
-              {(curAccObj?.name ?? "用").slice(0, 1)}
-            </span>
-            <span style={{ fontSize: 11, fontWeight: 700 }}>{curAccObj?.name ?? "选择账号"}</span>
-            {curRoleObj && (
-              <span style={{ fontSize: 10, color: T.textMuted, maxWidth: 68, overflow: "hidden", textOverflow: "ellipsis" }}>
-                · {curRoleObj.name}
-              </span>
-            )}
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ opacity: 0.6 }}>
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
+              <span className="app-context-caption">客户</span>
+              <span className="app-tenant-name">{shortTenant(curTenantObj?.meta.name)}</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" style={{ opacity: 0.55 }}>
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
 
-          {/* 租户浮层菜单 */}
-          {openDrop === "tenant" && (
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                top: "calc(100% + 6px)",
-                zIndex: 200,
-                minWidth: 248,
-                border: `1px solid ${T.border}`,
-                borderRadius: 11,
-                backgroundColor: "var(--panel-solid)",
-                boxShadow: "var(--shadow-lg)",
-                padding: 5,
-              }}
-            >
-              <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, padding: "4px 8px 6px" }}>切换演示租户场景</div>
-              {Object.values(v20Ctx.s.tenants).map((tn) => {
-                const on = tn.meta.id === currentTenantId
-                const custRec = v20Ctx.s.tenants["seetime"]?.customers?.find((c) => c.id === tn.meta.id)
-                const isDisabledCust = custRec?.status === "停用"
-                const tplTag = isDisabledCust
-                  ? "已停用"
-                  : tn.meta.id === "seetime"
-                    ? "SaaS超管"
-                    : tn.meta.template === "city"
-                      ? "城市治理"
-                      : tn.meta.template === "scenic"
-                        ? "智慧景区"
-                        : "轻量直派"
-                return (
-                  <button
-                    key={tn.meta.id}
-                    type="button"
-                    disabled={isDisabledCust}
-                    onClick={() => {
-                      if (isDisabledCust) return
-                      onSwitchTenant(tn.meta.id)
-                      setOpenDrop(null)
-                    }}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "7px 9px",
-                      borderRadius: 8,
-                      border: "none",
-                      cursor: isDisabledCust ? "not-allowed" : "pointer",
-                      opacity: isDisabledCust ? 0.45 : 1,
-                      textAlign: "left",
-                      backgroundColor: on ? "var(--nav-active-bg)" : "transparent",
-                      color: on ? T.primary : T.text,
-                    }}
-                  >
-                    <span style={{ fontSize: 12, fontWeight: on ? 700 : 500 }}>{tn.meta.name}</span>
-                    <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, backgroundColor: "var(--card-2)", color: isDisabledCust ? T.red : T.textMuted, flexShrink: 0 }}>
-                      {tplTag}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
-          {/* 账号浮层菜单 */}
-          {openDrop === "account" && curTenantObj && (
-            <div
-              style={{
-                position: "absolute",
-                right: 0,
-                top: "calc(100% + 6px)",
-                zIndex: 200,
-                minWidth: 286,
-                maxHeight: 380,
-                overflowY: "auto",
-                border: `1px solid ${T.border}`,
-                borderRadius: 11,
-                backgroundColor: "var(--panel-solid)",
-                boxShadow: "var(--shadow-lg)",
-                padding: 5,
-              }}
-            >
-              <div style={{ fontSize: 10, fontWeight: 700, color: T.textMuted, padding: "4px 8px 6px" }}>
-                切换登录账号
+            {openDrop === "tenant" && (
+              <div className="app-context-menu" role="menu">
+                <div className="app-menu-heading">切换演示客户场景</div>
+                {Object.values(v20Ctx.s.tenants).map((tn) => {
+                  const on = tn.meta.id === currentTenantId
+                  const custRec = v20Ctx.s.tenants["seetime"]?.customers?.find((c) => c.id === tn.meta.id)
+                  const isDisabledCust = custRec?.status === "停用"
+                  const tplTag = isDisabledCust
+                    ? "已停用"
+                    : tn.meta.id === "seetime"
+                      ? "SaaS超管"
+                      : tn.meta.template === "city"
+                        ? "城市治理"
+                        : tn.meta.template === "scenic"
+                          ? "智慧景区"
+                          : "轻量直派"
+                  return (
+                    <button
+                      key={tn.meta.id}
+                      type="button"
+                      className="app-menu-option"
+                      aria-pressed={on}
+                      disabled={isDisabledCust}
+                      onClick={() => {
+                        if (isDisabledCust) return
+                        onSwitchTenant(tn.meta.id)
+                        setOpenDrop(null)
+                      }}
+                    >
+                      <span className="app-menu-option-copy">
+                        <span style={{ fontWeight: on ? 600 : 500 }}>{tn.meta.name}</span>
+                        <small>{tplTag}</small>
+                      </span>
+                      {on && <span style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>✓</span>}
+                    </button>
+                  )
+                })}
               </div>
-              {curTenantObj.accounts.map((acc) => {
-                const on = acc.id === webAccountId
-                const isAccDisabled = acc.status === "停用"
-                const org = curTenantObj.orgs.find((o) => o.id === acc.orgId)
-                const role = resolveAccountRole(curTenantObj, acc)
-                return (
-                  <button
-                    key={acc.id}
-                    type="button"
-                    disabled={isAccDisabled}
-                    onClick={() => {
-                      if (isAccDisabled) return
-                      onSwitchWeb(acc.id)
-                      setOpenDrop(null)
-                    }}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "7px 9px",
-                      borderRadius: 8,
-                      border: "none",
-                      cursor: isAccDisabled ? "not-allowed" : "pointer",
-                      opacity: isAccDisabled ? 0.45 : 1,
-                      textAlign: "left",
-                      backgroundColor: on ? "var(--nav-active-bg)" : "transparent",
-                      color: on ? T.primary : T.text,
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: on ? 700 : 600 }}>
-                        {acc.name}
-                        <span style={{ fontSize: 10.5, fontWeight: 400, color: T.textMuted, marginLeft: 6 }}>
+            )}
+          </div>
+
+          <span className="app-context-divider" aria-hidden="true" />
+
+          {/* 账号·角色独立选择 */}
+          <div className="app-context-control">
+            <button
+              type="button"
+              className="app-context-trigger app-account-trigger"
+              aria-expanded={openDrop === "account"}
+              onClick={() => setOpenDrop((o) => (o === "account" ? null : "account"))}
+              title={curAccObj ? `${curAccObj.name} · ${curOrgObj?.name ?? ""} · ${curRoleObj?.name ?? ""}` : "切换账号"}
+            >
+              <span className="app-avatar">{(curAccObj?.name ?? "用").slice(0, 1)}</span>
+              <span className="app-account-copy">
+                <strong>{curAccObj?.name ?? "选择账号"}</strong>
+                {curRoleObj && <small>{curRoleObj.name}</small>}
+              </span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" style={{ opacity: 0.55 }}>
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+
+            {openDrop === "account" && curTenantObj && (
+              <div className="app-context-menu app-account-menu" role="menu">
+                <div className="app-menu-heading">切换登录账号</div>
+                {curTenantObj.accounts.map((acc) => {
+                  const on = acc.id === webAccountId
+                  const isAccDisabled = acc.status === "停用"
+                  const org = curTenantObj.orgs.find((o) => o.id === acc.orgId)
+                  const role = resolveAccountRole(curTenantObj, acc)
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      className="app-menu-option"
+                      aria-pressed={on}
+                      disabled={isAccDisabled}
+                      onClick={() => {
+                        if (isAccDisabled) return
+                        onSwitchWeb(acc.id)
+                        setOpenDrop(null)
+                      }}
+                    >
+                      <span className="app-menu-option-copy">
+                        <span style={{ fontWeight: on ? 600 : 500 }}>{acc.name}</span>
+                        <small>
                           {org?.name ?? ""}{role ? ` · ${role.name}` : ""}{isAccDisabled ? "（已停用）" : ""}
-                        </span>
-                      </div>
-                    </div>
-                    {on && <span style={{ fontSize: 12, fontWeight: 700, color: T.primary, flexShrink: 0 }}>✓</span>}
-                  </button>
-                )
-              })}
-            </div>
-          )}
+                        </small>
+                      </span>
+                      {on && <span style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>✓</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* 治理App 开关胶囊（带矢量手机图标与角标） */}
+        <span className="app-tool-divider" aria-hidden="true" />
+
+        {/* 治理App 工具入口 */}
         <button
           type="button"
+          className="app-tool-button"
+          aria-pressed={appOpen}
           onClick={onToggleApp}
           title="右侧分屏展示城运治理 App 仿真器"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            padding: "4px 8px",
-            borderRadius: 10,
-            border: `1px solid ${appOpen ? T.primary : T.border}`,
-            background: appOpen ? "var(--nav-active-bg)" : "var(--chip-bg)",
-            color: appOpen ? T.primary : T.textSub,
-            fontSize: 11,
-            fontWeight: 700,
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-            boxShadow: "inset 0 1px 0 var(--inset-hi)",
-          }}
         >
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <rect x="6" y="2" width="12" height="20" rx="2.5" />
             <line x1="11" y1="18" x2="13" y2="18" />
           </svg>
-          治理App
-          <span
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              color: appOpen ? "#FFFFFF" : T.primary,
-              background: appOpen ? T.primary : "var(--primary-light)",
-              borderRadius: 999,
-              padding: "0 5px",
-              lineHeight: "15px",
-            }}
-          >
-            {appMineCount}
-          </span>
+          <span>治理App</span>
+          <span className="app-tool-count">{appMineCount}</span>
         </button>
 
         {/* 皮肤切换：清爽 / 科技 */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            padding: 2,
-            borderRadius: 10,
-            border: `1px solid ${T.border}`,
-            backgroundColor: "var(--chip-bg)",
-          }}
-          role="group"
-          aria-label="皮肤配色切换"
-        >
+        <div className="app-theme-switch" role="group" aria-label="皮肤配色切换">
           {(
             [
-              ["light", "清爽", (
-                <svg key="sun" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-                </svg>
-              )],
-              ["tech", "科技", (
-                <svg key="moon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
-                </svg>
-              )],
+              ["light", "清爽"],
+              ["tech", "科技"],
             ] as const
-          ).map(([value, label, icon]) => {
+          ).map(([value, label]) => {
             const active = skin === value
             return (
               <button
@@ -20177,49 +19916,19 @@ function TopNav({
                 type="button"
                 onClick={() => onSkinChange(value)}
                 aria-pressed={active}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 3,
-                  padding: "4px 6px",
-                  borderRadius: 7,
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  whiteSpace: "nowrap",
-                  transition: "all 0.2s ease",
-                  backgroundColor: active ? T.primary : "transparent",
-                  color: active ? "#FFFFFF" : T.textMuted,
-                  boxShadow: active ? "0 2px 8px rgba(50,109,255,0.35)" : "none",
-                }}
               >
-                {icon}
                 {label}
               </button>
             )
           })}
         </div>
 
-        {/* 重置演示数据（小图标） */}
+        {/* 重置演示数据 */}
         <button
           type="button"
+          className="app-tool-button app-reset-button"
           onClick={() => { if (confirm("确定重置 V2.0 演示数据？")) onResetAll() }}
           title="重置 V2.0 演示数据"
-          style={{
-            width: 26,
-            height: 26,
-            flexShrink: 0,
-            borderRadius: 8,
-            border: `1px solid ${T.border}`,
-            background: "var(--chip-bg)",
-            color: T.textSub,
-            cursor: "pointer",
-            fontSize: 13,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
         >
           ↻
         </button>

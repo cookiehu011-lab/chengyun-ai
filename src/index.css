@@ -19,100 +19,99 @@
 }
 
 :root {
-  --background: #F3FAFF;
-  --background-soft: #EAF6FF;
-  --background-panel: rgba(255, 255, 255, 0.72);
+  --background: #F5F7FA;
+  --background-soft: #F7F9FC;
+  --background-panel: #FFFFFF;
   --background-panel-solid: #FFFFFF;
-  --foreground: #162D4D;
-  --card: rgba(255, 255, 255, 0.82);
+  --foreground: #1F2937;
+  --card: #FFFFFF;
   --card-solid: #FFFFFF;
-  --card-foreground: #162D4D;
+  --card-foreground: #1F2937;
   --primary: #326DFF;
   --primary-foreground: #FFFFFF;
-  --primary-light: rgba(50, 109, 255, 0.14);
-  --secondary: #F3FAFF;
-  --secondary-foreground: #6E8197;
-  --muted: #F3FAFF;
-  --muted-foreground: #6E8197;
-  --accent: #24D6D2;
+  --primary-light: #EDF3FF;
+  --secondary: #F7F9FC;
+  --secondary-foreground: #475569;
+  --muted: #F5F7FA;
+  --muted-foreground: #66758A;
+  --accent: #127D8B;
   --accent-foreground: #FFFFFF;
-  --accent-light: rgba(36, 214, 210, 0.14);
-  --border: rgba(184, 216, 245, 0.55);
-  --border-strong: #B8D8F5;
+  --accent-light: rgba(18, 125, 139, 0.10);
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
   --ring: #326DFF;
-  --radius: 14px;
-  --radius-lg: 18px;
-  --shadow-sm: 0 1px 2px rgba(22, 45, 77, 0.04);
-  --shadow: 0 4px 20px rgba(22, 45, 77, 0.07);
-  --shadow-md: 0 10px 32px rgba(22, 45, 77, 0.10);
-  --shadow-lg: 0 16px 48px rgba(22, 45, 77, 0.14);
-  --shadow-glow: 0 0 24px rgba(50, 109, 255, 0.14);
-  --shadow-glow-strong: 0 0 40px rgba(50, 109, 255, 0.22);
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.12);
+  --shadow-glow: 0 0 18px rgba(50, 109, 255, 0.10);
+  --shadow-glow-strong: 0 0 28px rgba(50, 109, 255, 0.18);
 
-  /* Glass panel — premium light */
-  --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-bg-strong: rgba(255, 255, 255, 0.90);
-  --glass-border: rgba(255, 255, 255, 0.62);
-  --glass-border-soft: rgba(184, 216, 245, 0.45);
-  --glass-highlight: rgba(255, 255, 255, 0.95);
-  --glass-shadow: 0 8px 32px rgba(22, 45, 77, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  --glass-shadow-strong: 0 12px 40px rgba(22, 45, 77, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  /* Clean white surface — V1.0 Web Design Spec */
+  --glass-bg: #FFFFFF;
+  --glass-bg-strong: #FFFFFF;
+  --glass-border: #E2E8F0;
+  --glass-border-soft: #E2E8F0;
+  --glass-highlight: #FFFFFF;
+  --glass-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  --glass-shadow-strong: 0 8px 24px rgba(15, 23, 42, 0.08);
 
-  /* Sidebar — light blue glass */
-  --sidebar-bg: rgba(255, 255, 255, 0.92);
-  --sidebar-bg2: #F3FAFF;
-  --sidebar-border: rgba(184, 216, 245, 0.65);
-  --sidebar-text: #162D4D;
-  --sidebar-muted: #6E8197;
-  --sidebar-active-bg: rgba(50, 109, 255, 0.10);
+  /* Sidebar */
+  --sidebar-bg: #FFFFFF;
+  --sidebar-bg2: #F7F9FC;
+  --sidebar-border: #E2E8F0;
+  --sidebar-text: #1F2937;
+  --sidebar-muted: #66758A;
+  --sidebar-active-bg: #EDF3FF;
   --sidebar-active-text: #326DFF;
   --sidebar-indicator: #326DFF;
 
-  /* Status colors */
+  /* Status colors — V1.0 Web Design Spec */
   --status-pending-case: #326DFF;
-  --status-pending-handle: #FF7A42;
+  --status-pending-handle: #B96A16;
   --status-pending-inspect: #7568D8;
-  --status-pending-void: #FF7A42;
-  --status-closed: #35B985;
-  --status-aborted: #6E8197;
-  --status-invalid: #E45E58;
-  --status-critical: #E45E58;
-  --status-warning: #FF7A42;
-  --status-ai: #24D6D2;
-  /* AI 预测语义色：浅色底用深青保证可读，深色底用亮青 */
-  --ai-deep: #0B9289;
+  --status-pending-void: #B96A16;
+  --status-closed: #16865F;
+  --status-aborted: #66758A;
+  --status-invalid: #D63D4A;
+  --status-critical: #D63D4A;
+  --status-warning: #B96A16;
+  --status-ai: #127D8B;
+  --ai-deep: #127D8B;
 
-  /* ── Extended tokens（皮肤切换用，tech 由 [data-theme] 覆盖） ── */
-  --text-sub: #4A5F7A;
-  --card-2: rgba(243, 250, 255, 0.72);
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", Arial, sans-serif;
+  --font-mono: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", Arial, sans-serif;
+  --font-size-title: 16px;
+
+  /* Extended tokens */
+  --text-sub: #475569;
+  --card-2: #F7F9FC;
   --panel-solid: #FFFFFF;
-  --green: #35B985;
-  --red: #E45E58;
-  --amber: #FF7A42;
+  --green: #16865F;
+  --red: #D63D4A;
+  --amber: #B96A16;
   --purple: #7568D8;
-  --grad-page: linear-gradient(135deg, #EAF6FF 0%, #F3FAFF 100%);
-  --row-bg: rgba(255, 255, 255, 0.45);
-  --row-border: rgba(255, 255, 255, 0.55);
-  --row-hover: rgba(255, 255, 255, 0.78);
-  --control-bg: rgba(255, 255, 255, 0.55);
-  --control-bg-hover: rgba(255, 255, 255, 0.78);
-  --control-border: rgba(184, 216, 245, 0.45);
-  --chip-bg: rgba(255, 255, 255, 0.70);
-  --chip-bg-hover: rgba(255, 255, 255, 0.90);
-  --inset-hi: rgba(255, 255, 255, 0.75);
-  --scroll-thumb: #B8D8F5;
-  --scroll-thumb-hover: #8FC1ED;
-  --scroll-track-soft: rgba(184, 216, 245, 0.22);
-  --topbar-bg: rgba(255, 255, 255, 0.85);
-  --topbar-border: rgba(255, 255, 255, 0.65);
-  --topbar-shadow: 0 8px 32px rgba(22, 45, 77, 0.08);
-  --nav-active-bg: rgba(50, 109, 255, 0.12);
-  --body-bg:
-    radial-gradient(ellipse at 0% 0%, rgba(50, 109, 255, 0.14) 0%, transparent 50%),
-    radial-gradient(ellipse at 100% 0%, rgba(36, 214, 210, 0.11) 0%, transparent 45%),
-    radial-gradient(ellipse at 80% 100%, rgba(50, 109, 255, 0.10) 0%, transparent 40%),
-    radial-gradient(ellipse at 20% 80%, rgba(36, 214, 210, 0.07) 0%, transparent 35%),
-    linear-gradient(180deg, #F8FCFF 0%, #F0F8FF 100%);
+  --grad-page: #F5F7FA;
+  --row-bg: #FFFFFF;
+  --row-border: #E2E8F0;
+  --row-hover: #F5F8FF;
+  --control-bg: #FFFFFF;
+  --control-bg-hover: #F7F9FC;
+  --control-border: #CBD5E1;
+  --chip-bg: #FFFFFF;
+  --chip-bg-hover: #F7F9FC;
+  --inset-hi: #FFFFFF;
+  --scroll-thumb: #CBD5E1;
+  --scroll-thumb-hover: #94A3B8;
+  --scroll-track-soft: #F1F5F9;
+  --topbar-bg: #FFFFFF;
+  --topbar-border: #E2E8F0;
+  --topbar-shadow: none;
+  --nav-active-bg: #EDF3FF;
+  --body-bg: #F5F7FA;
 }
 
 html, body, #root {
@@ -125,14 +124,15 @@ body {
   background: var(--body-bg);
   background-attachment: fixed;
   color: var(--foreground);
-  font-family: 'Noto Sans SC', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 .font-mono {
-  font-family: 'JetBrains Mono', 'Courier New', monospace;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Scrollbars */

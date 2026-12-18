@@ -1033,7 +1033,7 @@ function makeActions(mut: Mut) {
 
     /** App 端监督员（外场核查角色）主动巡查上报事件 */
     appSupervisorReport(input: {
-      minor: string
+      minor?: string
       level: CaseRec["level"]
       locationDesc: string
       spatialUnit: string
@@ -1046,12 +1046,19 @@ function makeActions(mut: Mut) {
         const t = T(s)
         const byId = s.appAccountId
         const acc = t.accounts.find(a => a.id === byId)
-        const std = t.stds.find(st => st.minor === input.minor) ?? t.stds[0]
-        const type = {
-          category: std?.category ?? "市容环境",
-          major: std?.major ?? "市容环境",
-          minor: input.minor,
-        }
+        const cleanMinor = (input.minor ?? "").trim()
+        const std = cleanMinor ? t.stds.find(st => st.minor === cleanMinor) : undefined
+        const type = cleanMinor
+          ? {
+              category: std?.category ?? "市容环境",
+              major: std?.major ?? "市容环境",
+              minor: cleanMinor,
+            }
+          : {
+              category: "待中心核定",
+              major: "待中心核定",
+              minor: "未指定类型（待中心核定）",
+            }
         const unit = t.meta.hasSubArea === false ? t.meta.rootArea : (input.spatialUnit || t.meta.rootArea)
         const m = matchDispatchRule(t, "监督员上报", type, unit)
         const cid = takeCaseNo(t)
@@ -1208,6 +1215,7 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.subStage !== "DISPOSE_DOING" || c.handlerId !== byId) return
+        if (c.dispatchMode === "DIRECT_USER") return
         c.handlerId = undefined; c.assigneeOrgId = undefined; c.subStage = "DISPOSE_WAIT_CLAIM"
         addTrace(c, t, byId, "取消认领", "放回本单位动态认领池")
       })
@@ -1330,12 +1338,18 @@ function makeActions(mut: Mut) {
     selfCheckFail(caseId: string, byId: string, note: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || c.subStage !== "VERIFY_UNIT_SELF" || !can(t, byId, "verify:self_check") || !note.trim()) return
+        if (!c || !note.trim()) return
+        const okUnitSelf = c.subStage === "VERIFY_UNIT_SELF" && can(t, byId, "verify:self_check")
+        const okApplyClose = c.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, byId, "verify:apply_close")
+        if (!okUnitSelf && !okApplyClose) return
         closeOpenSegs(c)
-        c.selfCheckById = undefined; c.handlerId = undefined
+        c.selfCheckById = undefined; c.handlerId = undefined; c.assigneeOrgId = undefined
+        c.returnedCount++
         c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
-        addLog(c, Math.max(1, c.rounds.length), "本单位自核", byId, aName(t, byId), "自核不通过", { note })
-        addTrace(c, t, byId, "自核不通过", `${note}（退回待处置重新认领）`)
+        openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
+        const stageLabel = okApplyClose ? "单位申结退回" : "本单位自核"
+        addLog(c, Math.max(1, c.rounds.length), stageLabel, byId, aName(t, byId), "退回重做", { note: note.trim() })
+        addTrace(c, t, byId, okApplyClose ? "单位审核不通过" : "自核不通过", `${note.trim()}（退回本单位待处置池重新认领）`)
       })
     },
     applyClose(caseId: string, byId: string) {
@@ -1441,27 +1455,30 @@ function makeActions(mut: Mut) {
       })
     },
 
-    /* —— 属地闭环核查 —— */
-    localConfirm(caseId: string) {
+    /* —— 属地闭环核查（支持 Web 与治理 App 双端提交） —— */
+    localConfirm(caseId: string, byId?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, s.webAccountId, "verify:local_close")) return
+        const actorId = byId ?? s.webAccountId
+        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, actorId, "verify:local_close")) return
         closeOpenSegs(c)
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "LOCAL_CLOSED"
-        c.endedAt = Date.now(); c.endedById = s.webAccountId
-        addTrace(c, t, s.webAccountId, `确认闭环（进档案·${t.meta.localClosedLabel}）`, "")
+        c.endedAt = Date.now(); c.endedById = actorId
+        addTrace(c, t, actorId, `确认闭环（进档案·${t.meta.localClosedLabel}）`, byId ? "治理 App 移动审核确认闭环" : "")
       })
     },
-    localFail(caseId: string, note: string) {
+    localFail(caseId: string, note: string, byId?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, s.webAccountId, "verify:local_close") || !note.trim()) return
+        const actorId = byId ?? s.webAccountId
+        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, actorId, "verify:local_close") || !note.trim()) return
         closeOpenSegs(c)
-        c.handlerId = undefined
+        c.handlerId = undefined; c.assigneeOrgId = undefined
+        c.returnedCount++
         c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
         openSeg(c, "处置", `处置轮次${c.rounds.length + 1}`)
-        addLog(c, Math.max(1, c.rounds.length), "属地核查", s.webAccountId, aName(t, s.webAccountId), "核查退回", { note })
-        addTrace(c, t, s.webAccountId, "属地核查不通过", `${note}（退回待处置一线）`)
+        addLog(c, Math.max(1, c.rounds.length), "属地核查", actorId, aName(t, actorId), "核查退回", { note: note.trim() })
+        addTrace(c, t, actorId, "属地核查不通过", `${note.trim()}（退回待处置一线）`)
       })
     },
 
@@ -1645,7 +1662,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_release_20261216"
+export const STORE_KEY = "seetime_v20_release_20261218"
 
 function loadInitial(): V20State {
   try {

@@ -480,6 +480,73 @@ export function seedDC(): TenantState {
       ],
     }))
   }
+  // DC-2026-8020 大循环·本单位待自核申结（供街道负责人陈静在 Web 或 App 双端体验「自核通过并申请结案 / 退回重做」）
+  {
+    const t = hAgo(5.2)
+    cases.push(mk({
+      id: "DC-2026-8020", sources: [src("摄像头识别", "SRC-A368", [img("trash-during"), img("trash-before")], t)],
+      source: "摄像头识别", type: { category: "市容环境", major: "市容环境", minor: "生活垃圾" },
+      level: "较重", locationDesc: "安乐林路 18 号社区南门垃圾投放点", spatialUnit: "永外街道", gridName: "永外-01网格", path: "大循环",
+      status: "PENDING_VERIFY", subStage: "VERIFY_UNIT_SELF", createdAt: t,
+      acceptorId: "u-zhaomin", orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
+      camera: "安乐林路-南-03 相机",
+      disposeRounds: 1,
+      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(1.2), note: "已联系保洁清运车清理门前散落袋装生活垃圾并冲洗地面，现场恢复整洁。", imgs: [img("trash-after")], aiDrafted: true }],
+      sla: [
+        seg("处置", "处置轮次1", hAgo(4.2), hAgo(1.2)),
+        seg("核查", "单位自核", hAgo(1.2), null),
+      ],
+      timeline: [
+        trace(t, "sys", "AI 相机", "识别上报", "安乐林路-南-03 相机抓拍"),
+        trace(hAgo(4.2), "u-zhaomin", "赵敏", "确认立案并派发", "派发承办单位：永外街道（进单位动态认领池）"),
+        trace(hAgo(3.4), "u-wanglei", "王磊", "App 认领任务", "单位动态认领池抢单成功（永外街道）"),
+        trace(hAgo(1.2), "u-wanglei", "王磊", "App 现场处置反馈", "第 1 轮处置完成，提交本单位自核"),
+      ],
+    }))
+  }
+  // DC-2026-8021 小循环·同事已认领处置中（陈晨已领，供王磊在 App 体验同事防撞只读隔离）
+  {
+    const t = hAgo(2.8)
+    cases.push(mk({
+      id: "DC-2026-8021", sources: [src("摄像头识别", "SRC-A371", [img("bike-before")], t)],
+      source: "摄像头识别", type: { category: "街面秩序", major: "街面秩序", minor: "非机动车乱停" },
+      level: "一般", locationDesc: "东晓市街北口人行横道东侧", spatialUnit: "永外街道", gridName: "永外-01网格", path: "小循环",
+      status: "PENDING_DISPOSE", subStage: "DISPOSE_DOING", createdAt: t,
+      orgId: "o-yw", postId: "p-dxs", handlerId: "u-chenchen", assigneeOrgId: "o-dxs",
+      camera: "东晓市街-北-02 相机",
+      sla: [seg("处置", "处置轮次1", hAgo(2.6), null)],
+      timeline: [
+        trace(t, "sys", "AI 相机", "识别上报", "命中属地小循环规则"),
+        trace(hAgo(2.6), "sys", "规则引擎", "直派属地闭环", "派发承办单位：永外街道"),
+        trace(hAgo(1.9), "u-chenchen", "陈晨", "App 认领任务", "单位动态认领池抢单成功（东晓市社区）"),
+      ],
+    }))
+  }
+  // DC-2026-8022 小循环·属地核查退回重办（供王磊在 App 首屏体验「⚠️ 退回重做要求」高亮提醒卡）
+  {
+    const t = hAgo(6.5)
+    cases.push(mk({
+      id: "DC-2026-8022", sources: [src("摄像头识别", "SRC-A375", [img("trash-during")], t)],
+      source: "摄像头识别", type: { category: "市容环境", major: "市容环境", minor: "垃圾满溢" },
+      level: "一般", locationDesc: "景泰东里西门垃圾桶站旁", spatialUnit: "永外街道", gridName: "永外-02网格", path: "小循环",
+      status: "PENDING_DISPOSE", subStage: "DISPOSE_WAIT_CLAIM", createdAt: t,
+      orgId: "o-yw", postId: "p-yw", returnedCount: 1, disposeRounds: 1,
+      camera: "景泰东里-西-01 相机",
+      rounds: [{ round: 1, handlerId: "u-wanglei", at: hAgo(3.2), note: "已清运桶站周边主要垃圾袋。", imgs: [img("trash-after")], aiDrafted: false }],
+      verifyLogs: [
+        { id: "vl-8022-1", round: 1, stage: "属地核查", actorId: "u-chenjing", actorName: "陈静", action: "核查退回", at: hAgo(2.1), note: "桶站右侧墙角仍有散落纸箱与渗滤液未清理干净，请彻底清扫冲洗后重新拍全景照回传。" },
+      ],
+      sla: [
+        seg("处置", "处置轮次1", hAgo(6.2), hAgo(3.2)),
+        seg("处置", "处置轮次2", hAgo(2.1), null),
+      ],
+      timeline: [
+        trace(t, "sys", "AI 相机", "识别上报", "命中属地小循环规则"),
+        trace(hAgo(3.2), "u-wanglei", "王磊", "App 现场处置反馈", "第 1 轮处置提交属地核查"),
+        trace(hAgo(2.1), "u-chenjing", "陈静", "属地核查不通过", "桶站右侧墙角仍有散落纸箱与渗滤液未清理干净，请彻底清扫冲洗后重新拍全景照回传。（退回待处置一线）"),
+      ],
+    }))
+  }
   // DC-2026-8012 档案：结案
   {
     const t = hAgo(30)
