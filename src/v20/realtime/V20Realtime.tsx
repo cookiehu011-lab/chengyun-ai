@@ -301,7 +301,7 @@ function ClueRightDrawer({
 
   const ruleColor = m.status === "MATCHED" ? T.green : m.status === "CONFLICT" ? T.amber : T.primary
   const outcome = directLoop
-    ? "属地直派 · 判有效后自动派发责任单位进入待处置（App 端作业）"
+    ? "快速办理 · 判有效后自动派发责任单位进入待处置（App 端作业）"
     : m.status === "MATCHED"
       ? "判有效后进入待受理池，由受理坐席领取确认后派发"
       : "未命中自动规则 · 判有效后进入待受理池由人工选定去向"
@@ -956,7 +956,7 @@ export default function V20Realtime() {
           const actionText = cl.sceneState === "已消散"
             ? "判无效归档（现场已自然消散）"
             : isLocalLoopPath(m.path)
-              ? `判有效 · 属地直派（${orgName(t, m.org)}）`
+              ? `判有效 · 快速办理（${orgName(t, m.org)}）`
               : "判有效 · 转入待受理池"
           highItems.push({ id: cl.id, minor: cl.minor, confidence: aiConfidenceOf(cl.id), actionText })
         } else {

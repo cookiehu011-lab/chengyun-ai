@@ -3497,7 +3497,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       return
     }
     if (path === "小循环" && orgMode === "manual") {
-      setErr("属地直派闭环（免中心受理）必须指定默认责任单位或按属地自动匹配")
+      setErr("快速办理（免中心受理）必须指定默认责任单位或按属地自动匹配")
       return
     }
     const finalOrg = orgMode === "auto_spatial" ? "auto_spatial" : orgMode === "manual" ? "manual" : fixedOrgId
@@ -3617,7 +3617,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
               }}
             >
               <div style={{ fontSize: "12px", fontWeight: 700, color: path === "小循环" ? "#0B9289" : "var(--foreground)" }}>
-                属地直派闭环
+                快速办理
               </div>
               <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
                 免中心受理，直接派达责任单位处置并由属地闭环核查
@@ -3849,7 +3849,7 @@ function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[
     return [
       {
         id: "evo-dc-1",
-        tag: "属地直派沉淀",
+        tag: "快速办理沉淀",
         impact: "预计减少 18% 受理耗时",
         summary: `近 14 天有 6 起「群众上报 · 永外街道 · 店外经营」经受理员手工改派至${yw.name}，建议一键沉淀为属地小循环规则，预计减少 18% 受理耗时。`,
         rule: { source: "群众上报", minor: "店外经营", area: "永外街道", path: "小循环", org: yw.id, orgLabel: yw.name },
@@ -3858,7 +3858,7 @@ function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[
         id: "evo-dc-2",
         tag: "人工改派收敛",
         impact: "预计缩短 24% 响应时长",
-        summary: `近 14 天有 8 起「监督员上报 · 东花市街道 · 共享单车占道」均由人工指定派发至${dhs.name}，建议一键沉淀为属地直派小循环规则，预计缩短 24% 响应时长。`,
+        summary: `近 14 天有 8 起「监督员上报 · 东花市街道 · 共享单车占道」均由人工指定派发至${dhs.name}，建议一键沉淀为快速办理规则，预计缩短 24% 响应时长。`,
         rule: { source: "监督员上报", minor: "共享单车占道", area: "东花市街道", path: "小循环", org: dhs.id, orgLabel: dhs.name },
       },
     ]
@@ -3898,7 +3898,7 @@ function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[
       },
       {
         id: "evo-jn-2",
-        tag: "属地直派沉淀",
+        tag: "快速办理沉淀",
         impact: "预计缩短 17% 派单时长",
         summary: `近 14 天有 6 起「群众上报 · 秣陵街道 · 店外经营」连续由人工派发至${ml.name}，建议一键沉淀为属地小循环规则，预计缩短 17% 派单时长。`,
         rule: { source: "群众上报", minor: "店外经营", area: "秣陵街道", path: "小循环", org: ml.id, orgLabel: ml.name },
@@ -3919,7 +3919,7 @@ function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[
   return [
     {
       id: `evo-${t.meta.id}-1`,
-      tag: "属地直派沉淀",
+      tag: "快速办理沉淀",
       impact: "预计减少 18% 受理耗时",
       summary: `近 14 天有 6 起「群众上报 · ${area1} · ${minor1}」经受理员手工改派至${org1?.name ?? "属地单位"}，建议一键沉淀为属地小循环规则。`,
       rule: { source: "群众上报", minor: minor1, area: area1, path: "小循环", org: org1?.id ?? "auto_spatial", orgLabel: org1?.name ?? "按属地自动匹配" },
@@ -4120,11 +4120,11 @@ function EventRuleDrawer({
           ? "中心受理坐席人工指定的单位"
           : (t.orgs.find((o) => o.id === effectiveOrgSpec)?.name ?? "指定单位")
     if (fastEnabled && defaultPath === "小循环" && effectiveOrgSpec !== "manual") {
-      const allowedSrc = SOURCE_OPTIONS.filter((s) => !gates.forceCenterSources.includes(s)).join("、") || "允许直派来源"
+      const allowedSrc = SOURCE_OPTIONS.filter((s) => !gates.forceCenterSources.includes(s)).join("、") || "快速办理来源"
       const closeDesc = fastWf?.verifyLevel === "zero" ? "处置提交即结案" : "由单位主管审核结案"
       const kpiDesc = fastWf?.kpiScope === "global_kpi" ? "计入正式绩效考核" : "仅记内部台账"
       return hasSubArea
-        ? `当「${allowedSrc}」在已开通快处的${unitTerm}发现「${mn}」时，直接派给${orgDesc}（限 ${disposalH || "—"} 小时处置），${closeDesc}，${kpiDesc}；其他情况由中心受理。`
+        ? `当「${allowedSrc}」在已开通快速办理的${unitTerm}发现「${mn}」时，直接派给${orgDesc}（限 ${disposalH || "—"} 小时处置），${closeDesc}，${kpiDesc}；其他情况由中心受理。`
         : `当「${allowedSrc}」发现「${mn}」时，直接派给${orgDesc}（限 ${disposalH || "—"} 小时处置），${closeDesc}，${kpiDesc}；其他来源由中心受理。`
     }
     return `发生「${mn}」时统一进入中心待受理${effectiveOrgSpec !== "manual" ? `（自动预填推荐单位：${orgDesc}）` : ""}，派发后限 ${disposalH || "—"} 小时处置${checkH ? `、${checkH} 小时核查` : ""}。`
@@ -4601,7 +4601,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
               <div style={{ width: "146px" }}>
                 <CfgSelect value={pathFilter} onChange={(e) => setPathFilter(e.target.value as "all" | "fast" | "center")}>
                   <option value="all">全部办理方式</option>
-                  <option value="fast">⚡ 允许直派</option>
+                  <option value="fast">⚡ 快速办理</option>
                   <option value="center">🏛️ 中心受理</option>
                 </CfgSelect>
               </div>
@@ -4723,7 +4723,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
                                 color: rt.defaultPath === "小循环" ? "#0B9289" : "var(--muted-foreground)",
                               }}
                             >
-                              ⚡ 允许直派
+                              ⚡ 快速办理
                             </button>
                             <button
                               type="button"
@@ -4820,7 +4820,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
             {batchModal === "path" && (
               <Field label="统一将办理方式设为">
                 <CfgSelect value={batchPath} onChange={(e) => setBatchPath(e.target.value as LoopPath)}>
-                  <option value="小循环">⚡ 允许直派（符合直派范围时直接交给责任单位）</option>
+                  <option value="小循环">⚡ 快速办理（符合快速办理范围时直接交给责任单位）</option>
                   <option value="大循环">🏛️ 中心受理（一律进入中心待受理）</option>
                 </CfgSelect>
               </Field>
@@ -5604,7 +5604,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
         </Drawer>
       )}
 
-      {/* 批量勾选允许直派事件抽屉（与事件办理规则表读写同一字段） */}
+      {/* 批量勾选快速办理事件抽屉（与事件办理规则表读写同一字段） */}
       {eventPickerOpen && (
         <Drawer
           title="选择允许直接派发的事件类型"
@@ -6330,7 +6330,7 @@ const CUSTOMER_MENU_TREE: { id: MenuId; label: string; children?: string[] }[] =
 ]
 
 function presetDisplay(p?: WorkflowInitPreset): string {
-  if (p === "city_dual") return "统一受理 + 属地快处"
+  if (p === "city_dual") return "统一受理 + 快速办理"
   if (p === "scenic_dual") return "统一受理 + 部门快处"
   return "统一受理"
 }
@@ -6535,7 +6535,7 @@ function CustomerDrawer({ editing, onClose }: { editing: CustomerRec | null; onC
             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "6px" }}>
               {([
                 { k: "single_center" as const, t: "中心统一受理" },
-                { k: "city_dual" as const, t: "统一受理 + 属地快处" },
+                { k: "city_dual" as const, t: "统一受理 + 快速办理" },
                 { k: "scenic_dual" as const, t: "统一受理 + 部门快处" },
               ]).map((item) => {
                 const on = workflowPreset === item.k

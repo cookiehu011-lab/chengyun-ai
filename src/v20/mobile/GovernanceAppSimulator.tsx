@@ -967,7 +967,7 @@ function AppWarnDetail({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <div style={{ fontSize: 15, fontWeight: 800, color: "#111827" }}>⚡ 派发处置</div>
-                <div style={{ fontSize: 11, color: "#64748B", marginTop: 2 }}>属地小循环 · 本单位认领池或指定处置人</div>
+                <div style={{ fontSize: 11, color: "#64748B", marginTop: 2 }}>快速办理 · 本单位认领池或指定处置人</div>
               </div>
               <button
                 type="button"
@@ -1143,7 +1143,10 @@ function AppEventDetail({
 
   const inScope = caseVisibleTo(t, meId, cur)
   const canDispose = can(t, meId, "dispose:execute") && inScope
-  const canVoid = (can(t, meId, "app:dispose_void_apply") || can(t, meId, "dispose:void_apply")) && inScope
+  const canVoid =
+    cur.path !== "小循环" &&
+    (can(t, meId, "app:dispose_void_apply") || can(t, meId, "dispose:void_apply")) &&
+    inScope
   const canFieldReport = can(t, meId, "verify:field_feedback")
   const canSupplement = (can(t, meId, "app:dispose_supplement") || can(t, meId, "verify:supplement")) && inScope
   const canLocalClose = cur.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "app:verify_local_close") && inScope
@@ -1700,8 +1703,8 @@ function AppEventDetail({
                   type="button"
                   onClick={() => {
                     if (!meId) return
-                    act.escalate(cur.id, meId, "确需区级介入，街道负责人于治理 App 发起转区级大循环")
-                    setToast("↗ 已转入区级大循环（进入中心待受理池）")
+                    act.escalate(cur.id, meId, "确需区级介入，街道负责人于治理 App 发起转区级办理")
+                    setToast("↗ 已转区级办理（进入中心待受理池）")
                   }}
                   style={{ width: "100%", height: 34, borderRadius: 10, border: "1px dashed #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
                 >
@@ -1714,8 +1717,8 @@ function AppEventDetail({
               type="button"
               onClick={() => {
                 if (!meId) return
-                act.escalate(cur.id, meId, "处置确认不了/需区级介入，街道负责人于治理 App 转区级大循环")
-                setToast("↗ 已转入区级大循环（进入中心待受理池）")
+                act.escalate(cur.id, meId, "处置确认不了/需区级介入，街道负责人于治理 App 转区级办理")
+                setToast("↗ 已转区级办理（进入中心待受理池）")
               }}
               style={{ flex: 1, height: 42, borderRadius: 12, border: "1px solid #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
             >

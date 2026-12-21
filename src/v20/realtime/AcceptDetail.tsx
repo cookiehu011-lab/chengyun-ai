@@ -835,7 +835,7 @@ export default function AcceptDetail({
             title="Agent 立案建议"
             suggestion={
               defaultOrgObj
-                ? `建议确认立案，派发至「${defaultOrgObj.name}」（${isLocalLoopPath(m.path) ? "属地直派" : "标准流转"}）`
+                ? `建议确认立案，派发至「${defaultOrgObj.name}」（${isLocalLoopPath(m.path) ? "快速办理" : "标准流转"}）`
                 : "建议核实现场情况后，人工指定责任单位立案派发"
             }
             basis={[

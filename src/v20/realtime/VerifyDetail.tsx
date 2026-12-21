@@ -650,7 +650,7 @@ export default function VerifyDetail({
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ fontSize: 11.5, color: T.textSub, lineHeight: 1.55 }}>
-            本案为属地直派件，确认现场恢复后即归入档案（{t.meta.localClosedLabel}）。
+            本案为快速办理件，确认现场恢复后即归入档案（{t.meta.localClosedLabel}）。
           </div>
           <textarea value={localNote} onChange={e => setLocalNote(e.target.value)} placeholder="退回重做原因（不通过时必填）…" rows={2} style={inputBox} />
           <button

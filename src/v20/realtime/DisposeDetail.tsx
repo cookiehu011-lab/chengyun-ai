@@ -313,7 +313,7 @@ export default function DisposeDetail({
           <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
             <SectionLabel style={{ marginBottom: 0 }}>责任单位异常申报</SectionLabel>
 
-            {can(t, meId, "dispose:return_accept") && (
+            {!isLocalLoopPath(cur.path) && can(t, meId, "dispose:return_accept") && (
               returnOpen ? (
                 <div style={{ padding: 10, borderRadius: 8, border: `1px solid ${withAlpha(T.amber, 0.35)}`, backgroundColor: withAlpha(T.amber, 0.05), display: "flex", flexDirection: "column", gap: 7 }}>
                   <textarea value={returnReason} onChange={e => setReturnReason(e.target.value)} placeholder="请说明不在本辖区或权属不符的依据…" rows={2} style={inputBox} autoFocus />
@@ -339,7 +339,7 @@ export default function DisposeDetail({
               )
             )}
 
-            {can(t, meId, "dispose:void_apply") && (
+            {!isLocalLoopPath(cur.path) && can(t, meId, "dispose:void_apply") && (
               voidOpen ? (
                 <VoidApplyForm
                   hint="提交后处置计时自动暂停，进入中心待作废审核池。"

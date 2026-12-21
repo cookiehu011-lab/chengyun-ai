@@ -154,7 +154,7 @@ export function visibleActionCodesForTenant(t: TenantState): Set<ActionCode> {
   return set
 }
 
-/** 获取租户两道全局确定性 AND 分流门控（enabledFastLoopAreas 统一存储已开通快处的责任单位名称，兼容属地街道/片区与委办局/职能部门） */
+/** 获取租户两道全局确定性 AND 分流门控（enabledFastLoopAreas 统一存储已开通快速办理的责任单位名称，兼容属地街道/片区与委办局/职能部门） */
 export function getRoutingGates(t: TenantState): RoutingGates {
   const deptNames = t.orgs
     .filter(o => o.parentId !== null && o.type !== "社区" && o.type !== "一线班组" && o.type !== "科室")
@@ -434,7 +434,7 @@ export function matchDispatchRule(
         org: resolvedOrg,
         post: poolLabel,
         ruleId: std.id,
-        ruleSummary: `确定性分流：事件「${type.minor}」允许直派 ∧ 责任单位「${orgText}」已开通快处 ∧ 允许来源 → 直派 ${orgText}`,
+        ruleSummary: `确定性分流：事件「${type.minor}」快速办理 ∧ 责任单位「${orgText}」已开通快速办理 ∧ 允许来源 → 直派 ${orgText}`,
       }
     }
 
@@ -498,7 +498,7 @@ export function matchDispatchRule(
     post,
     postId,
     ruleId: r.id,
-    ruleSummary: `命中规则：${r.source} × ${evText} × ${r.area} → 默认承办：${orgText}（${r.path === "小循环" ? "属地直派闭环" : "中心受理派发"}）`,
+    ruleSummary: `命中规则：${r.source} × ${evText} × ${r.area} → 默认承办：${orgText}（${r.path === "小循环" ? "快速办理" : "中心受理派发"}）`,
   }
 }
 

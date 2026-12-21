@@ -16,7 +16,7 @@ export {
   claimConfigOf, claimableCasesInPool, claimRemainingMs, accountMatchesCaseScope,
 }
 
-/** 判定案件/规则演算是否走属地直派路径 */
+/** 判定案件/规则演算是否走快速办理路径 */
 export function isLocalLoopPath(path: CaseRec["path"]): boolean {
   return path === "小循环"
 }

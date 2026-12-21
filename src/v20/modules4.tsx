@@ -933,7 +933,7 @@ function ArchiveDetailDrawer({
         <Card>
           <SectionTitle extra={
             <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>
-              {c.path === "小循环" ? "小循环·属地直派" : "大循环闭环"}
+              {c.path === "小循环" ? "快速办理" : "大循环闭环"}
             </span>
           }>
             事件全生命周期
@@ -982,7 +982,7 @@ function ArchiveDetailDrawer({
               "立案派发",
               isNoDispatchBranch
                 ? <Tag c="#6E8197">{noDispatchLabel}</Tag>
-                : <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path === "小循环" ? "小循环·属地直派" : "大循环"}</Tag>,
+                : <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path === "小循环" ? "快速办理" : "大循环"}</Tag>,
               !isNoDispatchBranch && dispatchTime ? fmtTime(dispatchTime) : undefined,
               isNoDispatchBranch ? (
                 <span style={{ color: "var(--muted-foreground)" }}>

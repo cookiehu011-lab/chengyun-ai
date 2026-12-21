@@ -578,7 +578,7 @@ export default function AgentPool({
             { k: "等级", v: detail.level },
             { k: "空间单元", v: detail.spatialUnit },
             { k: "位置", v: detail.locationDesc || detail.camera || "—" },
-            { k: "办理方式", v: isLocalLoopPath(detail.path) ? "属地直派" : "人工派发" },
+            { k: "办理方式", v: isLocalLoopPath(detail.path) ? "快速办理" : "人工派发" },
             { k: "发生时间", v: firstSrc ? fmtTime(firstSrc.at) : "—" },
             { k: "来源时间", v: detail.sources.map(s => `${s.source} ${fmtTime(s.at)}`).join("；") || "—" },
           ]

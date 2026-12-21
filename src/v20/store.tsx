@@ -1272,7 +1272,7 @@ function makeActions(mut: Mut) {
     returnAccept(caseId: string, byId: string, reason?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage)) return
+        if (!c || c.path === "小循环" || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage)) return
         if (!can(t, byId, "dispose:return_accept")) return
         closeOpenSegs(c)
         c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
@@ -1284,7 +1284,7 @@ function makeActions(mut: Mut) {
     disposeVoidApply(caseId: string, byId: string, reason: string, repeatMainNo?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage) || !reason.trim()) return
+        if (!c || c.path === "小循环" || !["DISPOSE_DOING", "DISPOSE_WAIT_CLAIM"].includes(c.subStage) || !reason.trim()) return
         if (!can(t, byId, "dispose:void_apply")) return
         closeOpenSegs(c)
         const mainWf = getWorkflowProfiles(t).find(w => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]

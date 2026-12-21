@@ -184,7 +184,7 @@ export interface WorkflowProfile {
 export interface RoutingGates {
   /** 门控 1：强制进中心统筹审核的来源渠道 */
   forceCenterSources: string[]
-  /** 门控 2：已开通属地快处（小循环）的一级辖区街道/片区名单（无片区景区默认全域开通） */
+  /** 门控 2：已开通快速办理（小循环）的一级辖区街道/片区名单（无片区景区默认全域开通） */
   enabledFastLoopAreas: string[]
 }
 
