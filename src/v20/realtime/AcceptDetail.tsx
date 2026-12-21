@@ -106,7 +106,7 @@ export default function AcceptDetail({
     [t],
   )
 
-  /* 可选承办单位：展示全部主责承办组织（街道/片区、委办局、景区职能部门；下辖社区/班组归入上级单位池） */
+  /* 可选责任单位：展示全部主责承办组织（街道/片区、委办局、景区职能部门；下辖社区/班组归入上级单位池） */
   const candidateOrgs = useMemo(() => {
     return t.orgs.filter(o => o.parentId !== null && o.type !== "科室" && o.type !== "社区" && o.type !== "一线班组")
   }, [t])
@@ -811,7 +811,7 @@ export default function AcceptDetail({
           </Card>
         </div>
 
-        {/* ═══════════════ 右栏：回流黄条(按需) + Agent 建议 + 承办单位&承接岗位规则确认 + 裁定 ═══════════════ */}
+        {/* ═══════════════ 右栏：回流黄条(按需) + Agent 建议 + 责任单位&承接岗位规则确认 + 裁定 ═══════════════ */}
         <Card style={{ display: "flex", flexDirection: "column", overflowY: "auto", padding: 14, gap: 10, minHeight: 0 }}>
           {/* 仅当存在退回/复核/作废驳回前情时，展示高优回流说明卡！ */}
           {actionableReturnNotice && (
@@ -836,7 +836,7 @@ export default function AcceptDetail({
             suggestion={
               defaultOrgObj
                 ? `建议确认立案，派发至「${defaultOrgObj.name}」（${isLocalLoopPath(m.path) ? "属地直派" : "标准流转"}）`
-                : "建议核实现场情况后，人工指定承办单位立案派发"
+                : "建议核实现场情况后，人工指定责任单位立案派发"
             }
             basis={[
               {
@@ -901,7 +901,7 @@ export default function AcceptDetail({
               </div>
             )
           ) : (
-            /* ── ACCEPT_HANDLING / 预览视图：一屏核改 + 承办单位→指定处置人两级级联 + 底部裁定 ── */
+            /* ── ACCEPT_HANDLING / 预览视图：一屏核改 + 责任单位→指定处置人两级级联 + 底部裁定 ── */
             <>
               {(c.subStage === "ACCEPT_POOL" || !can(t, meId, "accept:dispatch")) && (
                 <div
@@ -1011,10 +1011,10 @@ export default function AcceptDetail({
                   <input value={updLoc} onChange={e => setUpdLoc(e.target.value)} style={inputStyle} />
                 </div>
 
-                {/* 派发承办单位 + 承接岗位/角色三级漏斗智能解析回显 */}
+                {/* 派发责任单位 + 承接岗位/角色三级漏斗智能解析回显 */}
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>派发承办单位</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: T.textSub }}>派发责任单位</span>
                     <span
                       style={{
                         fontSize: 9.5, padding: "0 6px", borderRadius: 4, fontWeight: 700,
@@ -1029,7 +1029,7 @@ export default function AcceptDetail({
                     value={orgId}
                     onChange={setOrgId}
                     options={[
-                      { value: "", label: "请选择承办单位…" },
+                      { value: "", label: "请选择责任单位…" },
                       ...orgs.map(o => ({ value: o.id, label: o.name })),
                     ]}
                     style={{ width: "100%" }}
@@ -1118,7 +1118,7 @@ export default function AcceptDetail({
                     <textarea
                       value={dutyAskNote}
                       onChange={e => setDutyAskNote(e.target.value)}
-                      placeholder="请简述需值班长核定的问题（如：跨街道边界权属存疑，请值班长确认承办单位）…"
+                      placeholder="请简述需值班长核定的问题（如：跨街道边界权属存疑，请值班长确认责任单位）…"
                       rows={2}
                       style={areaStyle}
                       autoFocus
@@ -1307,7 +1307,7 @@ export default function AcceptDetail({
                     <div><span style={{ color: T.textMuted }}>严重等级：</span><span style={{ color: T.text, fontWeight: 600 }}>{levelText}</span></div>
                     <div><span style={{ color: T.textMuted }}>当前状态：</span><span style={{ color: T.primary, fontWeight: 700 }}>{stageText}</span></div>
                     <div><span style={{ color: T.textMuted }}>发现时间：</span><span style={{ color: T.text }}>{fmtTime(foundAt)}</span></div>
-                    <div><span style={{ color: T.textMuted }}>承办单位：</span><span style={{ color: T.text }}>{orgText}</span></div>
+                    <div><span style={{ color: T.textMuted }}>责任单位：</span><span style={{ color: T.text }}>{orgText}</span></div>
                     <div style={{ gridColumn: "1 / -1" }}><span style={{ color: T.textMuted }}>发生位置：</span><span style={{ color: T.text }}>{locText}</span></div>
                     <div style={{ gridColumn: "1 / -1" }}><span style={{ color: T.textMuted }}>备注说明：</span><span style={{ color: T.textSub }}>{remarkText}</span></div>
                   </div>

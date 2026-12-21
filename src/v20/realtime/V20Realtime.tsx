@@ -530,7 +530,7 @@ function ClueRightDrawer({
 
         {!handled && canPickOrg && (
           <div style={{ padding: "9px 11px", borderRadius: 9, border: `1px solid ${withAlpha(ruleColor, 0.28)}`, backgroundColor: withAlpha(ruleColor, 0.05) }}>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: T.text, marginBottom: 5 }}>可选：判有效时直接指定承办单位</div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: T.text, marginBottom: 5 }}>可选：判有效时直接指定责任单位</div>
             <select
               value={orgSel}
               onChange={e => setOrgSel(e.target.value)}
@@ -1307,7 +1307,7 @@ export default function V20Realtime() {
             <span>等级</span>
             <span>事件类型</span>
             <span>位置</span>
-            {showOwnerOrgCol && <span>承办单位</span>}
+            {showOwnerOrgCol && <span>责任单位</span>}
             <span>当前经办</span>
             <span>SLA 时限</span>
             <span>当前情况</span>
@@ -1411,7 +1411,7 @@ export default function V20Realtime() {
                   )}
                 </div>
 
-                {/* 6. 承办单位（待受理页签隐藏） */}
+                {/* 6. 责任单位（待受理页签隐藏） */}
                 {showOwnerOrgCol && (
                   <span style={{ fontSize: 13, lineHeight: "19.5px", color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {orgName(t, c.orgId)}
@@ -1721,7 +1721,13 @@ export default function V20Realtime() {
         >
           {/* 第 1 层：顶层状态机页签 + 右侧轻量 Agent 巡检极光胶囊 */}
           <div style={{ display: "flex", alignItems: "center", borderBottom: `1px solid ${T.border}`, flexShrink: 0, padding: "0 12px 0 8px", gap: 4 }}>
-            {visibleTabs.map(d => (
+            {visibleTabs.map(d => {
+              const isUnitManager =
+                !!me &&
+                !isOrgWide(t, me.orgId) &&
+                (can(t, me.id, "dispose:return_accept") || can(t, me.id, "verify:self_check") || can(t, me.id, "verify:local_close"))
+              const tabLabel = d.id === "dispose" && isUnitManager ? "待派发" : d.label
+              return (
               <button
                 key={d.id}
                 onClick={() => switchTab(d.id)}
@@ -1735,7 +1741,7 @@ export default function V20Realtime() {
                   borderRadius: "8px 8px 0 0", transition: "all 0.2s ease",
                 }}
               >
-                {d.label}
+                {tabLabel}
                 <span
                   style={{
                     fontSize: 11, padding: "1px 7px", borderRadius: 10,
@@ -1745,7 +1751,8 @@ export default function V20Realtime() {
                   }}
                 >{tabCount(d.id)}</span>
               </button>
-            ))}
+              )
+            })}
 
             <span style={{ flex: 1 }} />
 
@@ -2246,7 +2253,7 @@ export default function V20Realtime() {
           aiBucket.tab === "verify"
             ? "核对整改前后双图与处置说明；存疑项取消勾选即可剔除"
             : aiBucket.tab === "accept"
-              ? "核对现场抓拍与拟派发承办单位；存疑项取消勾选即可剔除"
+              ? "核对现场抓拍与拟派发责任单位；存疑项取消勾选即可剔除"
               : "核对发生中与当前相机对比图及去向；存疑项取消勾选即可剔除"
 
         return (
@@ -2393,7 +2400,7 @@ export default function V20Realtime() {
                             badgeColor="rgba(22,163,74,0.88)"
                           />
                         </div>
-                        {/* 中部：案号 + 小类 + 位置 + 承办单位 + 最新一轮处置说明 */}
+                        {/* 中部：案号 + 小类 + 位置 + 责任单位 + 最新一轮处置说明 */}
                         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                             <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 800, color: T.primary, whiteSpace: "nowrap" }}>{c.id}</span>
@@ -2494,7 +2501,7 @@ export default function V20Realtime() {
                             来源渠道：{c.source}{c.camera ? ` · ${c.camera}` : ""}
                           </div>
                         </div>
-                        {/* 右侧：拟派发承办单位 & 默认承接岗位（蓝色加粗）+ 命中规则摘要 */}
+                        {/* 右侧：拟派发责任单位 & 默认承接岗位（蓝色加粗）+ 命中规则摘要 */}
                         <div style={{ width: 224, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
                             <AiBadge pct={item.confidence} />

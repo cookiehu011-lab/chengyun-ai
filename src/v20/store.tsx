@@ -970,7 +970,7 @@ function makeActions(mut: Mut) {
       })
       return out
     },
-    /** 确认立案并派发（两级级联：第 1 级必选承办单位 → 第 2 级可选指定处置人；不指定人进单位动态认领池） */
+    /** 确认立案并派发（两级级联：第 1 级必选责任单位 → 第 2 级可选指定处置人；不指定人进单位动态认领池） */
     dispatchCase(
       caseId: string,
       orgId: string,
@@ -1090,7 +1090,7 @@ function makeActions(mut: Mut) {
         const legacyPost = !directOrg ? t.posts.find(p => p.id === targetOrgOrPostId) : undefined
         const org = directOrg ?? t.orgs.find(o => o.id === legacyPost?.orgId)
         if (!org) {
-          res = { ok: false, reason: "未找到目标承办单位" }
+          res = { ok: false, reason: "未找到目标责任单位" }
           return
         }
         const worker = handlerId ? t.accounts.find(a => a.id === handlerId && a.status === "启用") : undefined
@@ -1308,7 +1308,7 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.path !== "小循环" || !["DISPOSE_WAIT_CLAIM", "DISPOSE_DOING", "VERIFY_LOCAL_LOOP"].includes(c.subStage)) return
-        if (!can(t, byId, "dispose:escalate")) return
+        if (!can(t, byId, "dispose:escalate") && !can(t, byId, "app:verify_local_close")) return
         closeOpenSegs(c)
         c.path = "大循环"
         c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
@@ -1321,10 +1321,10 @@ function makeActions(mut: Mut) {
     selfCheckPass(caseId: string, byId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || c.subStage !== "VERIFY_UNIT_SELF" || !can(t, byId, "verify:self_check")) return
+        if (!c || c.subStage !== "VERIFY_UNIT_SELF" || (!can(t, byId, "verify:self_check") && !can(t, byId, "app:verify_self_check"))) return
         c.selfCheckById = byId
         // 若当前账号同时具备申请结案权限，支持一步并提进入 Agent 待核查池
-        if (can(t, byId, "verify:apply_close")) {
+        if (can(t, byId, "verify:apply_close") || can(t, byId, "app:verify_apply_close")) {
           c.subStage = "VERIFY_DISTRICT_CLOSE"
           c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined
           if (!c.sla.some(x => x.kind === "核查" && x.end === null)) openSeg(c, "核查", "结案审核")
@@ -1460,7 +1460,7 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         const actorId = byId ?? s.webAccountId
-        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, actorId, "verify:local_close")) return
+        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || (!can(t, actorId, "verify:local_close") && !can(t, actorId, "app:verify_local_close"))) return
         closeOpenSegs(c)
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "LOCAL_CLOSED"
         c.endedAt = Date.now(); c.endedById = actorId
@@ -1471,7 +1471,7 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         const actorId = byId ?? s.webAccountId
-        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, actorId, "verify:local_close") || !note.trim()) return
+        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || (!can(t, actorId, "verify:local_close") && !can(t, actorId, "app:verify_local_close")) || !note.trim()) return
         closeOpenSegs(c)
         c.handlerId = undefined; c.assigneeOrgId = undefined
         c.returnedCount++
@@ -1662,7 +1662,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_release_20261221"
+export const STORE_KEY = "seetime_v20_release_20261221_v2"
 
 function loadInitial(): V20State {
   try {

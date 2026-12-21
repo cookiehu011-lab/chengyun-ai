@@ -498,7 +498,7 @@ export function seedDC(): TenantState {
       ],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", "安乐林路-南-03 相机抓拍"),
-        trace(hAgo(4.2), "u-zhaomin", "赵敏", "确认立案并派发", "派发承办单位：永外街道（进单位动态认领池）"),
+        trace(hAgo(4.2), "u-zhaomin", "赵敏", "确认立案并派发", "派发责任单位：永外街道（进单位动态认领池）"),
         trace(hAgo(3.4), "u-wanglei", "王磊", "App 认领任务", "单位动态认领池抢单成功（永外街道）"),
         trace(hAgo(1.2), "u-wanglei", "王磊", "App 现场处置反馈", "第 1 轮处置完成，提交本单位自核"),
       ],
@@ -517,7 +517,7 @@ export function seedDC(): TenantState {
       sla: [seg("处置", "处置轮次1", hAgo(2.6), null)],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", "命中属地小循环规则"),
-        trace(hAgo(2.6), "sys", "规则引擎", "直派属地闭环", "派发承办单位：永外街道"),
+        trace(hAgo(2.6), "sys", "规则引擎", "直派属地闭环", "派发责任单位：永外街道"),
         trace(hAgo(1.9), "u-chenchen", "陈晨", "App 认领任务", "单位动态认领池抢单成功（东晓市社区）"),
       ],
     }))
@@ -611,6 +611,69 @@ export function seedDC(): TenantState {
         { id: nid("vl"), round: 1, stage: "区级审核结案", actorId: "u-linfeng", actorName: "林峰", action: "没办好，退回重办", note: "桶站后侧仍有散落垃圾。", at: hAgo(45) },
         { id: nid("vl"), round: 2, stage: "补齐材料", actorId: "u-chenjing", actorName: "陈静", action: "提交补齐材料", note: "散落垃圾已清离，地面冲洗完成。", imgs: [img("trash-after")], at: hAgo(41.9) },
         { id: nid("vl"), round: 2, stage: "区级审核结案", actorId: "u-linfeng", actorName: "林峰", action: "结案通过", note: "补齐材料比对一致，同意结案。", at: hAgo(41.5) },
+      ],
+    }))
+  }
+
+  // 21. 街道闭环归档件 1（数据来源：街道自行发现 → 快速办理/街道小循环 → 街道负责人确认闭环）
+  {
+    const t = hAgo(20)
+    cases.push(mkCase({
+      id: "DC-2026-8023",
+      sources: [src("街道自行发现", t, [img("trash-before")], "永外街道巡查员发现路边乱堆纸箱，走快速办理（街道小循环）直派本街道处置")],
+      source: "街道自行发现", type: { category: "市容环境", major: "市容环境", minor: "生活垃圾" },
+      level: "一般", locationDesc: "永外大街 18 号便民菜站南侧", spatialUnit: "永外街道", gridName: "永外-01网格", path: "小循环",
+      status: "ENDED", subStage: "ENDED_ARCHIVE", result: "LOCAL_CLOSED", closeKind: "属地闭环",
+      createdAt: t, endedAt: hAgo(18.2), endedById: "u-zhouming",
+      orgId: "o-yw", postId: "p-yw", handlerId: "u-wanglei",
+      disposeRounds: 1, returnedCount: 0,
+      rounds: [
+        { round: 1, handlerId: "u-wanglei", at: hAgo(18.8), note: "已联系保洁清运纸箱与散落垃圾，路面恢复整洁。", imgs: [img("trash-after")], aiDrafted: true },
+      ],
+      sla: [
+        seg("处置", "属地处置", hAgo(19.9), hAgo(18.8)),
+        seg("核查", "属地负责人闭环确认", hAgo(18.8), hAgo(18.2)),
+      ],
+      timeline: [
+        trace(t, "u-zhouming", "周明", "街道自行发现", "命中快速办理（街道小循环）直派永外街道"),
+        trace(hAgo(19.5), "u-wanglei", "王磊", "App 认领处置", ""),
+        trace(hAgo(18.8), "u-wanglei", "王磊", "提交处置反馈", "已清运纸箱并清理地面"),
+        trace(hAgo(18.2), "u-zhouming", "周明", "确认属地闭环", "归档至街道闭环（不计区考核）"),
+      ],
+      verifyLogs: [
+        { id: nid("vl"), round: 1, stage: "属地负责人核查", actorId: "u-zhouming", actorName: "周明", action: "确认属地闭环", note: "现场已清理完毕，确认街道闭环。", at: hAgo(18.2) },
+      ],
+    }))
+  }
+
+  // 22. 街道闭环归档件 2（数据来源：摄像头识别命中永外街道小循环规则 → 街道快处闭环）
+  {
+    const t = hAgo(14)
+    cases.push(mkCase({
+      id: "DC-2026-8024",
+      sources: [src("摄像头识别", t, [img("stall-before")], "AI 相机识别流动摊贩，命中永外街道快速办理（小循环）规则，免区受理直派街道")],
+      source: "摄像头识别", type: { category: "街面秩序", major: "街面秩序", minor: "流动摊贩" },
+      level: "一般", locationDesc: "安乐林路 36 号地铁口东侧", spatialUnit: "永外街道", gridName: "永外-02网格", path: "小循环",
+      status: "ENDED", subStage: "ENDED_ARCHIVE", result: "LOCAL_CLOSED", closeKind: "属地闭环",
+      createdAt: t, endedAt: hAgo(12.6), endedById: "u-zhouming",
+      orgId: "o-yw", postId: "p-yw", handlerId: "u-chenjing",
+      camera: "安乐林路-东-04 相机",
+      disposeRounds: 1, returnedCount: 0,
+      rounds: [
+        { round: 1, handlerId: "u-chenjing", at: hAgo(13.0), note: "已劝离流动摊贩，地铁口通行恢复畅通。", imgs: [img("stall-after")], aiDrafted: true },
+      ],
+      sla: [
+        seg("处置", "属地处置", hAgo(13.9), hAgo(13.0)),
+        seg("核查", "属地负责人闭环确认", hAgo(13.0), hAgo(12.6)),
+      ],
+      timeline: [
+        trace(t, "sys", "AI 相机", "识别上报", "命中永外街道小循环规则，自动直派责任单位"),
+        trace(hAgo(13.6), "u-chenjing", "陈静", "App 认领处置", ""),
+        trace(hAgo(13.0), "u-chenjing", "陈静", "提交处置反馈", "已劝离摊贩并拍照回传"),
+        trace(hAgo(12.6), "u-zhouming", "周明", "确认属地闭环", "归档至街道闭环（不计区考核）"),
+      ],
+      verifyLogs: [
+        { id: nid("vl"), round: 1, stage: "属地负责人核查", actorId: "u-zhouming", actorName: "周明", action: "确认属地闭环", note: "比对相机最新帧确认无占道，准予街道闭环。", at: hAgo(12.6) },
       ],
     }))
   }

@@ -186,7 +186,7 @@ export default function DisposeDetail({
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 10 }}>
               {[
-                { k: "承办单位", v: orgName(t, cur.orgId) },
+                { k: "责任单位", v: orgName(t, cur.orgId) },
                 { k: "派发方式", v: cur.dispatchMode === "DIRECT_USER" ? "直接指定到人" : "单位动态认领池" },
                 { k: "当前经办", v: handlerLabel(t, cur) },
                 { k: "处置轮次", v: roundsLabel(cur) },
@@ -259,7 +259,9 @@ export default function DisposeDetail({
           {canInternalAssign && unitPool.eligibleWorkers.length > 0 && (
             <div style={{ padding: "10px 11px", borderRadius: 9, border: `1px solid ${T.border}`, backgroundColor: T.card2, display: "flex", flexDirection: "column", gap: 7 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <SectionLabel style={{ marginBottom: 0 }}>单位主管内部指派 / 改派经办人</SectionLabel>
+                <SectionLabel style={{ marginBottom: 0 }}>
+                  {cur.subStage === "DISPOSE_WAIT_CLAIM" ? "单位主管派发经办人" : "单位主管重新指派经办人"}
+                </SectionLabel>
               </div>
               <div style={{ display: "flex", gap: 6 }}>
                 <select
@@ -394,7 +396,7 @@ export default function DisposeDetail({
                         ? `${cur.spatialUnit} · ${cur.locationDesc}`
                         : cur.locationDesc,
                 },
-                { label: "承办单位", value: orgName(t, cur.orgId) },
+                { label: "责任单位", value: orgName(t, cur.orgId) },
                 { label: "派发方式", value: cur.dispatchMode === "DIRECT_USER" ? `指定经办人（${handlerLabel(t, cur)}）` : "单位动态认领池" },
                 { label: "处置时限", value: `${slaFor(t, cur).disposal ?? "—"} 小时` },
               ].map(r => (

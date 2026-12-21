@@ -73,7 +73,7 @@ export function handlerLabel(t: TenantState, c: CaseRec): string {
   }
   if (c.subStage === "DISPOSE_WAIT_CLAIM") {
     const o = c.orgId ? t.orgs.find(x => x.id === c.orgId)?.name ?? "" : ""
-    return o ? `${o}动态池 · 待认领` : "单位动态认领池 · 待认领"
+    return o ? `${o} · 待派发 / 待认领` : "责任单位 · 待派发 / 待认领"
   }
   if (c.subStage === "DISPOSE_DOING") {
     const n = c.handlerId ? t.accounts.find(a => a.id === c.handlerId)?.name ?? "" : ""
@@ -101,7 +101,7 @@ export function situationText(c: CaseRec): { text: string; type: "normal" | "inf
     case "ACCEPT_HANDLING": return c.isReflow ? { text: c.reflowLabel || "复核回流待办", type: "warning" } : { text: "已认领 · 受理中", type: "normal" }
     case "ACCEPT_DUTY_REVIEW": return { text: "待值班长复核", type: "warning" }
     case "ACCEPT_VOID_REVIEW": return c.voidReviewerId ? { text: "已认领 · 审作废中", type: "warning" } : { text: "在 Agent 池 · 待审作废", type: "info" }
-    case "DISPOSE_WAIT_CLAIM": return { text: "待 App 端认领处置", type: "info" }
+    case "DISPOSE_WAIT_CLAIM": return { text: "待派发（可指派 / App认领）", type: "info" }
     case "DISPOSE_DOING": return { text: "App 现场处置中", type: "normal" }
     case "VERIFY_UNIT_SELF": return { text: "待本单位自核", type: "normal" }
     case "VERIFY_WAIT_APPLY_CLOSE": return { text: "待申请结案", type: "normal" }

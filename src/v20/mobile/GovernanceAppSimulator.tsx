@@ -983,7 +983,7 @@ function AppWarnDetail({
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>承办单位（本辖区收口）</span>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>责任单位（本辖区收口）</span>
               <select
                 value={selectedOrgId}
                 onChange={e => { setSelectedOrgId(e.target.value); setSelectedWorkerId("") }}
@@ -1149,6 +1149,11 @@ function AppEventDetail({
   const canLocalClose = cur.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "app:verify_local_close") && inScope
   const canSelfCheck = cur.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "app:verify_self_check") && inScope
   const canApplyClose = cur.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "app:verify_apply_close") && inScope
+  const canAppEscalate =
+    cur.path === "小循环" &&
+    ["DISPOSE_WAIT_CLAIM", "DISPOSE_DOING", "VERIFY_LOCAL_LOOP"].includes(cur.subStage) &&
+    (can(t, meId, "dispose:escalate") || can(t, meId, "app:verify_local_close")) &&
+    inScope
   const canAppVerify = canLocalClose || canSelfCheck || canApplyClose
   const isClaimedByOther = cur.subStage === "DISPOSE_DOING" && Boolean(cur.handlerId) && cur.handlerId !== meId
   const currentHandlerName = cur.handlerId ? (t.accounts.find(a => a.id === cur.handlerId)?.name ?? "同事") : ""
@@ -1669,26 +1674,53 @@ function AppEventDetail({
               )}
             </>
           ) : canLocalClose ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!meId) return
-                  act.localConfirm(cur.id, meId)
-                  setToast(`✓ 已确认闭环，归档至「${t.meta.localClosedLabel}」`)
-                }}
-                style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#16A34A", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(22,163,74,0.26)" }}
-              >
-                ✓ 确认属地闭环
-              </button>
-              <button
-                type="button"
-                onClick={() => setSheet("reject")}
-                style={{ width: 96, height: 42, borderRadius: 12, border: "1px solid #FDBA74", backgroundColor: "#FFF7ED", color: "#C2410C", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
-              >
-                退回重做
-              </button>
-            </>
+            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!meId) return
+                    act.localConfirm(cur.id, meId)
+                    setToast(`✓ 已确认闭环，归档至「${t.meta.localClosedLabel}」`)
+                  }}
+                  style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#16A34A", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(22,163,74,0.26)" }}
+                >
+                  ✓ 确认属地闭环
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheet("reject")}
+                  style={{ width: 96, height: 42, borderRadius: 12, border: "1px solid #FDBA74", backgroundColor: "#FFF7ED", color: "#C2410C", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
+                >
+                  退回重做
+                </button>
+              </div>
+              {canAppEscalate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!meId) return
+                    act.escalate(cur.id, meId, "确需区级介入，街道负责人于治理 App 发起转区级大循环")
+                    setToast("↗ 已转入区级大循环（进入中心待受理池）")
+                  }}
+                  style={{ width: "100%", height: 34, borderRadius: 10, border: "1px dashed #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                >
+                  ↗ 确需区级介入 · 转区级大循环（进待受理）
+                </button>
+              )}
+            </div>
+          ) : canAppEscalate && (cur.subStage === "DISPOSE_WAIT_CLAIM" || cur.subStage === "DISPOSE_DOING") ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!meId) return
+                act.escalate(cur.id, meId, "处置确认不了/需区级介入，街道负责人于治理 App 转区级大循环")
+                setToast("↗ 已转入区级大循环（进入中心待受理池）")
+              }}
+              style={{ flex: 1, height: 42, borderRadius: 12, border: "1px solid #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
+            >
+              ↗ 负责人转区级大循环（进入大循环待受理）
+            </button>
           ) : canSelfCheck ? (
             <>
               <button

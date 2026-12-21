@@ -258,7 +258,7 @@ export function answerFromEvents(spec: AskSpec, q: string): AskReply {
         : "当前租户仅绑定标准行政区划至街道，未接入责任网格与街巷图层"
       return {
         ok: true,
-        text: `${reason}。已为您自动按「${camGroup.length >= 2 ? "高频采集相机" : "承办单位/辖区"}」汇总：${topSummary || `共 ${events.length} 件`}。`,
+        text: `${reason}。已为您自动按「${camGroup.length >= 2 ? "高频采集相机" : "责任单位/辖区"}」汇总：${topSummary || `共 ${events.length} 件`}。`,
         used: basis("空间降维自适应统计"),
         viz: groupViz(fallbackRows),
       }

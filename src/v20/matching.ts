@@ -154,7 +154,7 @@ export function visibleActionCodesForTenant(t: TenantState): Set<ActionCode> {
   return set
 }
 
-/** 获取租户两道全局确定性 AND 分流门控（enabledFastLoopAreas 统一存储已开通快处的承办单位名称，兼容属地街道/片区与委办局/职能部门） */
+/** 获取租户两道全局确定性 AND 分流门控（enabledFastLoopAreas 统一存储已开通快处的责任单位名称，兼容属地街道/片区与委办局/职能部门） */
 export function getRoutingGates(t: TenantState): RoutingGates {
   const deptNames = t.orgs
     .filter(o => o.parentId !== null && o.type !== "社区" && o.type !== "一线班组" && o.type !== "科室")
@@ -261,7 +261,7 @@ export function resolveDynamicUnitPool(
   if (inTreeEnabled.length === 0) {
     mismatchWarning = `「${org?.name ?? "所选单位"}」及其下属组织暂无启用账号，请先补齐人员账号后再派发。`
   } else if (allUnitWorkers.length > 0 && eligibleWorkers.length === 0 && type) {
-    mismatchWarning = `「${org?.name ?? "所选单位"}」下属处置账号的事件/空间范围未覆盖当前「${type.minor}」，请核实承办单位。`
+    mismatchWarning = `「${org?.name ?? "所选单位"}」下属处置账号的事件/空间范围未覆盖当前「${type.minor}」，请核实责任单位。`
   }
   return {
     eligibleWorkers,
@@ -347,7 +347,7 @@ export function resolveRuleOrg(t: TenantState, orgSpec: string, spatialUnit: str
   return orgSpec
 }
 
-/** 规则默认承办单位展示文案 */
+/** 规则默认责任单位展示文案 */
 export function ruleOrgDisplay(t: TenantState, orgSpec: string): string {
   if (orgSpec === "auto_spatial") return "自动匹配事件所在属地"
   if (!orgSpec || orgSpec === "manual") return "交由受理员人工指定"
@@ -421,7 +421,7 @@ export function matchDispatchRule(
       : "中心受理核定"
 
     const isForcedCenterSource = gates.forceCenterSources.includes(source)
-    // 统一按解析出的目标承办单位（兼容属地街道/片区、委办局及景区职能部门）判断是否已开通快速办理
+    // 统一按解析出的目标责任单位（兼容属地街道/片区、委办局及景区职能部门）判断是否已开通快速办理
     const isOrgFastEnabled =
       resolvedOrg !== "manual" &&
       (gates.enabledFastLoopAreas.includes(orgText) ||
@@ -434,7 +434,7 @@ export function matchDispatchRule(
         org: resolvedOrg,
         post: poolLabel,
         ruleId: std.id,
-        ruleSummary: `确定性分流：事件「${type.minor}」允许直派 ∧ 承办单位「${orgText}」已开通快处 ∧ 允许来源 → 直派 ${orgText}`,
+        ruleSummary: `确定性分流：事件「${type.minor}」允许直派 ∧ 责任单位「${orgText}」已开通快处 ∧ 允许来源 → 直派 ${orgText}`,
       }
     }
 
@@ -443,7 +443,7 @@ export function matchDispatchRule(
       : isForcedCenterSource
         ? `来源「${source}」未开启直派`
         : !isOrgFastEnabled
-          ? `目标承办单位「${orgText}」未开通快速办理，自动转为中心受理`
+          ? `目标责任单位「${orgText}」未开通快速办理，自动转为中心受理`
           : "需人工核定唯一责任单位"
 
     return {
@@ -469,7 +469,7 @@ export function matchDispatchRule(
   if (hits.length === 0) {
     return {
       status: "UNMATCHED", path: "大循环", org: "manual", post: "受理岗",
-      ruleSummary: "未命中派发规则 → 进待受理池由人工研判指定承办单位",
+      ruleSummary: "未命中派发规则 → 进待受理池由人工研判指定责任单位",
     }
   }
   let best = -1
@@ -488,7 +488,7 @@ export function matchDispatchRule(
   const resolvedOrg = resolveRuleOrg(t, r.org, spatialUnit)
   const { post, postId } = resolvePost(t, resolvedOrg, type, spatialUnit)
   const orgText = resolvedOrg === "manual"
-    ? "人工指定承办单位"
+    ? "人工指定责任单位"
     : (t.orgs.find(o => o.id === resolvedOrg)?.name ?? "—")
   const evText = matchedRef ? eventLabel(matchedRef) : ruleEventsLabel(r)
   return {
@@ -559,7 +559,7 @@ function postAreaScore(t: TenantState, p: Post, spatialUnit?: string): { ok: boo
 }
 
 /**
- * 三级漏斗解析「承办单位 → 默认承接岗位与角色」：
+ * 三级漏斗解析「责任单位 → 默认承接岗位与角色」：
  * 1) 筛选该单位下具备「现场处置执行」的一线作业岗，无一线岗时回退至「单位统筹/自核」岗；
  * 2) 校验岗位是否有启用账号，并对「事件范围 × 空间范围」打分（小类专岗 > 大类岗 > 通用全量岗）；
  * 3) 若该单位下所有岗位均不覆盖当前事件/空间，返回 mismatchWarning 供界面橙色防呆提示。
@@ -648,13 +648,13 @@ export function resolveReceivingPosts(
     return {
       defaultPost: allScored[0],
       candidates: allScored,
-      mismatchWarning: `「${org?.name ?? "所选单位"}」下属岗位（${allScored[0].postName}）仅负责「${scopeDesc}」，未覆盖当前「${type.minor}」，请核实承办单位或调整岗位配置。`,
+      mismatchWarning: `「${org?.name ?? "所选单位"}」下属岗位（${allScored[0].postName}）仅负责「${scopeDesc}」，未覆盖当前「${type.minor}」，请核实责任单位或调整岗位配置。`,
     }
   }
 
   return {
     candidates: [],
-    mismatchWarning: `「${org?.name ?? "所选单位"}」暂未配置可承接处置或调度的岗位，请核实承办单位。`,
+    mismatchWarning: `「${org?.name ?? "所选单位"}」暂未配置可承接处置或调度的岗位，请核实责任单位。`,
   }
 }
 

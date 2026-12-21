@@ -1488,7 +1488,7 @@ export default function AIStatisticsV2({
   const v20Ctx = useV20()
   const tier = spatialTierOf(v20Ctx.t?.meta)
   const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
-  const execUnitWord = tier === "grid" ? "网格" : tier === "flat" ? "承办部门" : "承办单位"
+  const execUnitWord = tier === "grid" ? "网格" : tier === "flat" ? "承办部门" : "责任单位"
   const allowedStatTabs = v20Ctx.myRole?.statTabs
   const visibleCats = useMemo(
     () =>

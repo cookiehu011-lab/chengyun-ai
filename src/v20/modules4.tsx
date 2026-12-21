@@ -239,6 +239,27 @@ export function V20Archive() {
         )}
       </div>
 
+        {tab === "LOCAL_CLOSED" && (
+          <div
+            style={{
+              padding: "8px 18px",
+              backgroundColor: "rgba(22,134,95,0.06)",
+              borderBottom: "1px solid rgba(22,134,95,0.18)",
+              fontSize: 12,
+              color: "#166534",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ fontWeight: 700 }}>ℹ 「{localLabel}」数据来源：</span>
+            <span>
+              走「快速办理（小循环）」路径（含摄像头识别命中规则、街道自行发现等）由属地直接处置并经负责人确认闭环的事件，单列归档、不计入区级考核分母。
+            </span>
+          </div>
+        )}
+
         <div style={{ flex: 1, overflow: "auto", padding: "12px 14px 14px" }}>
           <Table
             cols={[
@@ -326,10 +347,17 @@ function ArchiveRow({ c, tier, localLabel, onOpen }: { c: CaseRec; tier: "grid" 
       </Td>
       <Td style={{ whiteSpace: "nowrap" }}>
         {r
-          ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <Tag c={resultColor[r]}>{r === "LOCAL_CLOSED" ? localLabel : RESULT_LABEL[r]}</Tag>
-              {r === "CLOSED" && c.closeKind === "自然消散" && <Tag c="#7568D8">自然消散</Tag>}
-            </span>
+          ? <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Tag c={resultColor[r]}>{r === "LOCAL_CLOSED" ? localLabel : RESULT_LABEL[r]}</Tag>
+                {r === "CLOSED" && c.closeKind === "自然消散" && <Tag c="#7568D8">自然消散</Tag>}
+              </span>
+              {r === "LOCAL_CLOSED" && (
+                <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>
+                  快速办理(小循环) · {c.sources[0]?.source ?? c.source}
+                </span>
+              )}
+            </div>
           : <span style={{ color: "var(--muted-foreground)", fontSize: 12 }}>已归档</span>}
       </Td>
       <Td style={{ fontSize: 12, lineHeight: "18px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmtDur(effectiveLedgerMs(c))}</Td>
@@ -567,7 +595,7 @@ function ArchiveDetailDrawer({
         ? "不予立案 · 判无效"
         : c.result === "SPECIAL_NO_ISSUE"
           ? "专项核查无问题 · 不予立案"
-          : "受理期作废 · 未派发承办单位"
+          : "受理期作废 · 未派发责任单位"
 
   // 核查验收明细：合并 verifyLogs + fieldReturns；若均为空则从 timeline 补全核查/审批轨迹
   const fallbackVerifyTraces =
@@ -969,13 +997,13 @@ function ArchiveDetailDrawer({
                     : c.result === "INVALID"
                       ? (invalidReason || "线索审核判定无效，未予立案。")
                       : c.result === "VOIDED"
-                        ? (c.voidReason || "受理阶段申请作废并审批通过，未派发承办单位。")
+                        ? (c.voidReason || "受理阶段申请作废并审批通过，未派发责任单位。")
                         : "未进入立案派发环节。"}
                 </span>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                   <div>
-                    <span style={{ color: "var(--muted-foreground)" }}>承办单位：</span>
+                    <span style={{ color: "var(--muted-foreground)" }}>责任单位：</span>
                     <b>{dispatchOrg || c.spatialUnit || "—"}</b>
                     {dispatchTargetLabel && <span style={{ color: "var(--muted-foreground)" }}> · {dispatchTargetLabel}</span>}
                   </div>

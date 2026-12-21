@@ -278,7 +278,7 @@ export const SUBSTAGE_LABEL: Record<SubStage, string> = {
   ACCEPT_HANDLING: "待立案派发",
   ACCEPT_DUTY_REVIEW: "值班长复核",
   ACCEPT_VOID_REVIEW: "待作废审核",
-  DISPOSE_WAIT_CLAIM: "待App认领",
+  DISPOSE_WAIT_CLAIM: "待派发",
   DISPOSE_DOING: "现场处置中",
   VERIFY_UNIT_SELF: "待本单位自核",
   VERIFY_WAIT_APPLY_CLOSE: "待申请结案",

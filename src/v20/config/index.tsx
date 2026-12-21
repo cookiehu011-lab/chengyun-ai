@@ -3434,7 +3434,7 @@ function AccountPage({ goTo: _goTo }: { goTo: (k: string) => void }) {
   )
 }
 
-/* ───────────────────────── 5. 派发规则（事件大类/小类多选 + 冲突置灰 + 清晰「默认承办单位」 + 试算抽屉合并） ───────────────────────── */
+/* ───────────────────────── 5. 派发规则（事件大类/小类多选 + 冲突置灰 + 清晰「默认责任单位」 + 试算抽屉合并） ───────────────────────── */
 
 function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, act } = useV20()
@@ -3497,7 +3497,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       return
     }
     if (path === "小循环" && orgMode === "manual") {
-      setErr("属地直派闭环（免中心受理）必须指定默认承办单位或按属地自动匹配")
+      setErr("属地直派闭环（免中心受理）必须指定默认责任单位或按属地自动匹配")
       return
     }
     const finalOrg = orgMode === "auto_spatial" ? "auto_spatial" : orgMode === "manual" ? "manual" : fixedOrgId
@@ -3600,7 +3600,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                 经中心受理派发
               </div>
               <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
-                进中心待受理池，Agent 预填默认承办单位供人工核定
+                进中心待受理池，Agent 预填默认责任单位供人工核定
               </div>
             </div>
             <div
@@ -3620,13 +3620,13 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                 属地直派闭环
               </div>
               <div style={{ fontSize: "10.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
-                免中心受理，直接派达承办单位处置并由属地闭环核查
+                免中心受理，直接派达责任单位处置并由属地闭环核查
               </div>
             </div>
           </div>
         </Field>
 
-        <Field label="默认承办单位（派发目标）" hint="决定命中规则后推荐或直派给哪个责任单位" err={err}>
+        <Field label="默认责任单位（派发目标）" hint="决定命中规则后推荐或直派给哪个责任单位" err={err}>
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             <CfgSelect
               value={t.meta.hasSubArea === false && orgMode === "auto_spatial" ? "fixed" : orgMode}
@@ -3695,9 +3695,9 @@ function RuleSimDrawer({ onClose, initialMinor }: { onClose: () => void; initial
     if (!selStd) return ""
     const stdRt = resolveStdRouting(t, selStd)
     if (result.path === "小循环") {
-      const closeDesc = fastWf?.verifyLevel === "zero" ? "处置员提交即自动结案（免审）" : "由承办单位主管审核结案"
+      const closeDesc = fastWf?.verifyLevel === "zero" ? "处置员提交即自动结案（免审）" : "由责任单位主管审核结案"
       const kpiDesc = fastWf?.kpiScope === "global_kpi" ? "纳入正式绩效考核" : "仅记单位内部台账（不计入上级考核）"
-      return `进入「${targetOrg?.name ?? "承办单位"}」待认领列表（当前 ${pool?.eligibleWorkers.length ?? 0} 人可认领），${closeDesc}，${kpiDesc}。`
+      return `进入「${targetOrg?.name ?? "责任单位"}」待认领列表（当前 ${pool?.eligibleWorkers.length ?? 0} 人可认领），${closeDesc}，${kpiDesc}。`
     }
     let why = ""
     if (!fastWf?.enabled) why = "当前未开启「快速办理」通道，所有事件均由中心统一受理。"
@@ -3707,10 +3707,10 @@ function RuleSimDrawer({ onClose, initialMinor }: { onClose: () => void; initial
     } else if (gates.forceCenterSources.includes(dsrc)) {
       why = `事件来源「${dsrc}」未勾选允许直接派发，需先由中心人工核实。`
     } else {
-      why = "该事件未指定固定承办单位，需由中心受理员研判指派。"
+      why = "该事件未指定固定责任单位，需由中心受理员研判指派。"
     }
     const verifyDesc = mainWf?.verifyLevel === "two_stage_strict" ? "单位自审通过后由中心终审结案" : "单位处置后由中心直接审核结案"
-    return `${why}${targetOrg ? `系统已预填推荐承办单位为「${targetOrg.name}」` : "由受理坐席人工选择承办单位"}；后续${verifyDesc}。`
+    return `${why}${targetOrg ? `系统已预填推荐责任单位为「${targetOrg.name}」` : "由受理坐席人工选择责任单位"}；后续${verifyDesc}。`
   })()
 
   // 体检：检查是否有启用事件指向了 0 处置人员的固定单位
@@ -3786,13 +3786,13 @@ function RuleSimDrawer({ onClose, initialMinor }: { onClose: () => void; initial
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             {result.path === "小循环"
-              ? chipOf("⚡ 直接派给承办单位（快速办理）", "#0B9289", "rgba(36,214,210,0.16)")
+              ? chipOf("⚡ 直接派给责任单位（快速办理）", "#0B9289", "rgba(36,214,210,0.16)")
               : chipOf("🏛️ 进入中心待受理（中心办理）", "var(--primary)", "rgba(50,109,255,0.14)")}
           </div>
           <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
             {result.path === "小循环"
-              ? `将直接派给：${targetOrg?.name ?? "承办单位"}`
-              : `将进入中心待受理${targetOrg ? `（推荐承办单位：${targetOrg.name}）` : ""}`}
+              ? `将直接派给：${targetOrg?.name ?? "责任单位"}`
+              : `将进入中心待受理${targetOrg ? `（推荐责任单位：${targetOrg.name}）` : ""}`}
           </div>
           <div style={{ fontSize: "12.5px", color: "var(--foreground)", lineHeight: 1.6 }}>
             {explainReason}
@@ -3805,7 +3805,7 @@ function RuleSimDrawer({ onClose, initialMinor }: { onClose: () => void; initial
           </div>
           {warnings.length === 0 ? (
             <div style={{ fontSize: "11.5px", color: "var(--green)", padding: "8px 10px", borderRadius: "8px", backgroundColor: "rgba(53,185,133,0.08)" }}>
-              ✓ 当前所有事件的默认承办单位与人员配置完整，无派单黑洞风险。
+              ✓ 当前所有事件的默认责任单位与人员配置完整，无派单黑洞风险。
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -3934,7 +3934,7 @@ function buildRuleEvolutionSuggestions(t: TenantState): RuleEvolutionSuggestion[
   ]
 }
 
-/* ───────────────────────── 5A. 事件办理规则（四合一唯一业务表：立案标准 + 承办单位 + 办理方式 + 时限） ───────────────────────── */
+/* ───────────────────────── 5A. 事件办理规则（四合一唯一业务表：立案标准 + 责任单位 + 办理方式 + 时限） ───────────────────────── */
 
 function getStdSla(t: TenantState, minor: string, major: string): { disposal: string; check: string } {
   const exact = t.slas.find((r) => r.events.some((e) => e.level === "minor" && e.value === minor))
@@ -4265,9 +4265,9 @@ function EventRuleDrawer({
           </Field>
         </div>
 
-        {/* 二、默认承办单位 */}
+        {/* 二、默认责任单位 */}
         <div style={sectionBox}>
-          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>二、默认承办单位</div>
+          <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>二、默认责任单位</div>
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             {hasSubArea && (
               <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12.5px" }}>
@@ -4289,7 +4289,7 @@ function EventRuleDrawer({
                 style={{ marginTop: "3px" }}
               />
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, color: "var(--foreground)" }}>指定固定承办单位</div>
+                <div style={{ fontWeight: 700, color: "var(--foreground)" }}>指定固定责任单位</div>
                 {orgMode === "fixed" && (
                   <div style={{ marginTop: "6px" }}>
                     <CfgSelect value={fixedOrgId} onChange={(e) => setFixedOrgId(e.target.value)}>
@@ -4324,7 +4324,7 @@ function EventRuleDrawer({
             </div>
             {orgMode === "manual" ? (
               <div style={{ fontSize: "12px", color: "var(--muted-foreground)" }}>
-                未预设承办单位，固定进入「中心受理」。
+                未预设责任单位，固定进入「中心受理」。
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -4622,7 +4622,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
               }}
             >
               <span style={{ fontWeight: 700, color: "var(--primary)" }}>已选 {selectedIds.length} 项：</span>
-              <button type="button" style={S.btnLink} onClick={() => setBatchModal("org")}>批量改承办单位</button>
+              <button type="button" style={S.btnLink} onClick={() => setBatchModal("org")}>批量改责任单位</button>
               {fastEnabled && (
                 <button type="button" style={S.btnLink} onClick={() => setBatchModal("path")}>批量改办理方式</button>
               )}
@@ -4641,7 +4641,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
                 </th>
                 <th style={{ ...S.th, width: "200px" }}>事件名称</th>
                 <th style={{ ...S.th, minWidth: "200px" }}>立案标准</th>
-                <th style={{ ...S.th, width: "220px" }}>默认承办单位</th>
+                <th style={{ ...S.th, width: "220px" }}>默认责任单位</th>
                 {fastEnabled && <th style={{ ...S.th, width: "195px" }}>办理方式</th>}
                 <th style={{ ...S.th, width: "120px" }}>处置时限</th>
                 <th style={{ ...S.th, width: "120px" }}>核查时限</th>
@@ -4794,7 +4794,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
         <Drawer
           title={
             batchModal === "org"
-              ? `批量设置承办单位（已选 ${selectedIds.length} 类事件）`
+              ? `批量设置责任单位（已选 ${selectedIds.length} 类事件）`
               : batchModal === "path"
                 ? `批量设置办理方式（已选 ${selectedIds.length} 类事件）`
                 : `批量设置办理时限（已选 ${selectedIds.length} 类事件）`
@@ -4809,7 +4809,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
         >
           <FormStack>
             {batchModal === "org" && (
-              <Field label="统一将默认承办单位设为">
+              <Field label="统一将默认责任单位设为">
                 <CfgSelect value={batchOrg} onChange={(e) => setBatchOrg(e.target.value)}>
                   {hasSubArea && <option value="auto_spatial">📍 事发地所属{unitTerm}</option>}
                   {deptOptions.map((o) => <option key={o.id} value={o.id}>🏛️ {o.name}</option>)}
@@ -4820,7 +4820,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
             {batchModal === "path" && (
               <Field label="统一将办理方式设为">
                 <CfgSelect value={batchPath} onChange={(e) => setBatchPath(e.target.value as LoopPath)}>
-                  <option value="小循环">⚡ 允许直派（符合直派范围时直接交给承办单位）</option>
+                  <option value="小循环">⚡ 允许直派（符合直派范围时直接交给责任单位）</option>
                   <option value="大循环">🏛️ 中心受理（一律进入中心待受理）</option>
                 </CfgSelect>
               </Field>
@@ -4982,15 +4982,15 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
   const centerChain = [
     "中心受理",
     ...(mainWf?.enableDutyReview ? ["值班长复核（按需）"] : []),
-    "承办单位处置",
-    ...(mainWf?.enableFieldCheck ? ["外场实地抽查（按需）"] : []),
+    "责任单位处置",
+    ...(mainWf?.enableFieldCheck ? ["外场外场核查（按需）"] : []),
     ...(mainWf?.verifyLevel === "two_stage_strict" ? ["单位自审", "中心终审结案"] : ["中心直接审核结案"]),
   ].join(" → ")
 
   const fastLabel = hasSubArea ? `${unitTerm}小循环` : "部门直派快处"
   const fastChain = fastWf?.enabled
     ? [
-        "自动直派已开通承办单位",
+        "自动直派已开通责任单位",
         "一线处置",
         fastWf.verifyLevel === "zero" ? "处置提交即结案（免审）" : "单位主管审核结案",
       ].join(" → ") + (fastWf.kpiScope === "global_kpi" ? "（纳入正式考核）" : "（仅记内部台账）")
@@ -5145,7 +5145,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 {chipOf("2. 核查阶段", "var(--primary)", "rgba(50,109,255,0.10)")}
                 <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>
-                  核查时允许指派外场人员「实地抽查」
+                  核查时允许指派外场人员「外场核查」
                 </span>
               </div>
               <Switch
@@ -5172,7 +5172,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
                   <div>
                     <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>中心直接审核结案</div>
                     <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
-                      承办单位提交处置结果后，直接由中心审核结案
+                      责任单位提交处置结果后，直接由中心审核结案
                     </div>
                   </div>
                 </div>
@@ -5182,7 +5182,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
                 >
                   <input type="radio" checked={mainWf.verifyLevel === "two_stage_strict"} readOnly style={{ marginTop: "3px" }} />
                   <div>
-                    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>承办单位自审后，中心终审</div>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>责任单位自审后，中心终审</div>
                     <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
                       单位主管先自查并申请结案，通过后再提交中心终审
                     </div>
@@ -5217,7 +5217,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
                   启用快速办理
                 </div>
                 <div style={{ fontSize: "11.5px", color: "var(--muted-foreground)", marginTop: "2px" }}>
-                  符合下方范围的事件跳过中心受理，直接派给承办单位
+                  符合下方范围的事件跳过中心受理，直接派给责任单位
                 </div>
               </div>
               <Switch
@@ -5243,7 +5243,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
                   <div style={{ padding: "12px 14px", borderRadius: "9px", backgroundColor: "var(--card-2)", border: "1px solid var(--border)" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px", flexWrap: "wrap", gap: "8px" }}>
                       <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--foreground)" }}>
-                        1. 开通快速办理的承办单位（已选 <strong style={{ color: "#0B9289" }}>{gates.enabledFastLoopAreas.length}</strong> 个）
+                        1. 开通快速办理的责任单位（已选 <strong style={{ color: "#0B9289" }}>{gates.enabledFastLoopAreas.length}</strong> 个）
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                         <button type="button" style={S.btnLink} onClick={() => goTo("org")}>
@@ -5389,7 +5389,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
                         style={{ ...radioCard(fastWf.verifyLevel === "local_single", "teal"), alignItems: "center", padding: "10px 12px" }}
                       >
                         <input type="radio" checked={fastWf.verifyLevel === "local_single"} readOnly style={{ margin: 0 }} />
-                        <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>承办单位主管审核后结案</span>
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--foreground)" }}>责任单位主管审核后结案</span>
                       </div>
                       <div
                         onClick={() => mutateFast((w) => { w.verifyLevel = "zero" })}
@@ -5429,10 +5429,10 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
         )}
       </div>
 
-      {/* 选择开通快速办理的承办单位抽屉 */}
+      {/* 选择开通快速办理的责任单位抽屉 */}
       {unitPickerOpen && (
         <Drawer
-          title="选择开通快速办理的承办单位"
+          title="选择开通快速办理的责任单位"
           onClose={() => setUnitPickerOpen(false)}
           foot={
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: "10px" }}>
@@ -6875,7 +6875,7 @@ function SpaceModePage({ onGoEvents }: { onGoEvents?: () => void }) {
           }}
         >
           <span>
-            ⚠️ 有 <strong>{spatialBoundCount}</strong> 类事件原默认承办单位为「事发地所属街道」，请指定固定承办部门。
+            ⚠️ 有 <strong>{spatialBoundCount}</strong> 类事件原默认责任单位为「事发地所属街道」，请指定固定承办部门。
           </span>
           {onGoEvents && (
             <button type="button" style={S.btnLink} onClick={onGoEvents}>
