@@ -334,7 +334,7 @@ export default function DisposeDetail({
                 </div>
               ) : (
                 <button type="button" style={ghostBtn(T.amber)} onClick={() => setReturnOpen(true)}>
-                  不在本辖区 · 申请退回改派
+                  退回改派
                 </button>
               )
             )}
@@ -356,7 +356,7 @@ export default function DisposeDetail({
                 />
               ) : (
                 <button type="button" style={ghostBtn(T.red)} onClick={() => setVoidOpen(true)}>
-                  客观无法处置 · 申请作废
+                  申请作废
                 </button>
               )
             )}
@@ -370,7 +370,7 @@ export default function DisposeDetail({
                   onActionDone?.(`案件 #${cur.id} 已转交上级中心协调`)
                 }}
               >
-                超出属地权限 · 转上级中心协调
+                转区级办理
               </button>
             )}
           </div>

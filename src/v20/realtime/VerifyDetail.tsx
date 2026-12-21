@@ -437,7 +437,7 @@ export default function VerifyDetail({
               onActionDone?.(`案件 #${cur.id} 本单位自核已通过`)
             }}
           >
-            ✓ 自核通过{can(t, meId, "verify:apply_close") ? "并申请结案" : ""}
+            {can(t, meId, "verify:apply_close") ? "通过并申结" : "自核通过"}
           </button>
           <button
             type="button"
@@ -662,7 +662,7 @@ export default function VerifyDetail({
               onActionDone?.(`案件 #${cur.id} 已确认属地闭环结案`)
             }}
           >
-            ✓ 确认属地闭环结案
+            确认闭环
           </button>
           <div style={{ display: "grid", gridTemplateColumns: !districtWide && isLocalLoopPath(cur.path) && can(t, meId, "dispose:escalate") ? "1fr 1fr" : "1fr", gap: 7 }}>
             <button
@@ -685,7 +685,7 @@ export default function VerifyDetail({
                   onActionDone?.(`案件 #${cur.id} 已转上级中心协调`)
                 }}
               >
-                转上级中心协调
+                转区级办理
               </button>
             )}
           </div>

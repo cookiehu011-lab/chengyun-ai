@@ -1685,7 +1685,7 @@ function AppEventDetail({
                   }}
                   style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#16A34A", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(22,163,74,0.26)" }}
                 >
-                  ✓ 确认属地闭环
+                  确认闭环
                 </button>
                 <button
                   type="button"
@@ -1705,7 +1705,7 @@ function AppEventDetail({
                   }}
                   style={{ width: "100%", height: 34, borderRadius: 10, border: "1px dashed #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
                 >
-                  ↗ 确需区级介入 · 转区级大循环（进待受理）
+                  转区级办理
                 </button>
               )}
             </div>
@@ -1719,7 +1719,7 @@ function AppEventDetail({
               }}
               style={{ flex: 1, height: 42, borderRadius: 12, border: "1px solid #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
             >
-              ↗ 负责人转区级大循环（进入大循环待受理）
+              转区级办理
             </button>
           ) : canSelfCheck ? (
             <>
@@ -1733,7 +1733,7 @@ function AppEventDetail({
                 }}
                 style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#5856D6", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(88,86,214,0.28)" }}
               >
-                {can(t, meId, "app:verify_apply_close") ? "✓ 自核通过并申请结案" : "✓ 自核通过"}
+                {can(t, meId, "app:verify_apply_close") ? "通过并申结" : "自核通过"}
               </button>
               <button
                 type="button"

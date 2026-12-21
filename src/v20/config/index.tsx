@@ -2379,7 +2379,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                                               onChange={() => toggleSingleAction("dispose:return_accept")}
                                               style={{ margin: 0 }}
                                             />
-                                            <span>不在本辖区·退回改派</span>
+                                            <span>退回改派</span>
                                           </label>
                                         )}
                                         {visibleSet.has("dispose:void_apply") && (
@@ -2401,7 +2401,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                                               onChange={() => toggleSingleAction("dispose:escalate")}
                                               style={{ margin: 0 }}
                                             />
-                                            <span>转上级中心协调</span>
+                                            <span>转区级办理</span>
                                           </label>
                                         )}
                                       </>
@@ -2463,7 +2463,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                                               onChange={() => toggleSingleAction("verify:local_close")}
                                               style={{ margin: 0 }}
                                             />
-                                            <span>确认属地闭环</span>
+                                            <span>确认闭环</span>
                                           </label>
                                         )}
                                         {visibleSet.has("verify:approve_close") && (
@@ -3006,7 +3006,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                                     onChange={() => toggleSingleAction("app:verify_local_close")}
                                     style={{ margin: 0 }}
                                   />
-                                  <span>确认属地闭环</span>
+                                  <span>确认闭环</span>
                                 </label>
                               )}
                             </div>

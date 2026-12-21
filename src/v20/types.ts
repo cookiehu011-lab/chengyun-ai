@@ -304,7 +304,7 @@ export const ACTION_DEFS: ActionDef[] = [
   { code: "accept:review", name: "值班长复核", desc: "复核疑难受理工单并给出派发裁定", group: "受理", platform: "Web" },
   { code: "accept:void_apply", name: "申请作废（受理）", desc: "待受理阶段发起作废申请（含重复立案关联主案）", group: "受理", platform: "Web" },
   { code: "dispose:execute", name: "提交处置反馈", desc: "在治理 App 认领任务、现场拍照取证并提交处置反馈", group: "处置", platform: "App" },
-  { code: "dispose:return_accept", name: "不在本辖区·退回改派", desc: "待处置核实非本辖区问题，申请退回中心改派", group: "处置", platform: "Web" },
+  { code: "dispose:return_accept", name: "退回改派", desc: "待处置核实非本辖区问题，申请退回中心改派", group: "处置", platform: "Web" },
   { code: "dispose:void_apply", name: "申请作废（处置）", desc: "客观无法处置时发起作废申请并暂停处置计时", group: "处置", platform: "双端" },
   { code: "verify:self_check", name: "自核通过 / 退回重做", desc: "待核查中本单位对一线处置回传执行自核通过或退回一线重做", group: "核查", platform: "双端" },
   { code: "verify:apply_close", name: "提交结案申请", desc: "本单位自核通过后正式向中心提交结案申请", group: "核查", platform: "双端" },
@@ -312,15 +312,15 @@ export const ACTION_DEFS: ActionDef[] = [
   { code: "verify:field_feedback", name: "现场核查上报", desc: "在治理 App 执行外场实勘核查上报，并支持监督员巡查主动拍照上报", group: "核查", platform: "App" },
   { code: "verify:approve_close", name: "确认完成并结案", desc: "向 Agent 认领待核查件，比对影像后确认完成并结案（含退回重做、派发外场核查、要求补拍）", group: "核查", platform: "Web" },
   { code: "verify:approve_void", name: "批准作废 / 驳回作废申请", desc: "向 Agent 认领待作废件，审批批准作废或驳回作废申请（禁自审）", group: "核查", platform: "Web" },
-  { code: "verify:local_close", name: "确认属地闭环", desc: "属地负责人核查确认属地闭环或退回重做（Web + App 双端生效）", group: "核查", platform: "双端" },
-  { code: "dispose:escalate", name: "转上级中心协调", desc: "超出属地权限时转上级中心协调派发", group: "跨级", platform: "Web" },
+  { code: "verify:local_close", name: "确认闭环", desc: "属地负责人核查确认属地闭环或退回重做（Web + App 双端生效）", group: "核查", platform: "双端" },
+  { code: "dispose:escalate", name: "转区级办理", desc: "超出属地权限时转区级中心统筹派发", group: "跨级", platform: "Web" },
   { code: "app:warn_dispatch", name: "派发处置（App预警）", desc: "在治理 App 预警详情对本辖区『发生中』事件弹窗配置派发处置", group: "受理", platform: "App" },
   { code: "app:report", name: "监督员上报（App）", desc: "在治理 App 发起快速上报并追踪我的上报进度", group: "受理", platform: "App" },
   { code: "app:dispose_supplement", name: "提交补齐材料（App）", desc: "在治理 App 补传同角度照片并提交补齐材料", group: "处置", platform: "App" },
   { code: "app:dispose_void_apply", name: "申请作废（App处置）", desc: "在治理 App 处置环节发起作废申请", group: "处置", platform: "App" },
   { code: "app:verify_self_check", name: "自核通过 / 退回重做（App）", desc: "在治理 App 对本单位处置回传执行自核通过或退回重做", group: "核查", platform: "App" },
   { code: "app:verify_apply_close", name: "提交结案申请（App）", desc: "在治理 App 向中心提交结案申请", group: "核查", platform: "App" },
-  { code: "app:verify_local_close", name: "确认属地闭环（App）", desc: "在治理 App 对小循环件执行确认属地闭环或退回重做", group: "核查", platform: "App" },
+  { code: "app:verify_local_close", name: "确认闭环（App）", desc: "在治理 App 对小循环件执行确认闭环或退回重做", group: "核查", platform: "App" },
 ]
 
 /** 勾选 现场核查上报（外场实勘） 时自动置灰禁用的终审与主管审核动作（防自审闭环） */

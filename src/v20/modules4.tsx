@@ -62,20 +62,20 @@ export function V20Dashboard(props: { children: React.ReactNode }) {
 
 /* ─────────────────────── 2. V20Archive ─────────────────────── */
 
-const ARCHIVE_TABS = (localLabel: string) => [
+const ARCHIVE_TABS = () => [
   { k: "all", label: "全部" },
   { k: "CLOSED", label: "结案" },
   { k: "VOIDED", label: "作废" },
   { k: "INVALID", label: "无效" },
-  { k: "LOCAL_CLOSED", label: localLabel },
-  { k: "SPECIAL_NO_ISSUE", label: "专项无问题" },
 ]
 
-/* 结案 Tab 二级筛选细类（依据 closeKind：自然消散 / 其余=核查结案） */
-const CLOSE_SUB_TABS = [
+/* 结案 Tab 二级筛选细类（合并核查结案、自然消散、街道/属地闭环、专项无问题） */
+const CLOSE_SUB_TABS = (localLabel: string) => [
   { k: "all", label: "全部" },
   { k: "核查结案", label: "核查结案" },
   { k: "自然消散", label: "自然消散" },
+  { k: "LOCAL_CLOSED", label: localLabel },
+  { k: "SPECIAL_NO_ISSUE", label: "专项无问题" },
 ]
 
 export function V20Archive() {
@@ -98,7 +98,8 @@ export function V20Archive() {
   const tier = spatialTierOf(t.meta)
   const unitTerm = t.meta.unitTerm ?? "街道"
   const localLabel = t.meta.localClosedLabel
-  const tabs = ARCHIVE_TABS(localLabel)
+  const tabs = ARCHIVE_TABS()
+  const closeSubTabs = CLOSE_SUB_TABS(localLabel)
   // 范围隔离（P0-1）：按顶栏账号辖区过滤；档案仅收录终态案件（result 非空，已结束）
   const all = casesInScope(t, me?.id).filter(c => c.result && !c.mergedInto)
   const typeOptions = Array.from(new Set(all.map(c => c.type.minor)))
@@ -118,7 +119,13 @@ export function V20Archive() {
     return [c.id, c.locationDesc, c.type.category, c.type.major, c.type.minor, ...c.sources.map(s => s.sourceNo)]
       .join("\n").toLowerCase().includes(q)
   }
-  let filtered = (tab === "all" ? all : all.filter(c => c.result === tab)).filter(c => {
+  let filtered = (
+    tab === "all"
+      ? all
+      : tab === "CLOSED"
+        ? all.filter(c => c.result === "CLOSED" || c.result === "LOCAL_CLOSED" || c.result === "SPECIAL_NO_ISSUE")
+        : all.filter(c => c.result === tab)
+  ).filter(c => {
     if (!hitKw(c)) return false
     if (typeFilter !== "all" && c.type.minor !== typeFilter) return false
     if (tier !== "flat" && streetFilter !== "all" && c.spatialUnit !== streetFilter) return false
@@ -129,9 +136,17 @@ export function V20Archive() {
     }
     return true
   })
-  // 结案 Tab 二级筛选：核查结案 / 自然消散（并入单行下拉框）
+  // 结案 Tab 二级筛选：核查结案 / 自然消散 / 街道闭环 / 专项无问题
   if (tab === "CLOSED" && closeSub !== "all") {
-    filtered = filtered.filter(c => closeSub === "自然消散" ? c.closeKind === "自然消散" : c.closeKind !== "自然消散")
+    if (closeSub === "LOCAL_CLOSED") {
+      filtered = filtered.filter(c => c.result === "LOCAL_CLOSED")
+    } else if (closeSub === "SPECIAL_NO_ISSUE") {
+      filtered = filtered.filter(c => c.result === "SPECIAL_NO_ISSUE")
+    } else if (closeSub === "自然消散") {
+      filtered = filtered.filter(c => c.result === "CLOSED" && c.closeKind === "自然消散")
+    } else {
+      filtered = filtered.filter(c => c.result === "CLOSED" && c.closeKind !== "自然消散")
+    }
   }
   const hasAnyFilter = Boolean(q || typeFilter !== "all" || timeFilter !== "all" || streetFilter !== "all" || sourceFilter !== "all" || (tab === "CLOSED" && closeSub !== "all"))
   const resetArchiveFilters = () => {
@@ -224,7 +239,7 @@ export function V20Archive() {
             value={closeSub}
             onChange={e => setCloseSub(e.target.value)}
           >
-            {CLOSE_SUB_TABS.map(x => (
+            {closeSubTabs.map(x => (
               <option key={x.k} value={x.k}>{x.k === "all" ? "结案细类：全部" : x.label}</option>
             ))}
           </select>
@@ -238,27 +253,6 @@ export function V20Archive() {
           </div>
         )}
       </div>
-
-        {tab === "LOCAL_CLOSED" && (
-          <div
-            style={{
-              padding: "8px 18px",
-              backgroundColor: "rgba(22,134,95,0.06)",
-              borderBottom: "1px solid rgba(22,134,95,0.18)",
-              fontSize: 12,
-              color: "#166534",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              flexShrink: 0,
-            }}
-          >
-            <span style={{ fontWeight: 700 }}>ℹ 「{localLabel}」数据来源：</span>
-            <span>
-              走「快速办理（小循环）」路径（含摄像头识别命中规则、街道自行发现等）由属地直接处置并经负责人确认闭环的事件，单列归档、不计入区级考核分母。
-            </span>
-          </div>
-        )}
 
         <div style={{ flex: 1, overflow: "auto", padding: "12px 14px 14px" }}>
           <Table
