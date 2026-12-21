@@ -1143,12 +1143,12 @@ function AppEventDetail({
 
   const inScope = caseVisibleTo(t, meId, cur)
   const canDispose = can(t, meId, "dispose:execute") && inScope
-  const canVoid = can(t, meId, "dispose:void_apply") && inScope
+  const canVoid = (can(t, meId, "app:dispose_void_apply") || can(t, meId, "dispose:void_apply")) && inScope
   const canFieldReport = can(t, meId, "verify:field_feedback")
-  const canSupplement = can(t, meId, "verify:supplement") && inScope
-  const canLocalClose = cur.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "verify:local_close") && inScope
-  const canSelfCheck = cur.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "verify:self_check") && inScope
-  const canApplyClose = cur.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "verify:apply_close") && inScope
+  const canSupplement = (can(t, meId, "app:dispose_supplement") || can(t, meId, "verify:supplement")) && inScope
+  const canLocalClose = cur.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "app:verify_local_close") && inScope
+  const canSelfCheck = cur.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "app:verify_self_check") && inScope
+  const canApplyClose = cur.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "app:verify_apply_close") && inScope
   const canAppVerify = canLocalClose || canSelfCheck || canApplyClose
   const isClaimedByOther = cur.subStage === "DISPOSE_DOING" && Boolean(cur.handlerId) && cur.handlerId !== meId
   const currentHandlerName = cur.handlerId ? (t.accounts.find(a => a.id === cur.handlerId)?.name ?? "同事") : ""
@@ -1695,13 +1695,13 @@ function AppEventDetail({
                 type="button"
                 onClick={() => {
                   if (!meId) return
-                  const alsoApply = can(t, meId, "verify:apply_close")
+                  const alsoApply = can(t, meId, "app:verify_apply_close")
                   act.selfCheckPass(cur.id, meId)
                   setToast(alsoApply ? "✓ 自核通过并已申请结案，已推入区中心待核查池" : "✓ 本单位自核通过，等待主管申请结案")
                 }}
                 style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#5856D6", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(88,86,214,0.28)" }}
               >
-                {can(t, meId, "verify:apply_close") ? "✓ 自核通过并申请结案" : "✓ 自核通过"}
+                {can(t, meId, "app:verify_apply_close") ? "✓ 自核通过并申请结案" : "✓ 自核通过"}
               </button>
               <button
                 type="button"
@@ -1769,15 +1769,17 @@ export default function GovernanceAppSimulator() {
   const meId = appMe?.id
 
   const appMods = appRole?.appModules ?? ["app_home", "app_warn", "app_chat", "app_stats"]
-  const isTaskOnly = appMods.length === 1 && appMods[0] === "app_task"
+  const hasSituMods = appMods.some(m => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
+  const isTaskOnly = !hasSituMods && (appMods.includes("app_task") || appMods.includes("app_overview"))
   const hasTaskAccess =
     appMods.includes("app_task") ||
+    appMods.includes("app_overview") ||
     can(t, meId, "dispose:execute") ||
+    can(t, meId, "app:report") ||
     can(t, meId, "verify:field_feedback") ||
-    can(t, meId, "verify:supplement") ||
-    can(t, meId, "verify:local_close") ||
-    can(t, meId, "verify:self_check") ||
-    can(t, meId, "verify:apply_close")
+    can(t, meId, "app:verify_local_close") ||
+    can(t, meId, "app:verify_self_check") ||
+    can(t, meId, "app:verify_apply_close")
   const isFieldInspectorOnly = can(t, meId, "verify:field_feedback") && !can(t, meId, "dispose:execute")
 
   const firstEnabledTab: TabKey = isTaskOnly
@@ -1806,7 +1808,7 @@ export default function GovernanceAppSimulator() {
   const [chatQuestions, setChatQuestions] = useState<string[]>(["生成一份事件报告"])
   const [reportModalOpen, setReportModalOpen] = useState(false)
 
-  const canSupervisorReport = can(t, meId, "verify:field_feedback")
+  const canSupervisorReport = can(t, meId, "app:report") || can(t, meId, "verify:field_feedback")
 
   // 切换账号或修改角色模块勾选时自动对齐默认底栏 Tab
   useEffect(() => {
@@ -1862,9 +1864,9 @@ export default function GovernanceAppSimulator() {
   const myPendingVerifyCount = useMemo(
     () =>
       myVisibleCases.filter(c =>
-        (c.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "verify:local_close")) ||
-        (c.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "verify:self_check")) ||
-        (c.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "verify:apply_close")),
+        (c.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "app:verify_local_close")) ||
+        (c.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "app:verify_self_check")) ||
+        (c.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "app:verify_apply_close")),
       ).length,
     [myVisibleCases, t, meId],
   )

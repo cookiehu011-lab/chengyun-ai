@@ -1272,10 +1272,11 @@ const CFG_SUB_PAGES: { k: ConfigPageId; label: string }[] = [
 
 const APP_MODULES: { k: AppModuleId; label: string; shortLabel: string; desc: string }[] = [
   { k: "app_home", label: "态势首页", shortLabel: "首页", desc: "AI 压力评估与最新事件" },
-  { k: "app_warn", label: "预警中心", shortLabel: "预警", desc: "实时发生中/已消散流" },
-  { k: "app_chat", label: "AI 对话", shortLabel: "Chat✦", desc: "语音/文字问态势与出日报" },
-  { k: "app_stats", label: "统计看板", shortLabel: "统计", desc: "AI 看板解读与 24h 趋势" },
-  { k: "app_task", label: "任务办理", shortLabel: "任务", desc: "任务概览、现场处置反馈、核查上报" },
+  { k: "app_warn", label: "预警中心", shortLabel: "预警", desc: "实时发生中/已消散流（可配派发处置）" },
+  { k: "app_chat", label: "Chat", shortLabel: "Chat✦", desc: "语音/文字问态势与出日报" },
+  { k: "app_stats", label: "统计", shortLabel: "统计", desc: "AI 看板解读与 24h 趋势" },
+  { k: "app_overview", label: "概览", shortLabel: "概览", desc: "个人待办/已办工作台与快速上报入口" },
+  { k: "app_task", label: "任务", shortLabel: "任务", desc: "事件上报、事件处置、事件核查与后续专项任务" },
 ]
 
 function fmtRoleMenuTag(r: RoleDef, m: MenuId, strictVoidOn = true): { text: string; tip?: string } {
@@ -1308,23 +1309,23 @@ function fmtRoleMenuTag(r: RoleDef, m: MenuId, strictVoidOn = true): { text: str
 
 function appModeSummary(mods?: AppModuleId[]): { badge: React.ReactNode; desc: string } {
   const list = mods && mods.length > 0 ? mods : ["app_home", "app_warn", "app_chat", "app_stats"]
-  const hasTask = list.includes("app_task")
-  const hasSitu = list.some((m) => m !== "app_task")
+  const hasTask = list.includes("app_task") || list.includes("app_overview")
+  const hasSitu = list.some((m) => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
   if (hasTask && !hasSitu) {
     return {
-      badge: chipOf("App：3 Tab 一线作业态", "#0B9289", "rgba(36,214,210,0.14)"),
-      desc: "底栏呈现「概览 | 任务 | 我的」，聚焦现场处置反馈或核查上报",
+      badge: chipOf("底栏：概览 | 任务 | 我的", "#0B9289", "rgba(36,214,210,0.14)"),
+      desc: "一线作业工作台（概览 + 任务 + 我的）",
     }
   }
   if (hasTask && hasSitu) {
     return {
-      badge: chipOf("App：5 Tab 复合主管态", "var(--purple)", "rgba(117,104,216,0.13)"),
-      desc: "底栏保留完整 5 Tab，且在态势首页顶部浮现「事件处理」快捷任务卡",
+      badge: chipOf("底栏：5 Tab + 首页任务入口", "var(--purple)", "rgba(117,104,216,0.13)"),
+      desc: "保留态势 5 Tab，并在首页透出任务/上报直达入口",
     }
   }
   return {
-    badge: chipOf("App：5 Tab 管理态势态", "var(--primary)", "rgba(50,109,255,0.12)"),
-    desc: "底栏呈现「首页 | 预警中心 | Chat✦ | 统计 | 我的」",
+    badge: chipOf("底栏：首页 | 预警 | Chat | 统计 | 我的", "var(--primary)", "rgba(50,109,255,0.12)"),
+    desc: "标准态势浏览导航",
   }
 }
 
@@ -1598,13 +1599,14 @@ function PostPage({ goTo }: { goTo: (k: string) => void }) {
   )
 }
 
-/* ───────────────────────── 3. 角色（Web + 治理 App 双端配置 + 核查上报权限 + 高辨识度分区美化） ───────────────────────── */
+/* ───────────────────────── 3. 角色（菜单-权限合一树：Web + App 所见即所得） ───────────────────────── */
 
 function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { s, t, act } = useV20()
   const editing = id ? t.roles.find((r) => r.id === id) ?? null : null
   const mainWf = getWorkflowProfiles(t).find((w) => w.loopPath === "大循环") ?? getWorkflowProfiles(t)[0]
   const strictVoidOn = mainWf?.enableStrictVoid !== false
+  const visibleSet = useMemo(() => visibleActionCodesForTenant(t), [t])
   const availLiveTabs = useMemo(
     () => LIVE_TABS.filter((tb) => strictVoidOn || tb.k !== "voidreview"),
     [strictVoidOn],
@@ -1637,17 +1639,106 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       ? editing.appModules
       : ["app_home", "app_warn", "app_chat", "app_stats"],
   )
-  const [actions, setActions] = useState<ActionCode[]>(editing?.actions ?? ["accept:dispatch"])
+  const [actions, setActions] = useState<ActionCode[]>(editing?.actions ?? ["accept:dispatch", "accept:void_apply"])
   const [err, setErr] = useState("")
 
   const hasFieldReport = actions.includes("verify:field_feedback")
   const hasFinalClose = actions.some((a) => FIELD_LOCKED_ACTIONS.includes(a))
+  const hasDisposeExecute = actions.includes("dispose:execute")
+
+  // 各 Web 页签对应的操作权限映射
+  const disposeBundleCodes: ActionCode[] = (["dispose:return_accept", "dispose:void_apply", "dispose:escalate"] as ActionCode[]).filter((c) =>
+    visibleSet.has(c),
+  )
+  const unitVerifyBundleCodes: ActionCode[] = (["verify:self_check", "verify:apply_close", "verify:supplement"] as ActionCode[]).filter((c) =>
+    visibleSet.has(c),
+  )
+
+  const addCodes = (prev: ActionCode[], codes: ActionCode[]): ActionCode[] => {
+    const next = [...prev]
+    for (const c of codes) {
+      if (!visibleSet.has(c)) continue
+      if (FIELD_LOCKED_ACTIONS.includes(c) && prev.includes("verify:field_feedback")) continue
+      if (c === "verify:field_feedback" && prev.some((x) => FIELD_LOCKED_ACTIONS.includes(x))) continue
+      if (!next.includes(c)) next.push(c)
+    }
+    return next
+  }
+
+  const removeCodes = (prev: ActionCode[], codes: ActionCode[]): ActionCode[] =>
+    prev.filter((c) => !codes.includes(c))
+
+  const clearTabActions = (prev: ActionCode[], tab: LiveTabId): ActionCode[] => {
+    const keepVoidForApp = prev.includes("dispose:execute")
+    const keepSuppForApp = prev.includes("dispose:execute")
+    if (tab === "recognition") return removeCodes(prev, ["clue:audit"])
+    if (tab === "accept") return removeCodes(prev, ["accept:dispatch", "accept:review", "accept:void_apply"])
+    if (tab === "dispose") {
+      return removeCodes(
+        prev,
+        keepVoidForApp ? ["dispose:return_accept", "dispose:escalate"] : ["dispose:return_accept", "dispose:void_apply", "dispose:escalate"],
+      )
+    }
+    if (tab === "verify") {
+      return removeCodes(
+        prev,
+        keepSuppForApp
+          ? ["verify:self_check", "verify:apply_close", "verify:local_close", "verify:approve_close"]
+          : ["verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "verify:approve_close"],
+      )
+    }
+    if (tab === "voidreview") return removeCodes(prev, ["verify:approve_void"])
+    return prev
+  }
+
+  const isTabWritable = (tab: LiveTabId): boolean => {
+    if (tab === "recognition") return actions.includes("clue:audit")
+    if (tab === "accept") return actions.some((a) => a === "accept:dispatch" || a === "accept:review" || a === "accept:void_apply")
+    if (tab === "dispose") return actions.some((a) => a === "dispose:return_accept" || a === "dispose:escalate" || (!hasDisposeExecute && a === "dispose:void_apply"))
+    if (tab === "verify") {
+      return actions.some((a) => a === "verify:self_check" || a === "verify:apply_close" || a === "verify:local_close" || a === "verify:approve_close")
+    }
+    if (tab === "voidreview") return actions.includes("verify:approve_void")
+    return false
+  }
+
+  const setTabWritable = (tab: LiveTabId, writable: boolean) => {
+    if (!writable) {
+      setActions((prev) => clearTabActions(prev, tab))
+      return
+    }
+    setActions((prev) => {
+      if (tab === "recognition") return addCodes(prev, ["clue:audit"])
+      if (tab === "accept") return addCodes(prev, ["accept:dispatch", "accept:void_apply"])
+      if (tab === "dispose") return addCodes(prev, disposeBundleCodes)
+      if (tab === "verify") {
+        // 默认优先赋予中心终审（若未与外场互斥）或单位自核与申结
+        if (!prev.includes("verify:field_feedback") && visibleSet.has("verify:approve_close")) {
+          return addCodes(prev, ["verify:approve_close"])
+        }
+        if (unitVerifyBundleCodes.length > 0) return addCodes(prev, unitVerifyBundleCodes)
+        if (!prev.includes("verify:field_feedback") && visibleSet.has("verify:local_close")) {
+          return addCodes(prev, ["verify:local_close"])
+        }
+        return prev
+      }
+      if (tab === "voidreview") return addCodes(prev, ["verify:approve_void"])
+      return prev
+    })
+  }
 
   const toggleMenu = (k: MenuId) => {
     const isOn = menus.includes(k)
     if (isOn) {
       setMenus((prev) => prev.filter((x) => x !== k))
-      if (k === "realtime") setLiveTabs([])
+      if (k === "realtime") {
+        setLiveTabs([])
+        setActions((prev) => {
+          let next = prev
+          for (const tb of availLiveTabs) next = clearTabActions(next, tb.k)
+          return next
+        })
+      }
       if (k === "statistics") setStatTabs([])
       if (k === "config") setConfigPages([])
     } else {
@@ -1662,6 +1753,9 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     const exists = liveTabs.includes(k)
     const next = exists ? liveTabs.filter((x) => x !== k) : [...liveTabs, k]
     setLiveTabs(next)
+    if (exists) {
+      setActions((prev) => clearTabActions(prev, k))
+    }
     if (next.length > 0 && !menus.includes("realtime")) {
       setMenus((prev) => [...prev, "realtime"])
     } else if (next.length === 0 && menus.includes("realtime")) {
@@ -1691,23 +1785,111 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     }
   }
 
-  const toggleAction = (code: ActionCode) => {
+  const toggleSingleAction = (code: ActionCode) => {
     if (code === "verify:field_feedback" && !hasFieldReport && hasFinalClose) return
     if (FIELD_LOCKED_ACTIONS.includes(code) && !actions.includes(code) && hasFieldReport) return
-    setActions((prev) => {
-      const next = prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]
-      if ((code === "dispose:execute" || code === "verify:field_feedback") && next.includes(code) && !appModules.includes("app_task")) {
-        setAppModules((m) => [...m, "app_task"])
+    setActions((prev) => (prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]))
+  }
+
+  const APP_DISPOSE_CODES: ActionCode[] = ["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply"]
+  const APP_FIELD_VERIFY_CODES: ActionCode[] = ["verify:field_feedback"]
+  const APP_MGR_AUDIT_CODES: ActionCode[] = ["app:verify_self_check", "app:verify_apply_close", "app:verify_local_close"]
+
+  const hasAppReport = actions.includes("app:report")
+  const hasAppDispose = APP_DISPOSE_CODES.some((c) => actions.includes(c))
+  const hasAppFieldVerify = actions.includes("verify:field_feedback")
+  const hasAppMgrAudit = APP_MGR_AUDIT_CODES.some((c) => actions.includes(c))
+
+  const toggleAppMod = (k: AppModuleId) => {
+    setAppModules((prev) => {
+      const exists = prev.includes(k)
+      const next = exists ? prev.filter((x) => x !== k) : [...prev, k]
+      if (next.length === 0) return [k]
+      if (exists) {
+        if (k === "app_warn") {
+          setActions((p) => removeCodes(p, ["app:warn_dispatch"]))
+        }
+        if (k === "app_task") {
+          setActions((p) => removeCodes(p, ["app:report", ...APP_DISPOSE_CODES, ...APP_FIELD_VERIFY_CODES, ...APP_MGR_AUDIT_CODES]))
+        }
       }
       return next
     })
   }
 
-  const toggleAppMod = (k: AppModuleId) => {
-    setAppModules((prev) => {
-      const next = prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]
-      return next.length === 0 ? [k] : next
-    })
+  const ensureAppTaskOn = () => {
+    setAppModules((prev) => (prev.includes("app_task") ? prev : [...prev, "app_task"]))
+  }
+
+  // 一键常用角色预设模板（按当前租户已启用流程自动裁剪）
+  const applyPreset = (key: "accept" | "street_mgr" | "worker" | "field" | "final_verify" | "leader") => {
+    const keepMenus = (want: MenuId[]) => want.filter((m) => availMenus.some((a) => a.k === m))
+    const keepTabs = (want: LiveTabId[]) => want.filter((tb) => availLiveTabs.some((a) => a.k === tb))
+    const keepActs = (want: ActionCode[]) => want.filter((c) => visibleSet.has(c))
+
+    if (key === "accept") {
+      if (!name.trim()) setName("中心受理员")
+      setMenus(keepMenus(["realtime", "archive"]))
+      setLiveTabs(keepTabs(["recognition", "accept"]))
+      setStatTabs([])
+      setConfigPages([])
+      setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])
+      setActions(keepActs(["clue:audit", "accept:dispatch", "accept:void_apply"]))
+    } else if (key === "street_mgr") {
+      if (!name.trim()) setName(`${t.meta.unitTerm ?? "街道"}主管`)
+      setMenus(keepMenus(["realtime", "archive", "statistics"]))
+      setLiveTabs(keepTabs(["dispose", "verify"]))
+      setStatTabs(STAT_TABS.map((x) => x.k))
+      setConfigPages([])
+      setAppModules(["app_home", "app_warn", "app_chat", "app_stats", "app_task"])
+      setActions(
+        keepActs([
+          "dispose:return_accept",
+          "dispose:void_apply",
+          "dispose:escalate",
+          "verify:self_check",
+          "verify:apply_close",
+          "verify:supplement",
+          "verify:local_close",
+          "app:warn_dispatch",
+          "app:verify_self_check",
+          "app:verify_apply_close",
+          "app:verify_local_close",
+        ]),
+      )
+    } else if (key === "worker") {
+      if (!name.trim()) setName("一线处置员")
+      setMenus([])
+      setLiveTabs([])
+      setStatTabs([])
+      setConfigPages([])
+      setAppModules(["app_overview", "app_task"])
+      setActions(keepActs(["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply"]))
+    } else if (key === "field") {
+      if (!name.trim()) setName("外场监督员")
+      setMenus([])
+      setLiveTabs([])
+      setStatTabs([])
+      setConfigPages([])
+      setAppModules(["app_overview", "app_task"])
+      setActions(keepActs(["app:report", "verify:field_feedback"]))
+    } else if (key === "final_verify") {
+      if (!name.trim()) setName("中心终审员")
+      setMenus(keepMenus(["realtime", "archive"]))
+      setLiveTabs(keepTabs(["verify", "voidreview"]))
+      setStatTabs([])
+      setConfigPages([])
+      setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])
+      setActions(keepActs(["verify:approve_close", "verify:approve_void"]))
+    } else if (key === "leader") {
+      if (!name.trim()) setName("领导/只读督导")
+      setMenus(keepMenus(["dashboard", "realtime", "archive", "statistics", "workspace"]))
+      setLiveTabs(availLiveTabs.map((x) => x.k))
+      setStatTabs(STAT_TABS.map((x) => x.k))
+      setConfigPages([])
+      setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])
+      setActions([])
+    }
   }
 
   const save = () => {
@@ -1748,21 +1930,17 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     onClose()
   }
 
-  const groups: { key: "受理" | "处置" | "核查" | "跨级"; title: string }[] = [
-    { key: "受理", title: "线索审核与立案派发" },
-    { key: "处置", title: "现场处置与单位调度" },
-    { key: "核查", title: "核查上报、终审结案与作废裁定" },
-    { key: "跨级", title: "跨层级升级协调" },
-  ]
   const appPreview = appModeSummary(appModules)
+  const hasAppOverview = appModules.includes("app_overview")
   const hasAppTask = appModules.includes("app_task")
-  const hasAppSitu = appModules.some((m) => m !== "app_task")
-  const isWorker3Tab = hasAppTask && !hasAppSitu
+  const hasAppWarn = appModules.includes("app_warn")
+  const hasAppSitu = appModules.some((m) => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
+  const isWorker3Tab = (hasAppTask || hasAppOverview) && !hasAppSitu
 
   const phoneBottomTabs = isWorker3Tab
     ? [
-        { k: "ov", label: "概览", icon: "◫", active: true },
-        { k: "tk", label: "任务", icon: "✓", active: true },
+        { k: "ov", label: "概览", icon: "◫", active: hasAppOverview || hasAppTask },
+        { k: "tk", label: "任务", icon: "✓", active: hasAppTask },
         { k: "me", label: "我的", icon: "●", active: true },
       ]
     : [
@@ -1783,17 +1961,47 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     gap: "10px",
   }
 
+  const segBtn = (active: boolean, tone: "view" | "edit" = "edit"): React.CSSProperties => ({
+    padding: "2px 9px",
+    borderRadius: "5px",
+    fontSize: "11px",
+    fontWeight: active ? 700 : 500,
+    cursor: "pointer",
+    border: "none",
+    backgroundColor: active ? (tone === "edit" ? "var(--primary)" : "var(--card)") : "transparent",
+    color: active ? (tone === "edit" ? "#fff" : "var(--foreground)") : "var(--muted-foreground)",
+    boxShadow: active && tone === "view" ? "0 1px 2px rgba(15,23,42,0.08)" : "none",
+    transition: "all 0.14s ease",
+  })
+
+  const webMenuCount = menus.filter((m) => availMenus.some((x) => x.k === m)).length
+  const visibleActCount = actions.filter((c) => visibleSet.has(c)).length
+
   return (
     <>
       <div style={S.scrim} onClick={onClose} />
       <div
         role="dialog"
         aria-label={editing ? "编辑角色" : "新建角色"}
-        style={{ ...S.drawer, width: "650px", maxWidth: "95vw" }}
+        style={{ ...S.drawer, width: "680px", maxWidth: "96vw" }}
       >
         <div style={S.drawerHead}>
-          <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
-            {editing ? `编辑角色 · ${editing.name}` : "新建角色"}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--foreground)" }}>
+              {editing ? `编辑角色 · ${editing.name}` : "新建角色"}
+            </span>
+            <span
+              style={{
+                fontSize: "10.5px",
+                fontWeight: 600,
+                padding: "1px 7px",
+                borderRadius: "99px",
+                backgroundColor: "rgba(50,109,255,0.10)",
+                color: "var(--primary)",
+              }}
+            >
+              菜单与操作权限合一配置
+            </span>
           </div>
           <button type="button" style={{ ...S.btnLink, color: "var(--muted-foreground)", fontSize: "16px" }} onClick={onClose}>
             ✕
@@ -1802,569 +2010,1029 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
 
         <div style={S.drawerBody}>
           <FormStack>
-            {/* 分区 1：角色身份标识 */}
+            {/* 分区 1：角色名称与一键模板 */}
             <div style={sectionCard}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "var(--primary)" }} />
-                <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>1. 角色名称与职责说明</span>
+                <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>1. 基本信息与快速模板</span>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "190px 1fr", gap: "10px" }}>
                 <Field label="角色名称" err={err}>
-                  <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="如：外场核查员" />
+                  <input style={S.input} value={name} onChange={(e) => { setName(e.target.value); setErr("") }} placeholder="如：街道主管 / 一线处置员" />
                 </Field>
                 <Field label="职责简述">
-                  <input style={S.input} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="选填" />
+                  <input style={S.input} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="选填，简述岗位适用范围" />
                 </Field>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", paddingTop: "2px" }}>
+                <span style={{ fontSize: "11px", color: "var(--muted-foreground)", fontWeight: 600 }}>常用模板：</span>
+                {(
+                  [
+                    { k: "accept", label: "中心受理员" },
+                    { k: "street_mgr", label: `${t.meta.unitTerm ?? "街道"}主管` },
+                    { k: "worker", label: "一线处置员" },
+                    ...(visibleSet.has("verify:field_feedback") ? [{ k: "field", label: "外场监督员" }] : []),
+                    { k: "final_verify", label: "中心终审员" },
+                    { k: "leader", label: "领导/只读督导" },
+                  ] as { k: "accept" | "street_mgr" | "worker" | "field" | "final_verify" | "leader"; label: string }[]
+                ).map((p) => (
+                  <button
+                    key={p.k}
+                    type="button"
+                    onClick={() => applyPreset(p.k)}
+                    style={{
+                      padding: "3px 9px",
+                      borderRadius: "99px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--card)",
+                      color: "var(--foreground)",
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* 分区 2：Web 端与治理 App 端可视化功能权限 */}
+            {/* 分区 2：Web 端菜单与操作权限（菜单即容器，权限随页签配置） */}
             <div style={sectionCard}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "#0B9289" }} />
-                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>2. 功能菜单权限（Web 端 + 治理 App 端）</span>
+                  <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "var(--primary)" }} />
+                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>2. Web 端功能与操作权限</span>
+                  {platformBadge("Web")}
                 </div>
                 <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>
-                  Web 已开 <strong style={{ color: "var(--primary)" }}>{menus.filter((m) => availMenus.some((x) => x.k === m)).length}</strong> 项
+                  已开 <strong style={{ color: "var(--primary)" }}>{webMenuCount}</strong> 项菜单（作业页签支持切「仅查看 / 可办理」）
                 </span>
               </div>
 
-              {/* Web 端：仿真顶栏预览 + 两级权限树 */}
-              <div style={{ padding: "11px 12px", borderRadius: "9px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>Web 平台导航与二级页签</span>
-                  {platformBadge("Web")}
-                </div>
-
-                {/* Web 顶部导航仿真预览条 */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "5px",
-                    padding: "6px 10px",
-                    borderRadius: "8px",
-                    background: "linear-gradient(90deg, rgba(15,23,42,0.05) 0%, rgba(50,109,255,0.06) 100%)",
-                    border: "1px solid var(--border)",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--foreground)", marginRight: "4px", letterSpacing: "-0.2px" }}>
-                    SeeTime✦
-                  </span>
-                  {availMenus.map((m) => {
-                    const on = menus.includes(m.k)
-                    const subBadge =
-                      m.k === "realtime" && on
-                        ? `${liveTabs.filter((k) => availLiveTabs.some((a) => a.k === k)).length}/${availLiveTabs.length}`
-                        : m.k === "statistics" && on
-                          ? `${statTabs.length}/${STAT_TABS.length}`
-                          : m.k === "config" && on && configPages.length < CFG_SUB_PAGES.length
-                            ? `${configPages.length}/${CFG_SUB_PAGES.length}`
-                            : null
-                    return (
-                      <button
-                        key={m.k}
-                        type="button"
-                        onClick={() => toggleMenu(m.k)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          padding: "3px 9px",
-                          borderRadius: "6px",
-                          fontSize: "11px",
-                          fontWeight: on ? 700 : 500,
-                          cursor: "pointer",
-                          border: on ? "1px solid var(--primary)" : "1px dashed var(--border-strong)",
-                          backgroundColor: on ? "var(--primary)" : "transparent",
-                          color: on ? "#fff" : "var(--muted-foreground)",
-                          opacity: on ? 1 : 0.65,
-                          transition: "all 0.14s ease",
-                        }}
-                      >
-                        <span>{m.label}</span>
-                        {subBadge && (
-                          <span
-                            style={{
-                              fontSize: "10px",
-                              padding: "0 4px",
-                              borderRadius: "4px",
-                              backgroundColor: "rgba(255,255,255,0.22)",
-                              color: "#fff",
-                            }}
-                          >
-                            {subBadge}
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* 两级可视化菜单树 */}
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  {availMenus.map((m) => {
-                    const on = menus.includes(m.k)
-                    const isRealtime = m.k === "realtime"
-                    const isStat = m.k === "statistics"
-                    const isCfg = m.k === "config"
-                    const pickedLiveCount = liveTabs.filter((k) => availLiveTabs.some((a) => a.k === k)).length
-                    const partial =
-                      (isRealtime && on && pickedLiveCount > 0 && pickedLiveCount < availLiveTabs.length) ||
-                      (isStat && on && statTabs.length > 0 && statTabs.length < STAT_TABS.length) ||
-                      (isCfg && on && configPages.length > 0 && configPages.length < CFG_SUB_PAGES.length)
-
-                    return (
-                      <div
-                        key={m.k}
-                        style={{
-                          borderRadius: "8px",
-                          border: on ? "1px solid rgba(50,109,255,0.35)" : "1px solid var(--border)",
-                          backgroundColor: on ? "rgba(50,109,255,0.04)" : "var(--card)",
-                          padding: "7px 10px",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "7px",
-                        }}
-                      >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: on ? 700 : 500, color: on ? "var(--primary)" : "var(--foreground)" }}>
-                            <input
-                              type="checkbox"
-                              checked={on}
-                              ref={(el) => {
-                                if (el) el.indeterminate = partial
-                              }}
-                              onChange={() => toggleMenu(m.k)}
-                              style={{ margin: 0 }}
-                            />
-                            <span>{m.label}</span>
-                          </label>
-
-                          {isRealtime && (
-                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                              <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                                二级页签 {pickedLiveCount}/{availLiveTabs.length}
-                              </span>
-                              {pickedLiveCount < availLiveTabs.length && (
-                                <button
-                                  type="button"
-                                  style={{ ...S.btnLink, fontSize: "11px" }}
-                                  onClick={() => {
-                                    if (!menus.includes("realtime")) setMenus((p) => [...p, "realtime"])
-                                    setLiveTabs(availLiveTabs.map((x) => x.k))
-                                  }}
-                                >
-                                  全选
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {isStat && (
-                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                              <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                                二级页签 {statTabs.length}/{STAT_TABS.length}
-                              </span>
-                              {statTabs.length < STAT_TABS.length && (
-                                <button
-                                  type="button"
-                                  style={{ ...S.btnLink, fontSize: "11px" }}
-                                  onClick={() => {
-                                    if (!menus.includes("statistics")) setMenus((p) => [...p, "statistics"])
-                                    setStatTabs(STAT_TABS.map((x) => x.k))
-                                  }}
-                                >
-                                  全选
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {isCfg && on && (
-                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                              <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                                二级页面 {configPages.length}/{CFG_SUB_PAGES.length}
-                              </span>
-                              {configPages.length < CFG_SUB_PAGES.length && (
-                                <button
-                                  type="button"
-                                  style={{ ...S.btnLink, fontSize: "11px" }}
-                                  onClick={() => setConfigPages(CFG_SUB_PAGES.map((x) => x.k))}
-                                >
-                                  全选
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* AI实时治理：二级 Tab 子功能（常驻展示层级结构，勾选任一子 Tab 自动点亮一级菜单） */}
-                        {isRealtime && (
-                          <div
-                            style={{
-                              marginLeft: "10px",
-                              paddingLeft: "11px",
-                              borderLeft: on ? "2px solid rgba(50,109,255,0.4)" : "2px solid var(--border)",
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: "6px",
-                            }}
-                          >
-                            {availLiveTabs.map((tb) => {
-                              const subOn = on && liveTabs.includes(tb.k)
-                              return (
-                                <label
-                                  key={tb.k}
-                                  title={tb.hint}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "5px",
-                                    padding: "3px 9px",
-                                    borderRadius: "6px",
-                                    fontSize: "11.5px",
-                                    cursor: "pointer",
-                                    border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
-                                    backgroundColor: subOn ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
-                                    color: subOn ? "var(--primary)" : "var(--foreground)",
-                                    fontWeight: subOn ? 600 : 400,
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={subOn}
-                                    onChange={() => toggleLiveTab(tb.k)}
-                                    style={{ margin: 0 }}
-                                  />
-                                  <span>{tb.label}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        )}
-
-                        {/* AI统计：二级 Tab 子功能（综合态势 / 事件发生 / 流程运行 / 治理质量与AI成效） */}
-                        {isStat && (
-                          <div
-                            style={{
-                              marginLeft: "10px",
-                              paddingLeft: "11px",
-                              borderLeft: on ? "2px solid rgba(50,109,255,0.4)" : "2px solid var(--border)",
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: "6px",
-                            }}
-                          >
-                            {STAT_TABS.map((tb) => {
-                              const subOn = on && statTabs.includes(tb.k)
-                              return (
-                                <label
-                                  key={tb.k}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "5px",
-                                    padding: "3px 9px",
-                                    borderRadius: "6px",
-                                    fontSize: "11.5px",
-                                    cursor: "pointer",
-                                    border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
-                                    backgroundColor: subOn ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
-                                    color: subOn ? "var(--primary)" : "var(--foreground)",
-                                    fontWeight: subOn ? 600 : 400,
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={subOn}
-                                    onChange={() => toggleStatTab(tb.k)}
-                                    style={{ margin: 0 }}
-                                  />
-                                  <span>{tb.label}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        )}
-
-                        {/* 治理配置：二级页面权限（启用治理配置时展开） */}
-                        {isCfg && on && (
-                          <div
-                            style={{
-                              marginLeft: "10px",
-                              paddingLeft: "11px",
-                              borderLeft: "2px solid rgba(50,109,255,0.4)",
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: "6px",
-                            }}
-                          >
-                            {CFG_SUB_PAGES.map((pg) => {
-                              const subOn = configPages.includes(pg.k)
-                              return (
-                                <label
-                                  key={pg.k}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "5px",
-                                    padding: "3px 9px",
-                                    borderRadius: "6px",
-                                    fontSize: "11.5px",
-                                    cursor: "pointer",
-                                    border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
-                                    backgroundColor: subOn ? "rgba(50,109,255,0.11)" : "var(--control-bg)",
-                                    color: subOn ? "var(--primary)" : "var(--foreground)",
-                                    fontWeight: subOn ? 600 : 400,
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={subOn}
-                                    onChange={() => toggleCfgPage(pg.k)}
-                                    style={{ margin: 0 }}
-                                  />
-                                  <span>{pg.label}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
+              {/* Web 顶部导航仿真预览条 */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "6px 10px",
+                  borderRadius: "8px",
+                  background: "var(--card)",
+                  border: "1px solid var(--border)",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--foreground)", marginRight: "4px" }}>
+                  城运AI
+                </span>
+                {availMenus.map((m) => {
+                  const on = menus.includes(m.k)
+                  return (
+                    <button
+                      key={m.k}
+                      type="button"
+                      onClick={() => toggleMenu(m.k)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "3px 9px",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        fontWeight: on ? 700 : 500,
+                        cursor: "pointer",
+                        border: on ? "1px solid var(--primary)" : "1px dashed var(--border-strong)",
+                        backgroundColor: on ? "var(--primary)" : "transparent",
+                        color: on ? "#fff" : "var(--muted-foreground)",
+                        opacity: on ? 1 : 0.6,
+                      }}
+                    >
+                      <span>{m.label}</span>
+                    </button>
+                  )
+                })}
               </div>
 
-              {/* 治理 App 端：模块选择 + 手机底栏实时预览 */}
-              <div style={{ padding: "11px 12px", borderRadius: "9px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--foreground)" }}>治理 App 端导航模块</span>
-                    {platformBadge("App")}
-                  </div>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                    <button
-                      type="button"
-                      onClick={() => setAppModules(["app_task"])}
-                      style={{
-                        padding: "2px 8px",
-                        borderRadius: "5px",
-                        fontSize: "11px",
-                        cursor: "pointer",
-                        fontWeight: isWorker3Tab ? 700 : 500,
-                        border: isWorker3Tab ? "1px solid #0B9289" : "1px solid var(--border)",
-                        backgroundColor: isWorker3Tab ? "rgba(36,214,210,0.14)" : "var(--card)",
-                        color: isWorker3Tab ? "#0B9289" : "var(--muted-foreground)",
-                      }}
-                    >
-                      一线作业 3Tab
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])}
-                      style={{
-                        padding: "2px 8px",
-                        borderRadius: "5px",
-                        fontSize: "11px",
-                        cursor: "pointer",
-                        fontWeight: !hasAppTask && hasAppSitu ? 700 : 500,
-                        border: !hasAppTask && hasAppSitu ? "1px solid var(--primary)" : "1px solid var(--border)",
-                        backgroundColor: !hasAppTask && hasAppSitu ? "rgba(50,109,255,0.11)" : "var(--card)",
-                        color: !hasAppTask && hasAppSitu ? "var(--primary)" : "var(--muted-foreground)",
-                      }}
-                    >
-                      管理态势 5Tab
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAppModules(["app_home", "app_warn", "app_chat", "app_stats", "app_task"])}
-                      style={{
-                        padding: "2px 8px",
-                        borderRadius: "5px",
-                        fontSize: "11px",
-                        cursor: "pointer",
-                        fontWeight: hasAppTask && hasAppSitu ? 700 : 500,
-                        border: hasAppTask && hasAppSitu ? "1px solid var(--purple)" : "1px solid var(--border)",
-                        backgroundColor: hasAppTask && hasAppSitu ? "rgba(117,104,216,0.13)" : "var(--card)",
-                        color: hasAppTask && hasAppSitu ? "var(--purple)" : "var(--muted-foreground)",
-                      }}
-                    >
-                      复合主管
-                    </button>
-                  </div>
-                </div>
+              {/* Web 菜单-权限合一树 */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                {availMenus.map((m) => {
+                  const on = menus.includes(m.k)
+                  const isRealtime = m.k === "realtime"
+                  const isStat = m.k === "statistics"
+                  const isCfg = m.k === "config"
+                  const pickedLiveCount = liveTabs.filter((k) => availLiveTabs.some((a) => a.k === k)).length
+                  const partial =
+                    (isRealtime && on && pickedLiveCount > 0 && pickedLiveCount < availLiveTabs.length) ||
+                    (isStat && on && statTabs.length > 0 && statTabs.length < STAT_TABS.length) ||
+                    (isCfg && on && configPages.length > 0 && configPages.length < CFG_SUB_PAGES.length)
 
-                <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr", gap: "10px", alignItems: "stretch" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px", alignContent: "start" }}>
-                    {APP_MODULES.map((m) => {
-                      const on = appModules.includes(m.k)
-                      return (
+                  return (
+                    <div
+                      key={m.k}
+                      style={{
+                        borderRadius: "8px",
+                        border: on ? "1px solid rgba(50,109,255,0.32)" : "1px solid var(--border)",
+                        backgroundColor: on ? "rgba(50,109,255,0.03)" : "var(--card)",
+                        padding: "8px 10px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "7px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
                         <label
-                          key={m.k}
-                          title={m.desc}
                           style={{
-                            display: "flex",
+                            display: "inline-flex",
                             alignItems: "center",
                             gap: "7px",
-                            padding: "7px 9px",
-                            borderRadius: "7px",
                             cursor: "pointer",
-                            border: on ? "1px solid #0B9289" : "1px solid var(--border)",
-                            backgroundColor: on ? "rgba(36,214,210,0.10)" : "var(--card)",
+                            fontSize: "12.5px",
+                            fontWeight: on ? 700 : 500,
+                            color: on ? "var(--primary)" : "var(--foreground)",
                           }}
                         >
                           <input
                             type="checkbox"
                             checked={on}
-                            onChange={() => toggleAppMod(m.k)}
+                            ref={(el) => {
+                              if (el) el.indeterminate = partial
+                            }}
+                            onChange={() => toggleMenu(m.k)}
                             style={{ margin: 0 }}
                           />
-                          <div style={{ fontSize: "12px", fontWeight: on ? 700 : 500, color: on ? "#0B9289" : "var(--foreground)" }}>
-                            {m.label}
-                          </div>
+                          <span>{m.label}</span>
                         </label>
-                      )
-                    })}
-                  </div>
 
-                  {/* 手机界面与底栏实时预览 */}
-                  <div
-                    style={{
-                      borderRadius: "12px",
-                      border: "1.5px solid var(--border-strong)",
-                      backgroundColor: "var(--card)",
-                      padding: "8px 9px",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: "8px",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                      <span style={{ fontSize: "10.5px", fontWeight: 700, color: "var(--muted-foreground)" }}>App 导航预览</span>
-                      {appPreview.badge}
-                    </div>
+                        {!isRealtime && !isStat && !isCfg && (
+                          <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                            {on ? "已开放访问" : "未开放"}
+                          </span>
+                        )}
 
-                    {hasAppTask && hasAppSitu && (
-                      <div
-                        style={{
-                          fontSize: "10.5px",
-                          padding: "3px 7px",
-                          borderRadius: "5px",
-                          backgroundColor: "rgba(117,104,216,0.11)",
-                          color: "var(--purple)",
-                          fontWeight: 600,
-                          textAlign: "center",
-                        }}
-                      >
-                        首页含「事件处理」快捷入口
-                      </div>
-                    )}
-
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: `repeat(${phoneBottomTabs.length}, minmax(0, 1fr))`,
-                        gap: "3px",
-                        paddingTop: "6px",
-                        borderTop: "1px solid var(--border)",
-                      }}
-                    >
-                      {phoneBottomTabs.map((tb) => (
-                        <div
-                          key={tb.k}
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            gap: "2px",
-                            padding: "3px 2px",
-                            borderRadius: "5px",
-                            backgroundColor: tb.active ? "rgba(36,214,210,0.12)" : "transparent",
-                            color: tb.active ? "#0B9289" : "var(--muted-foreground)",
-                            opacity: tb.active ? 1 : 0.35,
-                          }}
-                        >
-                          <span style={{ fontSize: "11px", lineHeight: 1 }}>{tb.icon}</span>
-                          <span style={{ fontSize: "10px", fontWeight: tb.active ? 700 : 400, whiteSpace: "nowrap" }}>{tb.label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 分区 3：业务操作权限矩阵 */}
-            {(() => {
-              const visibleSet = visibleActionCodesForTenant(t)
-              return (
-                <div style={sectionCard}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "var(--purple)" }} />
-                    <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>
-                      3. 业务操作权限（已选 {actions.filter((c) => visibleSet.has(c)).length} 项）
-                    </span>
-                  </div>
-
-                  {groups.map((g) => {
-                    const items = ACTION_DEFS.filter((a) => a.group === g.key && visibleSet.has(a.code))
-                    if (items.length === 0) return null
-                    return (
-                      <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                        <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)" }}>{g.title}</div>
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "6px" }}>
-                          {items.map((a) => {
-                            const on = actions.includes(a.code)
-                            const locked =
-                              (a.code === "verify:field_feedback" && !on && hasFinalClose) ||
-                              (FIELD_LOCKED_ACTIONS.includes(a.code) && !on && hasFieldReport)
-                            return (
-                              <label
-                                key={a.code}
-                                title={locked ? "外场核查上报角色不可兼任终审结案或批准作废" : a.desc}
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "space-between",
-                                  gap: "6px",
-                                  padding: "7px 10px",
-                                  borderRadius: "8px",
-                                  cursor: locked ? "not-allowed" : "pointer",
-                                  border: on ? "1px solid var(--primary)" : "1px solid var(--border)",
-                                  backgroundColor: on ? "rgba(50,109,255,0.09)" : "var(--control-bg)",
-                                  opacity: locked ? 0.45 : 1,
+                        {isRealtime && (
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                            <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                              已开 {pickedLiveCount}/{availLiveTabs.length} 个页签
+                            </span>
+                            {pickedLiveCount < availLiveTabs.length && (
+                              <button
+                                type="button"
+                                style={{ ...S.btnLink, fontSize: "11px" }}
+                                onClick={() => {
+                                  if (!menus.includes("realtime")) setMenus((p) => [...p, "realtime"])
+                                  setLiveTabs(availLiveTabs.map((x) => x.k))
                                 }}
                               >
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: on ? "var(--primary)" : "var(--foreground)" }}>
-                                  <input type="checkbox" checked={on} disabled={locked} onChange={() => toggleAction(a.code)} style={{ margin: 0 }} />
-                                  <span>{a.name}</span>
-                                </span>
-                                {platformBadge(a.platform)}
+                                全选页签
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {isStat && (
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                            <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                              二级页签 {statTabs.length}/{STAT_TABS.length}
+                            </span>
+                            {statTabs.length < STAT_TABS.length && (
+                              <button
+                                type="button"
+                                style={{ ...S.btnLink, fontSize: "11px" }}
+                                onClick={() => {
+                                  if (!menus.includes("statistics")) setMenus((p) => [...p, "statistics"])
+                                  setStatTabs(STAT_TABS.map((x) => x.k))
+                                }}
+                              >
+                                全选
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {isCfg && on && (
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                            <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                              二级菜单 {configPages.length}/{CFG_SUB_PAGES.length}
+                            </span>
+                            {configPages.length < CFG_SUB_PAGES.length && (
+                              <button
+                                type="button"
+                                style={{ ...S.btnLink, fontSize: "11px" }}
+                                onClick={() => setConfigPages(CFG_SUB_PAGES.map((x) => x.k))}
+                              >
+                                全选
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* AI 实时治理：每个二级页签直接挂载「仅查看 / 可办理」及对应业务动作 */}
+                      {isRealtime && (
+                        <div
+                          style={{
+                            marginLeft: "8px",
+                            paddingLeft: "10px",
+                            borderLeft: on ? "2px solid rgba(50,109,255,0.35)" : "2px solid var(--border)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                          }}
+                        >
+                          {availLiveTabs.map((tb) => {
+                            const subOn = on && liveTabs.includes(tb.k)
+                            const writable = subOn && isTabWritable(tb.k)
+                            const voidLocked = tb.k === "voidreview" && hasFieldReport && !actions.includes("verify:approve_void")
+
+                            return (
+                              <div
+                                key={tb.k}
+                                style={{
+                                  borderRadius: "7px",
+                                  border: subOn ? "1px solid rgba(50,109,255,0.28)" : "1px solid var(--border)",
+                                  backgroundColor: subOn ? "var(--card)" : "var(--control-bg)",
+                                  padding: "6px 10px",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "6px",
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                                  <label
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "6px",
+                                      cursor: "pointer",
+                                      fontSize: "12px",
+                                      fontWeight: subOn ? 700 : 500,
+                                      color: subOn ? "var(--foreground)" : "var(--muted-foreground)",
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={subOn}
+                                      onChange={() => toggleLiveTab(tb.k)}
+                                      style={{ margin: 0 }}
+                                    />
+                                    <span>{tb.label}</span>
+                                  </label>
+
+                                  {subOn && (
+                                    <div
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "2px",
+                                        padding: "2px",
+                                        borderRadius: "6px",
+                                        backgroundColor: "var(--control-bg)",
+                                        border: "1px solid var(--border)",
+                                      }}
+                                    >
+                                      <button
+                                        type="button"
+                                        style={segBtn(!writable, "view")}
+                                        onClick={() => setTabWritable(tb.k, false)}
+                                      >
+                                        仅查看
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={voidLocked}
+                                        title={voidLocked ? "已勾选外场核查上报，不可兼任审批作废" : undefined}
+                                        style={{
+                                          ...segBtn(writable, "edit"),
+                                          opacity: voidLocked ? 0.45 : 1,
+                                          cursor: voidLocked ? "not-allowed" : "pointer",
+                                        }}
+                                        onClick={() => setTabWritable(tb.k, true)}
+                                      >
+                                        可办理
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* 可办理时的就地业务操作配置（名称与 AI 实时治理页面按钮完全一致） */}
+                                {subOn && writable && (
+                                  <div
+                                    style={{
+                                      paddingTop: "5px",
+                                      borderTop: "1px dashed var(--border)",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: "12px",
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    {tb.k === "recognition" && (
+                                      <div style={{ fontSize: "11.5px", color: "var(--primary)", fontWeight: 600 }}>
+                                        ✓ 判有效 / 判无效
+                                      </div>
+                                    )}
+
+                                    {tb.k === "accept" && (
+                                      <>
+                                        <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                          <input
+                                            type="checkbox"
+                                            checked={actions.includes("accept:dispatch")}
+                                            onChange={() => toggleSingleAction("accept:dispatch")}
+                                            style={{ margin: 0 }}
+                                          />
+                                          <span>确认立案并派发</span>
+                                        </label>
+                                        {visibleSet.has("accept:void_apply") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("accept:void_apply")}
+                                              onChange={() => toggleSingleAction("accept:void_apply")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>申请作废</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("accept:review") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("accept:review")}
+                                              onChange={() => toggleSingleAction("accept:review")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>值班长复核</span>
+                                          </label>
+                                        )}
+                                      </>
+                                    )}
+
+                                    {tb.k === "dispose" && (
+                                      <>
+                                        {visibleSet.has("dispose:return_accept") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("dispose:return_accept")}
+                                              onChange={() => toggleSingleAction("dispose:return_accept")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>不在本辖区·退回改派</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("dispose:void_apply") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("dispose:void_apply")}
+                                              onChange={() => toggleSingleAction("dispose:void_apply")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>申请作废</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("dispose:escalate") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("dispose:escalate")}
+                                              onChange={() => toggleSingleAction("dispose:escalate")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>转上级中心协调</span>
+                                          </label>
+                                        )}
+                                      </>
+                                    )}
+
+                                    {tb.k === "verify" && (
+                                      <>
+                                        {visibleSet.has("verify:self_check") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("verify:self_check")}
+                                              onChange={() => toggleSingleAction("verify:self_check")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>自核通过 / 退回重做</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("verify:apply_close") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("verify:apply_close")}
+                                              onChange={() => toggleSingleAction("verify:apply_close")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>提交结案申请</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("verify:supplement") && (
+                                          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("verify:supplement")}
+                                              onChange={() => toggleSingleAction("verify:supplement")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>提交补齐材料</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("verify:local_close") && (
+                                          <label
+                                            title={hasFieldReport ? "已勾选现场核查上报，不可兼任确认属地闭环" : "小循环确认属地闭环 / 退回重做（Web + App 双端生效）"}
+                                            style={{
+                                              display: "inline-flex",
+                                              alignItems: "center",
+                                              gap: "5px",
+                                              fontSize: "11.5px",
+                                              cursor: hasFieldReport ? "not-allowed" : "pointer",
+                                              fontWeight: 600,
+                                              color: "var(--foreground)",
+                                              opacity: hasFieldReport ? 0.45 : 1,
+                                            }}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("verify:local_close")}
+                                              disabled={hasFieldReport}
+                                              onChange={() => toggleSingleAction("verify:local_close")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>确认属地闭环</span>
+                                          </label>
+                                        )}
+                                        {visibleSet.has("verify:approve_close") && (
+                                          <label
+                                            title={hasFieldReport ? "已勾选现场核查上报，不可兼任确认完成并结案" : "含确认完成并结案、未完成退回重做、派发外场核查、缺材料要求补拍"}
+                                            style={{
+                                              display: "inline-flex",
+                                              alignItems: "center",
+                                              gap: "5px",
+                                              fontSize: "11.5px",
+                                              cursor: hasFieldReport ? "not-allowed" : "pointer",
+                                              fontWeight: 600,
+                                              color: "var(--foreground)",
+                                              opacity: hasFieldReport ? 0.45 : 1,
+                                            }}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={actions.includes("verify:approve_close")}
+                                              disabled={hasFieldReport}
+                                              onChange={() => toggleSingleAction("verify:approve_close")}
+                                              style={{ margin: 0 }}
+                                            />
+                                            <span>确认完成并结案</span>
+                                          </label>
+                                        )}
+                                      </>
+                                    )}
+
+                                    {tb.k === "voidreview" && (
+                                      <div style={{ fontSize: "11.5px", color: "var(--primary)", fontWeight: 600 }}>
+                                        ✓ 批准作废 / 驳回作废申请
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      {/* AI 统计：二级页签 */}
+                      {isStat && (
+                        <div
+                          style={{
+                            marginLeft: "8px",
+                            paddingLeft: "10px",
+                            borderLeft: on ? "2px solid rgba(50,109,255,0.35)" : "2px solid var(--border)",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "6px",
+                          }}
+                        >
+                          {STAT_TABS.map((tb) => {
+                            const subOn = on && statTabs.includes(tb.k)
+                            return (
+                              <label
+                                key={tb.k}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  padding: "3px 9px",
+                                  borderRadius: "6px",
+                                  fontSize: "11.5px",
+                                  cursor: "pointer",
+                                  border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
+                                  backgroundColor: subOn ? "rgba(50,109,255,0.10)" : "var(--control-bg)",
+                                  color: subOn ? "var(--primary)" : "var(--foreground)",
+                                  fontWeight: subOn ? 600 : 400,
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={subOn}
+                                  onChange={() => toggleStatTab(tb.k)}
+                                  style={{ margin: 0 }}
+                                />
+                                <span>{tb.label}</span>
                               </label>
                             )
                           })}
                         </div>
-                      </div>
-                    )
-                  })}
+                      )}
+
+                      {/* 治理配置：二级菜单 */}
+                      {isCfg && on && (
+                        <div
+                          style={{
+                            marginLeft: "8px",
+                            paddingLeft: "10px",
+                            borderLeft: "2px solid rgba(50,109,255,0.35)",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "6px",
+                          }}
+                        >
+                          {CFG_SUB_PAGES.map((pg) => {
+                            const subOn = configPages.includes(pg.k)
+                            return (
+                              <label
+                                key={pg.k}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  padding: "3px 9px",
+                                  borderRadius: "6px",
+                                  fontSize: "11.5px",
+                                  cursor: "pointer",
+                                  border: subOn ? "1px solid var(--primary)" : "1px solid var(--border)",
+                                  backgroundColor: subOn ? "rgba(50,109,255,0.10)" : "var(--control-bg)",
+                                  color: subOn ? "var(--primary)" : "var(--foreground)",
+                                  fontWeight: subOn ? 600 : 400,
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={subOn}
+                                  onChange={() => toggleCfgPage(pg.k)}
+                                  style={{ margin: 0 }}
+                                />
+                                <span>{pg.label}</span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* 分区 3：治理 App 端功能与操作权限（与 Web 端同构的全宽两级菜单-权限树） */}
+            <div style={sectionCard}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "#0B9289" }} />
+                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>3. 治理 App 端功能与操作权限</span>
+                  {platformBadge("App")}
                 </div>
-              )
-            })()}
+                {appPreview.badge}
+              </div>
+
+              {/* 顶部一行：App 底部导航实时预览条（与 Web 顶栏预览同源，不挤占下方空间） */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  padding: "6px 10px",
+                  borderRadius: "8px",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--border)",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", marginRight: "3px" }}>
+                    底栏预览：
+                  </span>
+                  {phoneBottomTabs.map((tb) => (
+                    <span
+                      key={tb.k}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        padding: "2px 8px",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        fontWeight: tb.active ? 700 : 500,
+                        border: tb.active ? "1px solid rgba(11,146,137,0.38)" : "1px dashed var(--border-strong)",
+                        backgroundColor: tb.active ? "rgba(36,214,210,0.12)" : "transparent",
+                        color: tb.active ? "#0B9289" : "var(--muted-foreground)",
+                        opacity: tb.active ? 1 : 0.5,
+                      }}
+                    >
+                      <span>{tb.icon}</span>
+                      <span>{tb.label}</span>
+                    </span>
+                  ))}
+                </div>
+                {(hasAppReport || (hasAppTask && hasAppSitu)) && (
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--primary)" }}>
+                    {hasAppReport ? "含「快速上报」入口" : "首页含「任务」直达入口"}
+                  </span>
+                )}
+              </div>
+
+              {/* 全宽两级菜单-权限合一树 */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                {/* 态势查看类：态势首页 / 预警中心 / Chat / 统计 */}
+                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", paddingLeft: "2px" }}>
+                  态势与辅助菜单（无办案权限角色默认拥有）
+                </div>
+                {(["app_home", "app_warn", "app_chat", "app_stats"] as AppModuleId[]).map((mk) => {
+                  const m = APP_MODULES.find((x) => x.k === mk)!
+                  const on = appModules.includes(mk)
+                  const isWarn = mk === "app_warn"
+                  return (
+                    <div
+                      key={mk}
+                      style={{
+                        borderRadius: "8px",
+                        border: on ? "1px solid rgba(11,146,137,0.35)" : "1px solid var(--border)",
+                        backgroundColor: on ? "rgba(36,214,210,0.04)" : "var(--card)",
+                        padding: "7px 10px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: on ? 700 : 500, color: on ? "#0B9289" : "var(--foreground)" }}>
+                        <input type="checkbox" checked={on} onChange={() => toggleAppMod(mk)} style={{ margin: 0 }} />
+                        <span>{m.label}</span>
+                      </label>
+
+                      {isWarn && on ? (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "2px", padding: "2px", borderRadius: "6px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)" }}>
+                          <button
+                            type="button"
+                            style={segBtn(!actions.includes("app:warn_dispatch"), "view")}
+                            onClick={() => setActions((p) => removeCodes(p, ["app:warn_dispatch"]))}
+                          >
+                            仅浏览
+                          </button>
+                          <button
+                            type="button"
+                            style={segBtn(actions.includes("app:warn_dispatch"), "edit")}
+                            onClick={() => setActions((p) => addCodes(p, ["app:warn_dispatch"]))}
+                          >
+                            派发处置
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                          {on ? "已开放访问" : "未开放"}
+                        </span>
+                      )}
+                    </div>
+                  )
+                })}
+
+                {/* 作业执行类：概览 + 任务（二级子功能：事件上报 / 事件处置 / 事件核查） */}
+                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", paddingLeft: "2px", marginTop: "4px" }}>
+                  一线作业与移动核查菜单（处置与核查互斥，且与 Web 独立开关）
+                </div>
+
+                {/* 概览 */}
+                <div
+                  style={{
+                    borderRadius: "8px",
+                    border: hasAppOverview ? "1px solid rgba(11,146,137,0.35)" : "1px solid var(--border)",
+                    backgroundColor: hasAppOverview ? "rgba(36,214,210,0.04)" : "var(--card)",
+                    padding: "7px 10px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                  }}
+                >
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: hasAppOverview ? 700 : 500, color: hasAppOverview ? "#0B9289" : "var(--foreground)" }}>
+                    <input type="checkbox" checked={hasAppOverview} onChange={() => toggleAppMod("app_overview")} style={{ margin: 0 }} />
+                    <span>概览</span>
+                  </label>
+                  <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                    {hasAppOverview ? (hasAppReport ? "个人工作台 · 含快速上报入口" : "个人待办/已办工作台") : "未开放"}
+                  </span>
+                </div>
+
+                {/* 任务（展开二级子功能：事件上报 / 事件处置 / 事件核查） */}
+                <div
+                  style={{
+                    borderRadius: "8px",
+                    border: hasAppTask ? "1px solid rgba(11,146,137,0.38)" : "1px solid var(--border)",
+                    backgroundColor: hasAppTask ? "rgba(36,214,210,0.04)" : "var(--card)",
+                    padding: "8px 10px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "7px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: hasAppTask ? 700 : 500, color: hasAppTask ? "#0B9289" : "var(--foreground)" }}>
+                      <input type="checkbox" checked={hasAppTask} onChange={() => toggleAppMod("app_task")} style={{ margin: 0 }} />
+                      <span>任务</span>
+                    </label>
+                    <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                      事件上报 / 事件处置 / 事件核查 / 事件审核
+                    </span>
+                  </div>
+
+                  {/* 任务二级子功能树 */}
+                  <div
+                    style={{
+                      marginLeft: "8px",
+                      paddingLeft: "10px",
+                      borderLeft: hasAppTask ? "2px solid rgba(11,146,137,0.38)" : "2px solid var(--border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                    }}
+                  >
+                    {/* 二级 1：事件上报 */}
+                    <div
+                      style={{
+                        borderRadius: "7px",
+                        border: hasAppReport ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
+                        backgroundColor: hasAppReport ? "var(--card)" : "var(--control-bg)",
+                        padding: "6px 10px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "12px", fontWeight: hasAppReport ? 700 : 500, color: hasAppReport ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                        <input
+                          type="checkbox"
+                          checked={hasAppReport}
+                          onChange={() => {
+                            if (hasAppReport) {
+                              setActions((p) => removeCodes(p, ["app:report"]))
+                            } else {
+                              ensureAppTaskOn()
+                              setActions((p) => addCodes(p, ["app:report"]))
+                            }
+                          }}
+                          style={{ margin: 0 }}
+                        />
+                        <span>事件上报</span>
+                      </label>
+                      <span style={{ fontSize: "11px", color: hasAppReport ? "#0B9289" : "var(--muted-foreground)" }}>
+                        {hasAppReport ? "✓ 快速上报 + 我的上报（概览/首页露出入口）" : "监督员巡查拍照上报"}
+                      </span>
+                    </div>
+
+                    {/* 二级 2：事件处置（与事件核查、事件审核强互斥） */}
+                    {(() => {
+                      const disposeDisabled = hasAppFieldVerify || hasAppMgrAudit
+                      return (
+                        <div
+                          title={disposeDisabled ? "已勾选核查或审核权限，处置与核查/审核互斥，不可同角色兼任" : undefined}
+                          style={{
+                            borderRadius: "7px",
+                            border: hasAppDispose ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
+                            backgroundColor: hasAppDispose ? "var(--card)" : "var(--control-bg)",
+                            padding: "6px 10px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                            opacity: disposeDisabled ? 0.48 : 1,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: disposeDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppDispose ? 700 : 500, color: hasAppDispose ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                              <input
+                                type="checkbox"
+                                checked={hasAppDispose}
+                                disabled={disposeDisabled}
+                                onChange={() => {
+                                  if (disposeDisabled) return
+                                  if (hasAppDispose) {
+                                    setActions((p) => removeCodes(p, APP_DISPOSE_CODES))
+                                  } else {
+                                    ensureAppTaskOn()
+                                    setActions((p) => addCodes(p, APP_DISPOSE_CODES))
+                                  }
+                                }}
+                                style={{ margin: 0 }}
+                              />
+                              <span>事件处置</span>
+                            </label>
+                            <span style={{ fontSize: "11px", color: disposeDisabled ? "var(--amber)" : "var(--muted-foreground)" }}>
+                              {disposeDisabled ? "与核查 / 审核互斥" : "一线处置员执行权限"}
+                            </span>
+                          </div>
+
+                          {hasAppDispose && (
+                            <div style={{ paddingTop: "5px", borderTop: "1px dashed var(--border)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                              <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={actions.includes("dispose:execute")}
+                                  onChange={() => toggleSingleAction("dispose:execute")}
+                                  style={{ margin: 0 }}
+                                />
+                                <span>提交处置反馈</span>
+                              </label>
+                              {visibleSet.has("app:dispose_supplement") && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={actions.includes("app:dispose_supplement")}
+                                    onChange={() => toggleSingleAction("app:dispose_supplement")}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>提交补齐材料</span>
+                                </label>
+                              )}
+                              {visibleSet.has("app:dispose_void_apply") && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={actions.includes("app:dispose_void_apply")}
+                                    onChange={() => toggleSingleAction("app:dispose_void_apply")}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>申请作废</span>
+                                </label>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
+
+                    {/* 二级 3：事件核查（专指监督员外场实勘核查上报，与事件处置、终审/主管审核互斥） */}
+                    {visibleSet.has("verify:field_feedback") && (() => {
+                      const fieldDisabled = hasAppDispose || hasFinalClose
+                      return (
+                        <div
+                          title={fieldDisabled ? "已勾选处置或审核/终审权限，不可兼任监督员外场核查" : "监督员对指定事件执行外场实勘并提交现场核查上报"}
+                          style={{
+                            borderRadius: "7px",
+                            border: hasAppFieldVerify ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
+                            backgroundColor: hasAppFieldVerify ? "var(--card)" : "var(--control-bg)",
+                            padding: "6px 10px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "8px",
+                            flexWrap: "wrap",
+                            opacity: fieldDisabled ? 0.48 : 1,
+                          }}
+                        >
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: fieldDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppFieldVerify ? 700 : 500, color: hasAppFieldVerify ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                            <input
+                              type="checkbox"
+                              checked={hasAppFieldVerify}
+                              disabled={fieldDisabled}
+                              onChange={() => {
+                                if (fieldDisabled) return
+                                if (hasAppFieldVerify) {
+                                  setActions((p) => removeCodes(p, ["verify:field_feedback"]))
+                                } else {
+                                  ensureAppTaskOn()
+                                  setActions((p) => addCodes(p, ["verify:field_feedback"]))
+                                }
+                              }}
+                              style={{ margin: 0 }}
+                            />
+                            <span>事件核查</span>
+                          </label>
+                          <span style={{ fontSize: "11px", color: fieldDisabled ? "var(--amber)" : hasAppFieldVerify ? "#0B9289" : "var(--muted-foreground)" }}>
+                            {fieldDisabled ? "与处置 / 审核互斥" : hasAppFieldVerify ? "✓ 监督员外场核查 · 现场核查上报" : "监督员外场实勘核查"}
+                          </span>
+                        </div>
+                      )
+                    })()}
+
+                    {/* 二级 4：事件审核（街道/部门主管移动审核一线处置结果，独立开关与 Web 解耦） */}
+                    {(visibleSet.has("app:verify_self_check") || visibleSet.has("app:verify_apply_close") || visibleSet.has("app:verify_local_close")) && (() => {
+                      const auditDisabled = hasAppDispose || hasFieldReport
+                      return (
+                        <div
+                          title={auditDisabled ? "已勾选事件处置或外场事件核查，不可兼任主管审核" : undefined}
+                          style={{
+                            borderRadius: "7px",
+                            border: hasAppMgrAudit ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
+                            backgroundColor: hasAppMgrAudit ? "var(--card)" : "var(--control-bg)",
+                            padding: "6px 10px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                            opacity: auditDisabled ? 0.48 : 1,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: auditDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppMgrAudit ? 700 : 500, color: hasAppMgrAudit ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                              <input
+                                type="checkbox"
+                                checked={hasAppMgrAudit}
+                                disabled={auditDisabled}
+                                onChange={() => {
+                                  if (auditDisabled) return
+                                  if (hasAppMgrAudit) {
+                                    setActions((p) => removeCodes(p, APP_MGR_AUDIT_CODES))
+                                  } else {
+                                    ensureAppTaskOn()
+                                    const defaults = APP_MGR_AUDIT_CODES.filter((c) => visibleSet.has(c))
+                                    setActions((p) => addCodes(p, defaults))
+                                  }
+                                }}
+                                style={{ margin: 0 }}
+                              />
+                              <span>事件审核</span>
+                            </label>
+                            <span style={{ fontSize: "11px", color: auditDisabled ? "var(--amber)" : "var(--muted-foreground)" }}>
+                              {auditDisabled ? "与处置 / 外场核查互斥" : "主管移动审核 · 与 Web 独立开关"}
+                            </span>
+                          </div>
+
+                          {hasAppMgrAudit && (
+                            <div style={{ paddingTop: "5px", borderTop: "1px dashed var(--border)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                              {visibleSet.has("app:verify_self_check") && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={actions.includes("app:verify_self_check")}
+                                    onChange={() => toggleSingleAction("app:verify_self_check")}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>自核通过 / 退回重做</span>
+                                </label>
+                              )}
+                              {visibleSet.has("app:verify_apply_close") && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={actions.includes("app:verify_apply_close")}
+                                    onChange={() => toggleSingleAction("app:verify_apply_close")}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>提交结案申请</span>
+                                </label>
+                              )}
+                              {visibleSet.has("app:verify_local_close") && (
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={actions.includes("app:verify_local_close")}
+                                    onChange={() => toggleSingleAction("app:verify_local_close")}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>确认属地闭环</span>
+                                </label>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
+                  </div>
+                </div>
+              </div>
+            </div>
           </FormStack>
         </div>
 
-        <div style={S.drawerFoot}>
-          <button type="button" style={S.btnSecondary} onClick={onClose}>
-            取消
-          </button>
-          <button type="button" style={S.btnPrimary} onClick={save}>
-            保存角色配置
-          </button>
+        <div style={{ ...S.drawerFoot, justifyContent: "space-between" }}>
+          <span style={{ fontSize: "11.5px", color: "var(--muted-foreground)" }}>
+            Web <strong style={{ color: "var(--foreground)" }}>{webMenuCount}</strong> 项 · App <strong style={{ color: "var(--foreground)" }}>{appModules.length}</strong> 项 · 业务动作 <strong style={{ color: "var(--primary)" }}>{visibleActCount}</strong> 项
+          </span>
+          <div style={{ display: "inline-flex", gap: "8px" }}>
+            <button type="button" style={S.btnSecondary} onClick={onClose}>
+              取消
+            </button>
+            <button type="button" style={S.btnPrimary} onClick={save}>
+              保存角色配置
+            </button>
+          </div>
         </div>
       </div>
     </>

@@ -1662,7 +1662,7 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_release_20261218"
+export const STORE_KEY = "seetime_v20_release_20261221"
 
 function loadInitial(): V20State {
   try {

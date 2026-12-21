@@ -64,10 +64,10 @@ export type LiveTabId = "recognition" | "accept" | "dispose" | "verify" | "voidr
 export type StatTabId = "overview" | "events" | "process" | "quality"
 /** 治理配置二级页面 */
 export type ConfigPageId = "org" | "role" | "account" | "workflow" | "events" | "claim"
-/** 治理 App 端功能模块（决定 3 Tab 一线作业态 vs 5 Tab 管理态势态及复合入口） */
-export type AppModuleId = "app_home" | "app_warn" | "app_chat" | "app_stats" | "app_task"
+/** 治理 App 端功能模块（态势类：首页/预警/Chat/统计；作业类：概览/任务） */
+export type AppModuleId = "app_home" | "app_warn" | "app_chat" | "app_stats" | "app_overview" | "app_task"
 
-/** 0~14 共 15 项原子动作编码 */
+/** 原子动作编码（Web 与 App 核查/处置独立开关） */
 export type ActionCode =
   | "clue:audit"
   | "accept:dispatch"
@@ -85,6 +85,12 @@ export type ActionCode =
   | "verify:local_close"
   | "dispose:escalate"
   | "app:warn_dispatch"
+  | "app:report"
+  | "app:dispose_supplement"
+  | "app:dispose_void_apply"
+  | "app:verify_self_check"
+  | "app:verify_apply_close"
+  | "app:verify_local_close"
 
 export interface ActionDef {
   code: ActionCode
@@ -293,26 +299,39 @@ export const RESULT_LABEL: Record<CloseResult, string> = {
 }
 
 export const ACTION_DEFS: ActionDef[] = [
-  { code: "clue:audit", name: "线索有效性审核", desc: "全量识别线索判有效或判无效", group: "受理", platform: "Web" },
-  { code: "accept:dispatch", name: "受理立案与派发", desc: "向 Agent 认领待受理件，核定信息并派发责任单位", group: "受理", platform: "Web" },
-  { code: "accept:review", name: "值班长受理复核", desc: "复核疑难受理工单并给出派发裁定", group: "受理", platform: "Web" },
-  { code: "accept:void_apply", name: "受理期申请作废", desc: "受理阶段发起作废申请（含重复立案关联主案）", group: "受理", platform: "Web" },
-  { code: "dispose:execute", name: "现场处置反馈", desc: "在治理 App 认领任务、现场拍照取证并提交处置结果", group: "处置", platform: "App" },
-  { code: "dispose:return_accept", name: "不在辖区退回", desc: "单位调度核实非本辖区问题，退回中心重新派发", group: "处置", platform: "Web" },
-  { code: "dispose:void_apply", name: "处置期申请作废", desc: "客观无法处置时发起作废申请并暂停处置计时", group: "处置", platform: "双端" },
-  { code: "verify:self_check", name: "本单位自核查", desc: "承办单位内部对一线处置回传进行自核把关", group: "核查", platform: "Web" },
-  { code: "verify:apply_close", name: "单位申请结案", desc: "单位自核通过后正式向中心提交结案申请", group: "核查", platform: "Web" },
-  { code: "verify:supplement", name: "退补材料提交", desc: "承接核查退补要求，补传同角度照片与说明", group: "核查", platform: "双端" },
-  { code: "verify:field_feedback", name: "核查上报与监督巡查上报", desc: "在治理 App 执行外场实勘核查上报，并支持街面巡查主动拍照上报事件", group: "核查", platform: "App" },
-  { code: "verify:approve_close", name: "上级审核结案", desc: "向 Agent 认领待核查件，比对多源影像做出结案/退回/派外场裁定", group: "核查", platform: "Web" },
-  { code: "verify:approve_void", name: "上级审核作废", desc: "向 Agent 认领待作废件，审批批准或驳回作废申请（禁自审）", group: "核查", platform: "Web" },
-  { code: "verify:local_close", name: "属地闭环核查", desc: "属地负责人核查确认本辖区自办闭环结果", group: "核查", platform: "双端" },
-  { code: "dispose:escalate", name: "属地转上级协调", desc: "超出属地处置能力时升级转交中心统筹派发", group: "跨级", platform: "Web" },
-  { code: "app:warn_dispatch", name: "掌上预警立案派发", desc: "仅在治理 App 预警详情对本辖区『发生中』未立案事件发起掌上派发（默认仅街道/部门负责人）", group: "受理", platform: "App" },
+  { code: "clue:audit", name: "判有效 / 判无效", desc: "全量识别线索判有效或判无效", group: "受理", platform: "Web" },
+  { code: "accept:dispatch", name: "确认立案并派发", desc: "向 Agent 认领待受理件，核定信息并确认立案并派发（含不予立案、自然消散结案）", group: "受理", platform: "Web" },
+  { code: "accept:review", name: "值班长复核", desc: "复核疑难受理工单并给出派发裁定", group: "受理", platform: "Web" },
+  { code: "accept:void_apply", name: "申请作废（受理）", desc: "待受理阶段发起作废申请（含重复立案关联主案）", group: "受理", platform: "Web" },
+  { code: "dispose:execute", name: "提交处置反馈", desc: "在治理 App 认领任务、现场拍照取证并提交处置反馈", group: "处置", platform: "App" },
+  { code: "dispose:return_accept", name: "不在本辖区·退回改派", desc: "待处置核实非本辖区问题，申请退回中心改派", group: "处置", platform: "Web" },
+  { code: "dispose:void_apply", name: "申请作废（处置）", desc: "客观无法处置时发起作废申请并暂停处置计时", group: "处置", platform: "双端" },
+  { code: "verify:self_check", name: "自核通过 / 退回重做", desc: "待核查中本单位对一线处置回传执行自核通过或退回一线重做", group: "核查", platform: "双端" },
+  { code: "verify:apply_close", name: "提交结案申请", desc: "本单位自核通过后正式向中心提交结案申请", group: "核查", platform: "双端" },
+  { code: "verify:supplement", name: "提交补齐材料", desc: "承接中心缺材料要求，补传同角度照片并提交补齐材料", group: "核查", platform: "双端" },
+  { code: "verify:field_feedback", name: "现场核查上报", desc: "在治理 App 执行外场实勘核查上报，并支持监督员巡查主动拍照上报", group: "核查", platform: "App" },
+  { code: "verify:approve_close", name: "确认完成并结案", desc: "向 Agent 认领待核查件，比对影像后确认完成并结案（含退回重做、派发外场核查、要求补拍）", group: "核查", platform: "Web" },
+  { code: "verify:approve_void", name: "批准作废 / 驳回作废申请", desc: "向 Agent 认领待作废件，审批批准作废或驳回作废申请（禁自审）", group: "核查", platform: "Web" },
+  { code: "verify:local_close", name: "确认属地闭环", desc: "属地负责人核查确认属地闭环或退回重做（Web + App 双端生效）", group: "核查", platform: "双端" },
+  { code: "dispose:escalate", name: "转上级中心协调", desc: "超出属地权限时转上级中心协调派发", group: "跨级", platform: "Web" },
+  { code: "app:warn_dispatch", name: "派发处置（App预警）", desc: "在治理 App 预警详情对本辖区『发生中』事件弹窗配置派发处置", group: "受理", platform: "App" },
+  { code: "app:report", name: "监督员上报（App）", desc: "在治理 App 发起快速上报并追踪我的上报进度", group: "受理", platform: "App" },
+  { code: "app:dispose_supplement", name: "提交补齐材料（App）", desc: "在治理 App 补传同角度照片并提交补齐材料", group: "处置", platform: "App" },
+  { code: "app:dispose_void_apply", name: "申请作废（App处置）", desc: "在治理 App 处置环节发起作废申请", group: "处置", platform: "App" },
+  { code: "app:verify_self_check", name: "自核通过 / 退回重做（App）", desc: "在治理 App 对本单位处置回传执行自核通过或退回重做", group: "核查", platform: "App" },
+  { code: "app:verify_apply_close", name: "提交结案申请（App）", desc: "在治理 App 向中心提交结案申请", group: "核查", platform: "App" },
+  { code: "app:verify_local_close", name: "确认属地闭环（App）", desc: "在治理 App 对小循环件执行确认属地闭环或退回重做", group: "核查", platform: "App" },
 ]
 
-/** 勾选 核查上报（外场实勘） 时自动置灰禁用的终审与闭环动作（防自审闭环） */
-export const FIELD_LOCKED_ACTIONS: ActionCode[] = ["verify:approve_close", "verify:approve_void", "verify:local_close"]
+/** 勾选 现场核查上报（外场实勘） 时自动置灰禁用的终审与主管审核动作（防自审闭环） */
+export const FIELD_LOCKED_ACTIONS: ActionCode[] = [
+  "verify:approve_close",
+  "verify:approve_void",
+  "verify:local_close",
+  "app:verify_self_check",
+  "app:verify_apply_close",
+  "app:verify_local_close",
+]
 
 /* ───────────────────────── 案件与凭证 ───────────────────────── */
 

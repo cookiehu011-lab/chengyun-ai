@@ -38,7 +38,7 @@ const M = {
 } as const
 
 const APP_MGR: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats"]
-const APP_TASK_ONLY: AppModuleId[] = ["app_task"]
+const APP_TASK_ONLY: AppModuleId[] = ["app_overview", "app_task"]
 const APP_HYBRID: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats", "app_task"]
 const ALL_STAT_TABS: StatTabId[] = ["overview", "events", "process", "quality"]
 const ALL_CFG_PAGES: string[] = ["org", "role", "account", "workflow", "events", "claim"]
@@ -62,18 +62,18 @@ function baseRoles(): RoleDef[] {
     },
     {
       id: "r-unit", name: "单位一线处置人", desc: "街道/部门外勤网格员：App 端现场拍照处置反馈，Web 端支持退回/报作废",
-      menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
-      actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"],
+      menus: [M.rt], liveTabs: ["dispose"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
+      actions: ["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply", "dispose:return_accept", "dispose:void_apply"],
     },
     {
       id: "r-unit-c", name: "社区一线处置人", desc: "社区外勤处置人员：App 端现场拍照处置反馈",
-      menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
-      actions: ["dispose:execute", "dispose:return_accept", "verify:self_check", "verify:supplement"],
+      menus: [M.rt], liveTabs: ["dispose"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
+      actions: ["dispose:execute", "app:dispose_supplement", "dispose:return_accept"],
     },
     {
-      id: "r-leader", name: "街道负责人", desc: "街道综合主管：统筹本辖区在途调度、App 预警掌上派发、自核结案申请与属地闭环核查",
+      id: "r-leader", name: "街道负责人", desc: "街道综合主管：统筹本辖区在途调度、App 预警派发处置、自核结案申请与属地闭环核查",
       menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [],
-      actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"],
+      actions: ["dispose:return_accept", "dispose:void_apply", "dispose:escalate", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "app:warn_dispatch", "app:verify_self_check", "app:verify_apply_close", "app:verify_local_close"],
     },
     {
       id: "r-final", name: "区终审审核人", desc: "中心核查坐席：向 Agent 认领待核查/待作废件，比对多源影像终审裁定",
@@ -81,9 +81,9 @@ function baseRoles(): RoleDef[] {
       actions: ["verify:approve_close", "verify:approve_void"],
     },
     {
-      id: "r-field", name: "外场核查员", desc: "独立督察外勤：App 端接收核查任务，现场拍照实勘并执行核查上报",
+      id: "r-field", name: "外场核查员", desc: "独立督察外勤：App 端现场核查上报及巡查快速上报",
       menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
-      actions: ["verify:field_feedback"],
+      actions: ["app:report", "verify:field_feedback"],
     },
     {
       id: "r-admin", name: "客户管理员", desc: "租户治理管理员：管理全量菜单、治理配置与态势督导（不直接参与办案闭环）",
@@ -644,10 +644,10 @@ export function seedJHS(): TenantState {
   const roles: RoleDef[] = [
     { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], statTabs: [], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
     { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
-    { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:supplement"] },
-    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控、App 预警掌上派发与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "dispose:escalate", "app:warn_dispatch"] },
+    { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply", "dispose:return_accept", "dispose:void_apply"] },
+    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控、App 预警派发处置与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [], actions: ["dispose:return_accept", "dispose:void_apply", "dispose:escalate", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "app:warn_dispatch", "app:verify_self_check", "app:verify_apply_close", "app:verify_local_close"] },
     { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
-    { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场实勘核查上报", menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["verify:field_feedback"] },
+    { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场核查上报与快速上报", menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["app:report", "verify:field_feedback"] },
     { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: [] },
   ]
   const orgs: OrgNode[] = [
