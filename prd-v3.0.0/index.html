@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SeeTime 城运 AI · V3.0.0（阶段一 · 左原型 + 右树形 PRD）</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --panel: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --sub: #475569;
+      --muted: #64748b;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --red: #b91c1c;
+      --red-soft: #fef2f2;
+      --green: #047857;
+      --green-soft: #ecfdf5;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --amber-text: #92400e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font-size: 14px;
+    }
+    .topbar {
+      height: 48px; flex-shrink: 0; background: #0f172a; color: #fff;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; gap: 8px; overflow: hidden;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; min-width: 0; white-space: nowrap; }
+    .pill {
+      background: rgba(59, 130, 246, 0.25); border: 1px solid rgba(96, 165, 250, 0.5);
+      color: #bfdbfe; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    }
+    .sub-tag { font-size: 11.5px; color: #94a3b8; font-weight: 500; }
+    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .btn {
+      border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+      padding: 5px 11px; border-radius: 7px; font-size: 12px; cursor: pointer;
+    }
+    .btn:hover { background: #334155; }
+    .btn-primary { border: none; background: #2563eb; color: #fff; font-weight: 600; }
+    .btn-primary:hover { background: #1d4ed8; }
+
+    .main { flex: 1; display: flex; min-height: 0; }
+    .left-pane {
+      flex: 1; min-width: 0; display: flex; flex-direction: column;
+      position: relative; overflow: hidden; isolation: isolate; z-index: 1; background: #e2e8f0;
+    }
+    .loc-bar {
+      background: #fff; border-bottom: 1px solid var(--border);
+      padding: 7px 14px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; font-size: 12px; color: var(--sub); flex-shrink: 0;
+    }
+    .loc-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--blue-soft); color: var(--blue); font-weight: 700;
+      padding: 2px 9px; border-radius: 999px; font-size: 11.5px;
+    }
+    .link-btn {
+      color: var(--muted); font-size: 11.5px; white-space: nowrap;
+      border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; background: #fff; cursor: pointer;
+    }
+    .link-btn:hover { color: var(--text); background: #f8fafc; }
+    .proto-frame { flex: 1; width: 100%; border: none; background: #fff; }
+
+    .resizer { width: 5px; background: var(--border); cursor: col-resize; flex-shrink: 0; z-index: 3; }
+    .resizer:hover { background: var(--blue); }
+
+    .right-pane {
+      width: clamp(340px, 41vw, 520px); min-width: 300px; max-width: 65vw;
+      background: var(--panel); display: flex; flex-direction: column;
+      min-height: 0; position: relative; z-index: 2; overflow: hidden;
+    }
+
+    .crumb-bar {
+      padding: 9px 14px; border-bottom: 1px solid var(--border);
+      background: #f8fafc; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .crumb-text { font-size: 12.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .crumb-link { border: none; background: transparent; color: var(--blue); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; }
+    .crumb-link:hover { text-decoration: underline; }
+    .crumb-sep { color: var(--muted); font-weight: 400; }
+    .tree-toggle {
+      flex-shrink: 0; border: 1px solid #cbd5e1; background: #fff; color: var(--sub);
+      padding: 3px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .tree-toggle:hover { border-color: var(--blue); color: var(--blue); }
+
+    /* 垂直手风琴树形目录 */
+    .accordion-tree {
+      border-bottom: 1px solid var(--border);
+      background: #fafbfd; flex-shrink: 0; max-height: 38vh; overflow-y: auto;
+      padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 3px;
+    }
+    .accordion-tree.collapsed { display: none; }
+    .nav-overview {
+      width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+      padding: 7px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 700;
+      color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+    }
+    .nav-overview:hover { background: #eff6ff; color: var(--blue); }
+    .nav-overview.active { background: var(--blue); color: #fff; }
+
+    .acc-group { border-radius: 7px; overflow: hidden; }
+    .acc-head-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      border-radius: 7px; padding: 2px 4px;
+    }
+    .acc-head-row.active-group { background: var(--blue-soft); }
+    .acc-arrow {
+      width: 24px; height: 26px; border: none; background: transparent; cursor: pointer;
+      color: var(--muted); font-size: 12px; border-radius: 5px; flex-shrink: 0;
+    }
+    .acc-arrow:hover { background: #e2e8f0; color: var(--text); }
+    .acc-head-btn {
+      flex: 1; text-align: left; border: none; background: transparent; cursor: pointer;
+      padding: 5px 6px; display: flex; align-items: center; justify-content: space-between;
+      font-size: 12.5px; font-weight: 700; color: #334155; border-radius: 6px;
+    }
+    .acc-head-btn:hover { color: var(--blue); }
+    .acc-head-row.active-group .acc-head-btn { color: var(--blue); }
+    .acc-count {
+      font-size: 10.5px; font-weight: 600; color: var(--muted);
+      background: #e2e8f0; padding: 1px 6px; border-radius: 999px; margin-left: 5px;
+    }
+    .acc-children {
+      display: none; flex-direction: column; padding: 2px 0 4px 18px;
+      border-left: 1.5px solid #cbd5e1; margin-left: 14px; gap: 2px;
+    }
+    .acc-group.open .acc-children { display: flex; }
+    .acc-item {
+      width: 100%; text-align: left; border: none; background: transparent;
+      padding: 5px 10px; border-radius: 6px; font-size: 12px; color: var(--sub);
+      cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .acc-item:hover { background: #eff6ff; color: var(--blue); }
+    .acc-item.active { background: var(--blue-soft); color: var(--blue); font-weight: 700; }
+    .acc-code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; opacity: 0.72; margin-right: 4px; }
+    .pri-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 4px;
+      flex-shrink: 0; line-height: 1.3;
+    }
+    .pri-P0 { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    .pri-P1 { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+
+    /* 人 / AI 双态切换 */
+    .mode-tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 14px; gap: 18px; flex-shrink: 0; }
+    .mode-tab {
+      padding: 9px 2px; font-size: 12.5px; font-weight: 600; color: var(--muted);
+      border: none; background: transparent; cursor: pointer; border-bottom: 2px solid transparent;
+    }
+    .mode-tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+
+    .content { flex: 1; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .title-row h2 { font-size: 15.5px; font-weight: 700; }
+    .meta-tip { font-size: 11.5px; color: var(--muted); }
+    .relocate-btn {
+      border: 1px solid #bfdbfe; background: var(--blue-soft); color: var(--blue);
+      padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .relocate-btn:hover { background: #dbeafe; }
+
+    .box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fff; }
+    .box-title { font-size: 13px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+    .box ul { padding-left: 18px; display: flex; flex-direction: column; gap: 7px; }
+    .box li { line-height: 1.6; color: #1e293b; font-size: 12.5px; }
+    .box-red { background: var(--red-soft); border-color: #fecaca; }
+    .box-red .box-title { color: var(--red); }
+    .box-red li { color: #991b1b; }
+    .box-amber { background: var(--amber-bg); border-color: var(--amber-border); }
+    .box-amber .box-title { color: var(--amber-text); }
+    .box-amber li { color: #78350f; }
+
+    .flow-diagram-box {
+      border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; padding: 12px 12px 10px;
+    }
+    .flow-diagram-box svg { width: 100%; height: auto; display: block; }
+    .svg-node { cursor: pointer; transition: filter 0.15s; }
+    .svg-node:hover { filter: drop-shadow(0 2px 6px rgba(37, 99, 235, 0.28)); }
+
+    details.detail-box { border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; overflow: hidden; }
+    details.detail-box summary {
+      padding: 10px 13px; font-size: 12.5px; font-weight: 700; color: var(--blue);
+      cursor: pointer; user-select: none; list-style: none;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    details.detail-box summary::-webkit-details-marker { display: none; }
+    details.detail-box[open] summary { border-bottom: 1px solid var(--border); background: var(--blue-soft); }
+    .detail-body { padding: 11px 13px; background: #fff; display: flex; flex-direction: column; gap: 9px; }
+    .detail-dep { font-size: 12px; color: var(--amber-text); background: var(--amber-bg); border: 1px solid var(--amber-border); padding: 6px 9px; border-radius: 6px; line-height: 1.5; }
+    .detail-src { font-size: 12px; color: var(--sub); background: #eff6ff; padding: 6px 9px; border-radius: 6px; line-height: 1.5; }
+    .field-row { padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 12px; line-height: 1.55; }
+    .field-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .field-name { font-weight: 700; color: #0f172a; }
+    .field-req { color: #b45309; font-weight: 600; margin-left: 6px; }
+    .field-rule { color: #475569; margin-top: 2px; }
+    .exc-list {
+      padding: 7px 10px 7px 22px; background: #fff7ed; border: 1px solid #fed7aa;
+      border-radius: 6px; font-size: 12px; color: #9a3412; display: flex; flex-direction: column; gap: 4px;
+    }
+
+    .check-item {
+      display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px;
+      border-radius: 8px; border: 1px solid var(--border); margin-bottom: 6px;
+      cursor: pointer; font-size: 12.5px; line-height: 1.5;
+    }
+    .check-item:last-child { margin-bottom: 0; }
+    .check-item.done { background: var(--green-soft); border-color: #a7f3d0; color: var(--green); }
+    .check-item input { margin-top: 3px; accent-color: var(--green); }
+
+    .sub-link-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .sub-link-btn {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid #bfdbfe;
+      background: var(--blue-soft); color: var(--blue); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .sub-link-btn:hover { background: #dbeafe; }
+
+    pre.prompt {
+      background: #0f172a; color: #e2e8f0; padding: 11px; border-radius: 8px;
+      font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; line-height: 1.6; white-space: pre-wrap;
+    }
+    .file-tag {
+      display: inline-block; font-family: ui-monospace, monospace; font-size: 11px;
+      background: #f1f5f9; color: #334155; padding: 3px 8px; border-radius: 5px; margin: 3px 5px 3px 0;
+    }
+
+    .pager {
+      height: 42px; flex-shrink: 0; border-top: 1px solid var(--border);
+      background: #fafbfd; padding: 0 14px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+    }
+    .pager button {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .pager button:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+    .pager button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .pager-idx { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    body.full-proto .right-pane, body.full-proto .resizer { display: none; }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #0f172a; color: #fff; padding: 8px 16px; border-radius: 8px;
+      font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 999;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>SeeTime 城运 AI</span>
+      <span class="pill" id="verPill"></span>
+      <span class="sub-tag" id="subTag"></span>
+    </div>
+    <div class="actions">
+      <button class="btn" id="toggleProtoBtn">全屏看原型</button>
+      <button class="btn btn-primary" id="copyBtn">📋 复制给 AI 开发</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="left-pane">
+      <div class="loc-bar">
+        <span class="loc-pill" id="locPill">🎯 选择右侧模块或功能点，左侧原型自动定位</span>
+        <button class="link-btn" id="openNewBtn">新窗口打开原型 ↗</button>
+      </div>
+      <iframe class="proto-frame" id="protoFrame" title="SeeTime V2.0 联动原型"></iframe>
+    </section>
+
+    <div class="resizer" id="resizer" title="拖动调整左右宽度"></div>
+
+    <aside class="right-pane" id="rightPane">
+      <div class="crumb-bar">
+        <div class="crumb-text" id="crumbText"></div>
+        <button class="tree-toggle" id="treeToggleBtn">收起目录 ▴</button>
+      </div>
+      <nav class="accordion-tree" id="accordionTree"></nav>
+      <div class="mode-tabs">
+        <button class="mode-tab active" data-tab="human">👤 需求说明（给人看）</button>
+        <button class="mode-tab" data-tab="ai">🤖 给研发 AI（复制开工）</button>
+      </div>
+      <div class="content" id="content"></div>
+      <div class="pager">
+        <button id="prevBtn">‹ 上一项</button>
+        <span class="pager-idx" id="pagerIdx"></span>
+        <button id="nextBtn">下一项 ›</button>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast">已复制</div>
+
+  <script src="./viewer-data.js?v=6"></script>
+  <script>
+    const D = window.SEETIME_SPRINT1_DATA;
+    // 顺序翻页列表：0.总览 -> 每个一级模块整体说明 -> 该模块下全部子功能点
+    const FLAT_LIST = [
+      { id: "overview", kind: "overview", groupId: null, groupName: "迭代总览", name: D.overview.name },
+      ...D.groups.flatMap(g => [
+        { id: `group_${g.id}`, kind: "group", groupId: g.id, group: g, groupName: `${g.code}. ${g.name}`, name: `${g.name} · 模块整体说明`, nav: g.groupOverview.nav },
+        ...g.items.map(it => ({ ...it, kind: "item", groupId: g.id, groupName: `${g.code}. ${g.name}` }))
+      ])
+    ];
+
+    let curId = "overview";
+    let openGroupId = D.groups[0].id;
+    let treeCollapsed = false;
+    let curTab = "human";
+    let checks = JSON.parse(localStorage.getItem("seetime_sprint1_checks") || "{}");
+
+    const $ = (id) => document.getElementById(id);
+    const curIndex = () => Math.max(0, FLAT_LIST.findIndex(x => x.id === curId));
+    const curNode = () => FLAT_LIST[curIndex()];
+
+    $("verPill").textContent = D.version;
+    $("subTag").textContent = D.subtitle;
+
+    function toast(msg) {
+      $("toast").textContent = msg;
+      $("toast").classList.add("show");
+      setTimeout(() => $("toast").classList.remove("show"), 1800);
+    }
+
+    function copyText(text) {
+      navigator.clipboard.writeText(text).then(() => toast("已复制，可直接粘贴给研发 AI")).catch(() => {
+        const t = document.createElement("textarea");
+        t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); document.body.removeChild(t);
+        toast("已复制");
+      });
+    }
+
+    function navigatePrototype(node) {
+      if (!node || !node.nav) {
+        $("locPill").textContent = "📋 当前：本次迭代总览（点下方模块或功能点联动左侧原型）";
+        return;
+      }
+      $("locPill").textContent = `📍 ${node.nav.toastLabel || (node.groupName + " → " + node.name)}`;
+      const frame = $("protoFrame");
+      if (!frame || !frame.contentWindow) return;
+      frame.contentWindow.postMessage({ type: "SEETIME_PRD_NAV", payload: node.nav }, "*");
+    }
+
+    function selectById(id, triggerNav = true, autoCollapse = false) {
+      curId = id;
+      const node = curNode();
+      if (node.groupId) openGroupId = node.groupId;
+      if (autoCollapse) treeCollapsed = true;
+      render();
+      $("content").scrollTop = 0;
+      if (triggerNav) navigatePrototype(node);
+    }
+
+    function renderTree() {
+      const node = curNode();
+      if (node.kind === "overview") {
+        $("crumbText").innerHTML = `<span>📋 0. 本次迭代总览</span>`;
+      } else if (node.kind === "group") {
+        $("crumbText").innerHTML = `<button class="crumb-link" data-crumb-id="overview">总览</button><span class="crumb-sep">›</span><span>${node.groupName} · 整体说明</span>`;
+      } else {
+        $("crumbText").innerHTML = `<button class="crumb-link" data-crumb-id="group_${node.groupId}">${node.groupName}</button><span class="crumb-sep">›</span><span style="overflow:hidden;text-overflow:ellipsis;">${node.code} ${node.name}</span>`;
+      }
+      $("crumbText").querySelectorAll("[data-crumb-id]").forEach(btn => {
+        btn.onclick = () => selectById(btn.dataset.crumbId, true, true);
+      });
+      $("treeToggleBtn").textContent = treeCollapsed ? "展开目录 ▾" : "收起目录 ▴";
+      $("accordionTree").className = treeCollapsed ? "accordion-tree collapsed" : "accordion-tree";
+
+      $("accordionTree").innerHTML = `
+        <button class="nav-overview ${curId === "overview" ? "active" : ""}" data-id="overview">
+          <span>📋 0. ${D.overview.name}</span>
+          <span style="font-size:11px;opacity:.8">开场必看</span>
+        </button>
+        ${D.groups.map(g => {
+          const isOpen = openGroupId === g.id;
+          const isGroupSelected = curId === `group_${g.id}`;
+          return `
+            <div class="acc-group ${isOpen ? "open" : ""}">
+              <div class="acc-head-row ${isGroupSelected ? "active-group" : ""}">
+                <button class="acc-arrow" data-toggle-gid="${g.id}" title="展开/收起子功能">${isOpen ? "▾" : "▸"}</button>
+                <button class="acc-head-btn" data-group-id="group_${g.id}" title="点击查看模块整体说明">
+                  <span>${g.code}. ${g.name}<span class="acc-count">${g.items.length}</span></span>
+                  <span style="font-size:11px;color:#64748b;font-weight:500">模块总览 ›</span>
+                </button>
+              </div>
+              <div class="acc-children">
+                ${g.items.map(it => `
+                  <button class="acc-item ${curId === it.id ? "active" : ""}" data-id="${it.id}">
+                    <span><span class="acc-code">${it.code}</span>${it.name}</span>
+                    <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
+                      <span class="pri-badge pri-${it.priority || "P0"}">${it.priority || "P0"}</span>
+                      <span style="font-size:11px;opacity:.7">🎯</span>
+                    </span>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          `;
+        }).join("")}
+      `;
+
+      $("accordionTree").querySelector(".nav-overview").onclick = () => selectById("overview", true, true);
+      $("accordionTree").querySelectorAll("[data-toggle-gid]").forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          openGroupId = openGroupId === btn.dataset.toggleGid ? null : btn.dataset.toggleGid;
+          renderTree();
+        };
+      });
+      $("accordionTree").querySelectorAll("[data-group-id]").forEach(btn => {
+        btn.onclick = () => selectById(btn.dataset.groupId, true, true);
+      });
+      $("accordionTree").querySelectorAll(".acc-item").forEach(btn => {
+        btn.onclick = () => selectById(btn.dataset.id, true, true);
+      });
+    }
+
+    function renderPager() {
+      const idx = curIndex();
+      $("pagerIdx").textContent = `${idx + 1} / ${FLAT_LIST.length}`;
+      $("prevBtn").disabled = idx <= 0;
+      $("nextBtn").disabled = idx >= FLAT_LIST.length - 1;
+    }
+
+    function renderBody() {
+      const node = curNode();
+
+      // 0. 本次迭代总览
+      if (node.kind === "overview") {
+        const ov = D.overview;
+        if (curTab === "human") {
+          $("content").innerHTML = `
+            <div class="title-row">
+              <h2>📋 0. ${ov.name}</h2>
+              <span class="meta-tip">12/25 提测 · 12/28–12/29 东城真实数据测试 · 12/30 上线</span>
+            </div>
+            <div class="box">
+              <div class="box-title">🎯 一、迭代背景（为什么做这一期）</div>
+              <ul>${ov.background.map(x => `<li>${x}</li>`).join("")}</ul>
+            </div>
+            <div class="box">
+              <div class="box-title">📅 二、本阶段目标（研发 · 提测 · 测试 · 上线）</div>
+              <ul>${ov.goals.map(x => `<li>${x}</li>`).join("")}</ul>
+            </div>
+            <div class="flow-diagram-box">
+              <div class="box-title" style="margin-bottom:6px;">🔄 三、核心业务全流程（V3.0.0 东城街道小循环 · 点击节点可直达对应需求）</div>
+              <svg viewBox="0 0 560 540" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif">
+                <defs>
+                  <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="#2563EB"/></marker>
+                  <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="#059669"/></marker>
+                  <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="#D97706"/></marker>
+                  <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="#DC2626"/></marker>
+                  <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="#7C3AED"/></marker>
+                </defs>
+
+                <!-- 1. 治理配置前提 -->
+                <g class="svg-node" data-flow-jump="cfg-workflow">
+                  <rect x="115" y="10" width="330" height="44" rx="9" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
+                  <text x="280" y="29" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D4ED8">1. 治理配置（组织/角色/账号 · 快速办理 · 事件规则）</text>
+                  <text x="280" y="45" text-anchor="middle" font-size="10.5" fill="#475569">开通试点街道（如永外街道）+ 设定允许快速直派的事件小类</text>
+                </g>
+                <line x1="280" y1="54" x2="280" y2="76" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+                <!-- 2. 四条件分流判断菱形 -->
+                <g class="svg-node" data-flow-jump="cfg-workflow">
+                  <polygon points="280,78 408,118 280,158 152,118" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+                  <text x="280" y="114" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400E">有效事件进入 · 四条件同时满足？</text>
+                  <text x="280" y="130" text-anchor="middle" font-size="10" fill="#B45309">总开关开 ∧ 事件允许 ∧ 来源允许 ∧ 街道已开通</text>
+                </g>
+
+                <!-- 分支：否 -> 现网老待立案（右侧） -->
+                <path d="M408,118 L480,118 L480,184" fill="none" stroke="#D97706" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-amber)"/>
+                <text x="444" y="111" text-anchor="middle" font-size="10" font-weight="700" fill="#B45309">任一不满足</text>
+                <g>
+                  <rect x="406" y="186" width="144" height="58" rx="9" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 2"/>
+                  <text x="478" y="208" text-anchor="middle" font-size="12" font-weight="700" fill="#334155">现网老「待立案」</text>
+                  <text x="478" y="224" text-anchor="middle" font-size="10" fill="#64748B">沿用原案号 · 不重计件</text>
+                  <text x="478" y="237" text-anchor="middle" font-size="10" fill="#64748B">零影响现网大循环</text>
+                </g>
+
+                <!-- 分支：是 -> 街道待处置动态认领池 -->
+                <line x1="280" y1="158" x2="280" y2="188" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+                <rect x="200" y="162" width="160" height="17" rx="4" fill="#ECFDF5"/>
+                <text x="280" y="174" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">全部满足 · 免区受理直派</text>
+
+                <!-- 3. 待处置动态认领池 -->
+                <g class="svg-node" data-flow-jump="rt-dispose">
+                  <rect x="92" y="190" width="286" height="52" rx="9" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+                  <text x="235" y="211" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065F46">2. 街道「待处置」动态认领池</text>
+                  <text x="235" y="228" text-anchor="middle" font-size="10.5" fill="#047857">Web 街道主管可「确认指派」免抢单 / 处置期转上级协调</text>
+                </g>
+                <!-- 待处置 -> 转上级协调 -->
+                <line x1="378" y1="216" x2="404" y2="216" stroke="#7C3AED" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr-purple)"/>
+
+                <line x1="235" y1="242" x2="235" y2="268" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+
+                <!-- 4. 一线 App 3 Tab 处置 -->
+                <g class="svg-node" data-flow-jump="app-frontline">
+                  <rect x="92" y="270" width="286" height="54" rx="9" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6"/>
+                  <text x="235" y="291" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3730A3">3. 一线处置员 · 治理 App（3 Tab）</text>
+                  <text x="235" y="308" text-anchor="middle" font-size="10.5" fill="#4338CA">并发抢单防撞(同事已领只读) → 拍照 + 文字回传</text>
+                </g>
+                <line x1="235" y1="324" x2="235" y2="352" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+
+                <!-- 5. 街道负责人双端核查裁定 -->
+                <g class="svg-node" data-flow-jump="rt-verify">
+                  <polygon points="235,354 365,392 235,430 105,392" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
+                  <text x="235" y="388" text-anchor="middle" font-size="12" font-weight="700" fill="#1E40AF">4. 街道负责人「待属地核查」</text>
+                  <text x="235" y="404" text-anchor="middle" font-size="10" fill="#1D4ED8">Web 三出口 / App 两键快审（角标实时联动）</text>
+                </g>
+
+                <!-- 回退折线：退回重做 -> 回到待处置池（左侧红线） -->
+                <path d="M105,392 L36,392 L36,216 L90,216" fill="none" stroke="#DC2626" stroke-width="1.6" marker-end="url(#arr-red)"/>
+                <rect x="8" y="286" width="60" height="40" rx="5" fill="#FEF2F2" stroke="#FECACA"/>
+                <text x="38" y="302" text-anchor="middle" font-size="10" font-weight="700" fill="#B91C1C">退回重做</text>
+                <text x="38" y="317" text-anchor="middle" font-size="9" fill="#991B1B">App首屏提醒</text>
+
+                <!-- 提级折线：转上级中心协调 -> 现网老待立案（右侧紫线） -->
+                <path d="M365,392 L480,392 L480,246" fill="none" stroke="#7C3AED" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-purple)"/>
+                <rect x="424" y="302" width="112" height="32" rx="5" fill="#F5F3FF" stroke="#DDD6FE"/>
+                <text x="480" y="316" text-anchor="middle" font-size="10" font-weight="700" fill="#6D28D9">转上级中心协调</text>
+                <text x="480" y="328" text-anchor="middle" font-size="9" fill="#7C3AED">（仅 Web 端专属）</text>
+
+                <!-- 通过 -> 归档街道闭环 -->
+                <line x1="235" y1="430" x2="235" y2="462" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
+                <text x="286" y="450" font-size="10" font-weight="700" fill="#047857">✓ 确认属地闭环</text>
+
+                <!-- 6. 事件档案 · 街道闭环 -->
+                <g class="svg-node" data-flow-jump="arch-local">
+                  <rect x="82" y="464" width="306" height="58" rx="10" fill="#065F46" stroke="#047857" stroke-width="1.5"/>
+                  <text x="235" y="487" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">5. 已归档 · 「街道闭环」（事件档案单列）</text>
+                  <text x="235" y="506" text-anchor="middle" font-size="10.5" fill="#A7F3D0">100% 剔除出区级立案考核分母 · 动作流水同事务落库</text>
+                </g>
+              </svg>
+            </div>
+            <div class="box box-red">
+              <div class="box-title">🚫 四、V3.0.0 本期严控边界（明确延后，不要提前做）</div>
+              <ul>${ov.notNow.map(x => `<li>${x}</li>`).join("")}</ul>
+            </div>
+          `;
+          $("content").querySelectorAll("[data-flow-jump]").forEach(g => {
+            g.onclick = () => selectById(g.dataset.flowJump, true, true);
+          });
+        } else {
+          $("content").innerHTML = `
+            <div class="title-row">
+              <h2>阶段一总开工指令（给研发 AI）</h2>
+              <button class="btn btn-primary" id="innerCopy">📋 复制总指令</button>
+            </div>
+            <div class="box">
+              <div class="box-title">🤖 粘贴给 Cursor / Trae / Claude Code</div>
+              <pre class="prompt">${ov.aiPrompt}</pre>
+            </div>
+            <div class="box">
+              <div class="box-title">📁 AI 必读总控文档</div>
+              <div>${ov.aiFiles.map(f => `<span class="file-tag">${f}</span>`).join("")}</div>
+            </div>
+          `;
+          $("innerCopy").onclick = () => copyText(ov.aiPrompt);
+        }
+        return;
+      }
+
+      // 一级模块系统性整体说明
+      if (node.kind === "group") {
+        const g = node.group;
+        const go = g.groupOverview;
+        if (curTab === "human") {
+          $("content").innerHTML = `
+            <div class="title-row">
+              <div>
+                <h2>📦 ${g.code}. ${g.name} · 模块整体说明</h2>
+                <div class="meta-tip">先看懂模块整体设计与模块间关系，再点下方具体功能点</div>
+              </div>
+              <button class="relocate-btn" id="relocateBtn">🎯 定位到左侧「${g.name}」</button>
+            </div>
+            <div class="box">
+              <div class="box-title">🧭 一、这个模块是干什么的？</div>
+              <p style="font-size:12.5px;line-height:1.65;color:#1e293b;">${go.whatIsIt}</p>
+            </div>
+            <div class="box">
+              <div class="box-title">🏗️ 二、内部各功能点如何串联？</div>
+              <ul>${go.architecture.map(x => `<li>${x}</li>`).join("")}</ul>
+            </div>
+            <div class="box box-amber">
+              <div class="box-title">🔗 三、前后依赖与上下游影响</div>
+              <ul>${go.dependencies.map(x => `<li>${x}</li>`).join("")}</ul>
+            </div>
+            <div class="box">
+              <div class="box-title">📂 四、本模块包含的子功能点（点击直达）</div>
+              <div class="sub-link-grid">
+                ${g.items.map(it => `<button class="sub-link-btn" data-jump="${it.id}"><span class="pri-badge pri-${it.priority || "P0"}" style="margin-right:4px;">${it.priority || "P0"}</span>${it.code} ${it.name} →</button>`).join("")}
+              </div>
+            </div>
+          `;
+          $("relocateBtn").onclick = () => navigatePrototype(node);
+          $("content").querySelectorAll("[data-jump]").forEach(b => {
+            b.onclick = () => selectById(b.dataset.jump, true);
+          });
+        } else {
+          const allPrompts = g.items.map(it => `### ${it.code} ${it.name}\n${it.aiPrompt}`).join("\n\n");
+          $("content").innerHTML = `
+            <div class="title-row">
+              <h2>${g.name} · 整模块 AI 开发指引</h2>
+              <button class="btn btn-primary" id="innerCopy">📋 复制整模块指令</button>
+            </div>
+            <div class="box">
+              <div class="box-title">🤖 整模块汇总开工指令</div>
+              <pre class="prompt">${allPrompts}</pre>
+            </div>
+          `;
+          $("innerCopy").onclick = () => copyText(allPrompts);
+        }
+        return;
+      }
+
+      // 具体子功能点
+      const m = node;
+      if (curTab === "human") {
+        $("content").innerHTML = `
+          <div class="title-row">
+            <div>
+              <h2 style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="pri-badge pri-${m.priority || "P0"}" style="font-size:11px;padding:2px 7px;">${m.priority || "P0"}</span>
+                <span>${m.code} ${m.name}</span>
+              </h2>
+              <div class="meta-tip">${m.groupName} · 责任端：${m.owner}</div>
+            </div>
+            <button class="relocate-btn" id="relocateBtn">🎯 重新定位左侧原型</button>
+          </div>
+          ${m.priorityNote ? `<div class="detail-dep"><strong>🟡 P1 排期弹性说明（供研发评估）：</strong>${m.priorityNote}</div>` : ""}
+          <div class="box">
+            <div class="box-title">✅ 本阶段要做什么</div>
+            <ul>${m.summary.map(x => `<li>${x}</li>`).join("")}</ul>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${m.details.map((g, idx) => `
+              <details class="detail-box" ${idx === 0 ? "open" : ""}>
+                <summary>
+                  <span>📋 ${g.title}</span>
+                  <span style="font-size:11px;font-weight:500;color:#64748b;">展开/收起 ▾</span>
+                </summary>
+                <div class="detail-body">
+                  ${g.dependencies ? `<div class="detail-dep"><strong>🔗 前置依赖：</strong>${g.dependencies}</div>` : ""}
+                  <div class="detail-src"><strong>📦 数据来源与兼容：</strong>${g.dataSource}</div>
+                  <div>
+                    ${g.fields.map(f => `
+                      <div class="field-row">
+                        <div><span class="field-name">${f.name}</span><span class="field-req">${f.req}</span></div>
+                        <div class="field-rule">规则：${f.rule}</div>
+                      </div>
+                    `).join("")}
+                  </div>
+                  <ul class="exc-list">
+                    ${g.exceptions.map(e => `<li><strong>异常拦截：</strong>${e}</li>`).join("")}
+                  </ul>
+                </div>
+              </details>
+            `).join("")}
+          </div>
+          <div class="box box-red">
+            <div class="box-title">🚫 原型里有，但本阶段先不做</div>
+            <ul>${m.notNow.map(x => `<li>${x}</li>`).join("")}</ul>
+          </div>
+          <div class="box">
+            <div class="box-title">🎯 测试验收点（用东城真实街道数据验证）</div>
+            <div>
+              ${m.checks.map((c, i) => {
+                const k = m.id + "_" + i;
+                return `<label class="check-item ${checks[k] ? "done" : ""}">
+                  <input type="checkbox" data-k="${k}" ${checks[k] ? "checked" : ""} />
+                  <span>${c}</span>
+                </label>`;
+              }).join("")}
+            </div>
+          </div>
+        `;
+        $("relocateBtn").onclick = () => navigatePrototype(m);
+        $("content").querySelectorAll("input[data-k]").forEach(inp => {
+          inp.onchange = () => {
+            checks[inp.dataset.k] = inp.checked;
+            localStorage.setItem("seetime_sprint1_checks", JSON.stringify(checks));
+            renderBody();
+          };
+        });
+      } else {
+        $("content").innerHTML = `
+          <div class="title-row">
+            <h2>给研发 AI 的开工指令（${m.code} ${m.name}）</h2>
+            <button class="btn btn-primary" id="innerCopy">📋 复制开工指令</button>
+          </div>
+          <div class="box">
+            <div class="box-title">💡 AI 执行原则（先读现网 emcc-qa 代码，不臆造 Schema）</div>
+            <ul>
+              <li>先扫描现网代码库的表结构、接口与错误码命名规范，平滑增量扩展，不动现网登录鉴权。</li>
+              <li>严格遵循原型上的真实菜单名、页签名与按钮名，不越界实现 1 月及春节后能力。</li>
+            </ul>
+          </div>
+          <div class="box">
+            <div class="box-title">🤖 直接粘贴给 Cursor / Trae / Claude Code</div>
+            <pre class="prompt">${m.aiPrompt}</pre>
+          </div>
+          <div class="box">
+            <div class="box-title">📁 AI 必读的完整规格与验收文档</div>
+            <div>${m.aiFiles.map(f => `<span class="file-tag">${f}</span>`).join("")}</div>
+          </div>
+        `;
+        $("innerCopy").onclick = () => copyText(m.aiPrompt);
+      }
+    }
+
+    function render() {
+      renderTree();
+      renderBody();
+      renderPager();
+    }
+
+    const frame = $("protoFrame");
+    frame.src = D.prototypeUrl;
+
+    $("treeToggleBtn").onclick = () => { treeCollapsed = !treeCollapsed; renderTree(); };
+    $("openNewBtn").onclick = () => window.open(D.prototypeUrl, "_blank");
+    $("copyBtn").onclick = () => {
+      const n = curNode();
+      if (n.kind === "overview") copyText(D.overview.aiPrompt);
+      else if (n.kind === "group") copyText(n.group.items.map(it => `### ${it.code} ${it.name}\n${it.aiPrompt}`).join("\n\n"));
+      else copyText(n.aiPrompt);
+    };
+    $("toggleProtoBtn").onclick = () => {
+      const full = document.body.classList.toggle("full-proto");
+      $("toggleProtoBtn").textContent = full ? "显示右侧 PRD" : "全屏看原型";
+    };
+    $("prevBtn").onclick = () => {
+      const idx = curIndex();
+      if (idx > 0) selectById(FLAT_LIST[idx - 1].id, true);
+    };
+    $("nextBtn").onclick = () => {
+      const idx = curIndex();
+      if (idx < FLAT_LIST.length - 1) selectById(FLAT_LIST[idx + 1].id, true);
+    };
+
+    document.querySelectorAll(".mode-tab").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".mode-tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        curTab = btn.dataset.tab;
+        renderBody();
+      };
+    });
+
+    let dragging = false;
+    $("resizer").onmousedown = () => { dragging = true; frame.style.pointerEvents = "none"; };
+    window.onmousemove = (e) => {
+      if (!dragging) return;
+      const w = Math.min(Math.max(window.innerWidth - e.clientX, 300), window.innerWidth * 0.65);
+      $("rightPane").style.width = w + "px";
+    };
+    window.onmouseup = () => { dragging = false; frame.style.pointerEvents = "auto"; };
+
+    render();
+  </script>
+</body>
+</html>
