@@ -121,7 +121,7 @@ export function getWorkflowProfiles(t: TenantState): WorkflowProfile[] {
 /** 根据当前已启用的三积木流程，计算角色编辑页需要展示的原子动作编码集合（动态藏废项） */
 export function visibleActionCodesForTenant(t: TenantState): Set<ActionCode> {
   const wfs = getWorkflowProfiles(t).filter(w => w.enabled)
-  const set = new Set<ActionCode>(["clue:audit", "dispose:execute", "app:report", "app:dispose_supplement"])
+  const set = new Set<ActionCode>(["clue:audit", "dispose:execute", "app:event_view", "app:warn_dispatch", "app:report", "app:dispose_supplement"])
   const hasCenterAccept = wfs.some(w => w.entryMode === "center_accept") || wfs.length === 0
   if (hasCenterAccept) set.add("accept:dispatch")
   if (wfs.some(w => w.enableDutyReview)) set.add("accept:review")
@@ -129,8 +129,6 @@ export function visibleActionCodesForTenant(t: TenantState): Set<ActionCode> {
     set.add("verify:self_check")
     set.add("verify:apply_close")
     set.add("verify:supplement")
-    set.add("app:verify_self_check")
-    set.add("app:verify_apply_close")
   }
   if (wfs.some(w => w.verifyLevel === "center_single" || w.verifyLevel === "two_stage_strict")) {
     set.add("verify:approve_close")
@@ -147,9 +145,7 @@ export function visibleActionCodesForTenant(t: TenantState): Set<ActionCode> {
   }
   if (wfs.some(w => w.loopPath === "小循环" || w.verifyLevel === "local_single")) {
     set.add("verify:local_close")
-    set.add("app:verify_local_close")
     set.add("dispose:escalate")
-    set.add("app:warn_dispatch")
   }
   return set
 }
@@ -404,7 +400,7 @@ export function matchDispatchRule(
       org: resolvedOrg,
       post: poolLabel,
       ruleId: r.id,
-      ruleSummary: `命中例外规则：${r.source} × ${evText} × ${r.area} → ${orgText}（${effectivePath === "小循环" ? "快速直派" : "中心受理"}）`,
+      ruleSummary: `命中例外规则：${r.source} × ${evText} × ${r.area} → ${orgText}（${effectivePath === "小循环" ? "快速办理" : "中心受理"}）`,
     }
   }
 
@@ -498,7 +494,7 @@ export function matchDispatchRule(
     post,
     postId,
     ruleId: r.id,
-    ruleSummary: `命中规则：${r.source} × ${evText} × ${r.area} → 默认承办：${orgText}（${r.path === "小循环" ? "快速办理" : "中心受理派发"}）`,
+    ruleSummary: `命中规则：${r.source} × ${evText} × ${r.area} → 默认责任单位：${orgText}（${r.path === "小循环" ? "快速办理" : "中心受理派发"}）`,
   }
 }
 

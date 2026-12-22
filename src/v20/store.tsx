@@ -6,6 +6,7 @@ import type {
   MatchResult, Post, RoleDef, SlaSegment, SourceRec, TenantState, TenantTemplate, V20State, VerifyLog,
 } from "./types"
 import { buildInitialState, buildTenant } from "./seed"
+import { appendDchAdd01 } from "./data/dchAdd01"
 import {
   accountCoversArea, accountCoversEvent, getWorkflowProfiles, matchDispatchRule, orgSubtree,
   resolveAccountRole, resolveDynamicUnitPool, resolvePost, ruleEventsOf,
@@ -1011,7 +1012,7 @@ function makeActions(mut: Mut) {
           ? `${orgLabel} · 指定处置人：${chosenHandler.name}`
           : `${orgLabel}`
         const noteTail = patch?.note?.trim() ? `（派发备注：${patch.note.trim()}）` : ""
-        addTrace(c, t, s.webAccountId, path === "小循环" ? "直派属地闭环" : "确认立案并派发", `${targetLabel}${noteTail}`)
+        addTrace(c, t, s.webAccountId, path === "小循环" ? "快速办理派发" : "确认立案并派发", `${targetLabel}${noteTail}`)
       })
     },
 
@@ -1308,7 +1309,7 @@ function makeActions(mut: Mut) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         if (!c || c.path !== "小循环" || !["DISPOSE_WAIT_CLAIM", "DISPOSE_DOING", "VERIFY_LOCAL_LOOP"].includes(c.subStage)) return
-        if (!can(t, byId, "dispose:escalate") && !can(t, byId, "app:verify_local_close")) return
+        if (!can(t, byId, "dispose:escalate")) return
         closeOpenSegs(c)
         c.path = "大循环"
         c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
@@ -1321,10 +1322,10 @@ function makeActions(mut: Mut) {
     selfCheckPass(caseId: string, byId: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
-        if (!c || c.subStage !== "VERIFY_UNIT_SELF" || (!can(t, byId, "verify:self_check") && !can(t, byId, "app:verify_self_check"))) return
+        if (!c || c.subStage !== "VERIFY_UNIT_SELF" || !can(t, byId, "verify:self_check")) return
         c.selfCheckById = byId
         // 若当前账号同时具备申请结案权限，支持一步并提进入 Agent 待核查池
-        if (can(t, byId, "verify:apply_close") || can(t, byId, "app:verify_apply_close")) {
+        if (can(t, byId, "verify:apply_close")) {
           c.subStage = "VERIFY_DISTRICT_CLOSE"
           c.verifyReviewerId = undefined; c.verifyClaimedAt = undefined
           if (!c.sla.some(x => x.kind === "核查" && x.end === null)) openSeg(c, "核查", "结案审核")
@@ -1455,23 +1456,23 @@ function makeActions(mut: Mut) {
       })
     },
 
-    /* —— 属地闭环核查（支持 Web 与治理 App 双端提交） —— */
+    /* —— 属地闭环核查（统一收口至 Web 端提交） —— */
     localConfirm(caseId: string, byId?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         const actorId = byId ?? s.webAccountId
-        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || (!can(t, actorId, "verify:local_close") && !can(t, actorId, "app:verify_local_close"))) return
+        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, actorId, "verify:local_close")) return
         closeOpenSegs(c)
         c.status = "ENDED"; c.subStage = "ENDED_ARCHIVE"; c.result = "LOCAL_CLOSED"
         c.endedAt = Date.now(); c.endedById = actorId
-        addTrace(c, t, actorId, `确认闭环（进档案·${t.meta.localClosedLabel}）`, byId ? "治理 App 移动审核确认闭环" : "")
+        addTrace(c, t, actorId, `确认闭环（进档案·${t.meta.localClosedLabel}）`, "")
       })
     },
     localFail(caseId: string, note: string, byId?: string) {
       mut(s => {
         const t = T(s), c = caseOf(t, caseId)
         const actorId = byId ?? s.webAccountId
-        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || (!can(t, actorId, "verify:local_close") && !can(t, actorId, "app:verify_local_close")) || !note.trim()) return
+        if (!c || c.subStage !== "VERIFY_LOCAL_LOOP" || !can(t, actorId, "verify:local_close") || !note.trim()) return
         closeOpenSegs(c)
         c.handlerId = undefined; c.assigneeOrgId = undefined
         c.returnedCount++
@@ -1635,7 +1636,7 @@ function applyMatch(c: CaseRec, m: MatchResult, t: TenantState) {
     c.orgId = m.org; c.dispatchMode = "ORG_POOL"
     c.status = "PENDING_DISPOSE"; c.subStage = "DISPOSE_WAIT_CLAIM"
     openSeg(c, "处置", "处置轮次1")
-    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "分流引擎", action: "直派属地闭环", detail: `${t.orgs.find(o => o.id === m.org)?.name ?? m.org} · 单位动态认领池` })
+    c.timeline.push({ id: uid("tr"), at: Date.now(), actorId: "sys", actorName: "分流引擎", action: "快速办理派发", detail: `${t.orgs.find(o => o.id === m.org)?.name ?? m.org} · 单位动态认领池` })
   } else {
     c.status = "PENDING_ACCEPT"; c.subStage = "ACCEPT_POOL"
     openSeg(c, "处置", "处置轮次1")
@@ -1662,14 +1663,14 @@ export function draftDisposeNote(c: CaseRec): string {
 
 /* ───────────────────────── Provider（内置 10s 自动回收巡检器） ───────────────────────── */
 
-export const STORE_KEY = "seetime_v20_release_20261221_v2"
+export const STORE_KEY = "seetime_v20_release_20261222_v3"
 
 function loadInitial(): V20State {
   try {
     const raw = localStorage.getItem(STORE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as V20State
-      if (parsed && parsed.tenants && parsed.rev) return parsed
+      if (parsed && parsed.tenants && parsed.rev) return appendDchAdd01(parsed)
     }
   } catch { /* ignore */ }
   return buildInitialState()

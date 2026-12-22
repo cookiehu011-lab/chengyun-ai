@@ -100,7 +100,7 @@ export function situationText(c: CaseRec): { text: string; type: "normal" | "inf
     case "ACCEPT_POOL": return { text: "在 Agent 池 · 待认领", type: "info" }
     case "ACCEPT_HANDLING": return c.isReflow ? { text: c.reflowLabel || "复核回流待办", type: "warning" } : { text: "已认领 · 受理中", type: "normal" }
     case "ACCEPT_DUTY_REVIEW": return { text: "待值班长复核", type: "warning" }
-    case "ACCEPT_VOID_REVIEW": return c.voidReviewerId ? { text: "已认领 · 审作废中", type: "warning" } : { text: "在 Agent 池 · 待审作废", type: "info" }
+    case "ACCEPT_VOID_REVIEW": return c.voidReviewerId ? { text: "已认领·审作废", type: "warning" } : { text: "Agent池·待审", type: "info" }
     case "DISPOSE_WAIT_CLAIM": return { text: "待派发（可指派 / App认领）", type: "info" }
     case "DISPOSE_DOING": return { text: "App 现场处置中", type: "normal" }
     case "VERIFY_UNIT_SELF": return { text: "待本单位自核", type: "normal" }
@@ -110,7 +110,7 @@ export function situationText(c: CaseRec): { text: string; type: "normal" | "inf
       return c.verifyReviewerId ? { text: "已认领 · 终审中", type: "normal" } : { text: "在 Agent 池 · 待认领", type: "info" }
     case "VERIFY_WAIT_SUPPLEMENT": return { text: "退回待补齐材料", type: "warning" }
     case "VERIFY_FIELD_CHECK": return { text: "待 App 核查上报", type: "normal" }
-    case "VERIFY_VOID_REVIEW": return c.voidReviewerId ? { text: "已认领 · 审作废中", type: "warning" } : { text: "在 Agent 池 · 待审作废", type: "info" }
+    case "VERIFY_VOID_REVIEW": return c.voidReviewerId ? { text: "已认领·审作废", type: "warning" } : { text: "Agent池·待审", type: "info" }
     case "VERIFY_LOCAL_LOOP": return { text: "待属地闭环确认", type: "normal" }
   }
   if (c.subStage === "ENDED_ARCHIVE") {

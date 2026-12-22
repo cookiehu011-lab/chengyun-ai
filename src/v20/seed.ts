@@ -3,6 +3,7 @@ import type {
   V20State, TenantState, CaseRec, ClueRec, SourceRec, SlaSegment, TraceEntry, TenantTemplate,
   OrgNode, RoleDef, Post, Account, Rule, SlaRow, ClaimRow, StdRow, CustomerRec, AppModuleId, StatTabId,
 } from "./types"
+import { appendDchAdd01 } from "./data/dchAdd01"
 
 const H = 3600_000
 const now = () => Date.now()
@@ -39,7 +40,6 @@ const M = {
 
 const APP_MGR: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats"]
 const APP_TASK_ONLY: AppModuleId[] = ["app_overview", "app_task"]
-const APP_HYBRID: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats", "app_task"]
 const ALL_STAT_TABS: StatTabId[] = ["overview", "events", "process", "quality"]
 const ALL_CFG_PAGES: string[] = ["org", "role", "account", "workflow", "events", "claim"]
 
@@ -48,17 +48,17 @@ function baseRoles(): RoleDef[] {
     {
       id: "r-acceptor", name: "区受理人", desc: "中心坐席：向 Agent 认领待受理件，核定立案信息并派发责任单位",
       menus: [M.rt, M.arch], liveTabs: ["accept"], statTabs: [], appModules: APP_MGR, configPages: [],
-      actions: ["accept:dispatch", "accept:void_apply"],
+      actions: ["accept:dispatch", "accept:void_apply", "app:event_view"],
     },
     {
       id: "r-duty", name: "区值班长", desc: "中心值班主管：复核疑难受理工单、审批作废申请",
       menus: [M.dash, M.rt, M.arch, M.stat], liveTabs: ["accept", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [],
-      actions: ["accept:dispatch", "accept:review", "verify:approve_void"],
+      actions: ["accept:dispatch", "accept:review", "verify:approve_void", "app:event_view"],
     },
     {
       id: "r-clue", name: "区有效审核人", desc: "中心坐席：审核全量识别线索有效性",
       menus: [M.rt, M.arch], liveTabs: ["recognition"], statTabs: [], appModules: APP_MGR, configPages: [],
-      actions: ["clue:audit"],
+      actions: ["clue:audit", "app:event_view"],
     },
     {
       id: "r-unit", name: "单位一线处置人", desc: "街道/部门外勤网格员：App 端现场拍照处置反馈，Web 端支持退回/报作废",
@@ -71,24 +71,24 @@ function baseRoles(): RoleDef[] {
       actions: ["dispose:execute", "app:dispose_supplement", "dispose:return_accept"],
     },
     {
-      id: "r-leader", name: "街道负责人", desc: "街道综合主管：统筹本辖区在途调度、App 预警派发处置、自核结案申请与属地闭环核查",
-      menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [],
-      actions: ["dispose:return_accept", "dispose:void_apply", "dispose:escalate", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "app:warn_dispatch", "app:verify_self_check", "app:verify_apply_close", "app:verify_local_close"],
+      id: "r-leader", name: "街道负责人", desc: "街道综合主管：Web 端统筹在途调度与自核/属地闭环审核，App 端 5 Tab 看态势、查事件与掌上派发",
+      menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [],
+      actions: ["dispose:return_accept", "dispose:void_apply", "dispose:escalate", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "app:event_view", "app:warn_dispatch"],
     },
     {
       id: "r-final", name: "区终审审核人", desc: "中心核查坐席：向 Agent 认领待核查/待作废件，比对多源影像终审裁定",
       menus: [M.rt, M.arch, M.stat], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [],
-      actions: ["verify:approve_close", "verify:approve_void"],
+      actions: ["verify:approve_close", "verify:approve_void", "app:event_view"],
     },
     {
-      id: "r-field", name: "外场核查员", desc: "独立督察外勤：App 端现场核查上报及巡查快速上报",
+      id: "r-field", name: "外场核查员", desc: "独立督察外勤：App 端外场核查上报及巡查快速上报",
       menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [],
       actions: ["app:report", "verify:field_feedback"],
     },
     {
       id: "r-admin", name: "客户管理员", desc: "租户治理管理员：管理全量菜单、治理配置与态势督导（不直接参与办案闭环）",
       menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR,
-      configPages: [...ALL_CFG_PAGES], actions: [],
+      configPages: [...ALL_CFG_PAGES], actions: ["app:event_view"],
     },
   ]
 }
@@ -187,7 +187,7 @@ export function seedDC(): TenantState {
       source: "消防上报", type: { category: "道路与安全", major: "道路与安全", minor: "消防通道堵塞" },
       level: "严重", locationDesc: "沙子口路甲 8 号院西门消防通道", spatialUnit: "永外街道", gridName: "永外-01网格", path: "大循环",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_HANDLING", acceptorId: "u-zhaomin", acceptClaimedAt: Date.now(), createdAt: t,
-      ruleNote: "命中规则：消防上报 × 全部事件 × 不限 → 默认承办：永外街道",
+      ruleNote: "命中规则：消防上报 × 全部事件 × 不限 → 默认责任单位：永外街道",
       suspectIds: ["DC-2026-8009"],
       sla: [seg("处置", "处置轮次1", t, null)],
       timeline: [
@@ -206,7 +206,7 @@ export function seedDC(): TenantState {
       source: "群众上报", type: { category: "道路与安全", major: "道路与安全", minor: "消防通道堵塞" },
       level: "较重", locationDesc: "沙子口路甲 8 号院门口通道", spatialUnit: "永外街道", gridName: "永外-01网格", path: "大循环",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: t,
-      ruleNote: "命中规则：群众上报 × 全部事件 × 永外街道 → 默认承办：永外街道",
+      ruleNote: "命中规则：群众上报 × 全部事件 × 永外街道 → 默认责任单位：永外街道",
       suspectIds: ["DC-2026-8001"],
       sla: [seg("处置", "处置轮次1", t, null)],
       timeline: [trace(t, "sys", "市民热线", "案件接入 Agent 待受理池", "群众上报 SRC-M093")],
@@ -221,7 +221,7 @@ export function seedDC(): TenantState {
       level: "一般", locationDesc: "永外大街 42 号路边垃圾桶站", spatialUnit: "永外街道", gridName: "永外-02网格", path: "大循环",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: t,
       camera: "永外大街-东-03 相机",
-      ruleNote: "命中规则：摄像头识别 × 垃圾满溢 × 永外街道 → 默认承办：永外街道",
+      ruleNote: "命中规则：摄像头识别 × 垃圾满溢 × 永外街道 → 默认责任单位：永外街道",
       sla: [seg("处置", "处置轮次1", t, null)],
       timeline: [trace(t, "sys", "AI 相机", "识别上报入池", "垃圾满溢置信度 96%")],
     }))
@@ -475,7 +475,7 @@ export function seedDC(): TenantState {
       sla: [seg("处置", "处置轮次1", hAgo(3.5), hAgo(3))],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", "命中属地小循环规则"),
-        trace(hAgo(3.5), "sys", "规则引擎", "直派属地闭环", "永外街道 · 社区处置岗"),
+        trace(hAgo(3.5), "sys", "规则引擎", "快速办理派发", "永外街道 · 社区处置岗"),
         trace(hAgo(3), "u-chenchen", "陈晨", "App 提交处置结果", "直达街道负责人核查"),
       ],
     }))
@@ -517,7 +517,7 @@ export function seedDC(): TenantState {
       sla: [seg("处置", "处置轮次1", hAgo(2.6), null)],
       timeline: [
         trace(t, "sys", "AI 相机", "识别上报", "命中属地小循环规则"),
-        trace(hAgo(2.6), "sys", "规则引擎", "直派属地闭环", "派发责任单位：永外街道"),
+        trace(hAgo(2.6), "sys", "规则引擎", "快速办理派发", "派发责任单位：永外街道"),
         trace(hAgo(1.9), "u-chenchen", "陈晨", "App 认领任务", "单位动态认领池抢单成功（东晓市社区）"),
       ],
     }))
@@ -705,13 +705,13 @@ function mkCase(c: Partial<CaseRec> & Pick<CaseRec, "id" | "sources" | "source" 
 
 export function seedJHS(): TenantState {
   const roles: RoleDef[] = [
-    { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], statTabs: [], appModules: APP_MGR, configPages: [], actions: ["clue:audit"] },
-    { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void"] },
+    { id: "r-j-clue", name: "监控调度员", desc: "景区监控坐席：识别线索有效性初筛", menus: [M.dash, M.rt, M.arch], liveTabs: ["recognition"], statTabs: [], appModules: APP_MGR, configPages: [], actions: ["clue:audit", "app:event_view"] },
+    { id: "r-j-acceptor", name: "中心调度受理人", desc: "景区指挥中心：向 Agent 认领待受理件并调度职能部门（全山无片区划分）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:review", "verify:approve_void", "app:event_view"] },
     { id: "r-j-unit", name: "部门一线处置人", desc: "环卫/秩序/设施部门外勤：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply", "dispose:return_accept", "dispose:void_apply"] },
-    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：本部门态势监控、App 预警派发处置与闭环核查", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_HYBRID, configPages: [], actions: ["dispose:return_accept", "dispose:void_apply", "dispose:escalate", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "app:warn_dispatch", "app:verify_self_check", "app:verify_apply_close", "app:verify_local_close"] },
-    { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
-    { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端现场核查上报与快速上报", menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["app:report", "verify:field_feedback"] },
-    { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: [] },
+    { id: "r-j-leader", name: "部门主管", desc: "职能部门负责人：Web 端负责闭环审核，App 端 5 Tab 态势监控与预警派发", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["dispose", "verify"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["dispose:return_accept", "dispose:void_apply", "dispose:escalate", "verify:self_check", "verify:apply_close", "verify:supplement", "verify:local_close", "app:event_view", "app:warn_dispatch"] },
+    { id: "r-j-final", name: "中心终审审核人", desc: "管委会终审：向 Agent 认领待核查/待作废件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void", "app:event_view"] },
+    { id: "r-j-field", name: "安全独立巡检员", desc: "景区独立巡检：App 端外场核查上报与快速上报", menus: [M.rt, M.arch], liveTabs: ["verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["app:report", "verify:field_feedback"] },
+    { id: "r-j-admin", name: "客户管理员", desc: "景区系统管理员（管理全量菜单与空间配置）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: ["app:event_view"] },
   ]
   const orgs: OrgNode[] = [
     { id: "o-j-root", name: "九华山风景区管委会", type: "运营中心", parentId: null },
@@ -769,7 +769,7 @@ export function seedJHS(): TenantState {
       source: "摄像头识别", type: { category: "景区环卫", major: "景区环卫", minor: "垃圾满溢" },
       level: "较重", locationDesc: "祇园寺山门广场东侧垃圾收集点", spatialUnit: "九华山全山", path: "大循环",
       camera: "祇园寺入口-01 相机", hasCoords: true,
-      ruleNote: "命中规则：摄像头识别 × 大类·景区环卫 → 默认承办：环卫保洁部（无片区直管）",
+      ruleNote: "命中规则：摄像头识别 × 大类·景区环卫 → 默认责任单位：环卫保洁部（无片区直管）",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_HANDLING", acceptorId: "u-j-wugang", acceptClaimedAt: Date.now(), createdAt: hAgo(0.8),
       sla: [seg("处置", "处置轮次1", hAgo(0.8), null)],
       timeline: [trace(hAgo(0.8), "sys", "AI 相机", "识别上报入池", "祇园寺入口-01 相机")],
@@ -779,7 +779,7 @@ export function seedJHS(): TenantState {
       source: "游客投诉上报", type: { category: "设施安全", major: "设施安全", minor: "栈道护栏破损" },
       level: "较重", locationDesc: "肉身宝殿北侧石阶步道中段", spatialUnit: "九华山全山", path: "大循环",
       hasCoords: false,
-      ruleNote: "命中规则：游客投诉上报 × 大类·设施安全 → 默认承办：工程设施部",
+      ruleNote: "命中规则：游客投诉上报 × 大类·设施安全 → 默认责任单位：工程设施部",
       status: "PENDING_ACCEPT", subStage: "ACCEPT_POOL", createdAt: hAgo(1.1),
       sla: [seg("处置", "处置轮次1", hAgo(1.1), null)],
       timeline: [trace(hAgo(1.1), "sys", "游客服务热线", "案件接入 Agent 待受理池", "SRC-B199 · 无经纬度口述上报")],
@@ -817,7 +817,7 @@ export function seedJHS(): TenantState {
     mkCase({
       id: "JHS-2026-1003", sources: [src("摄像头识别", "SRC-B207", [img("stall-during")], hAgo(5))],
       source: "摄像头识别", type: { category: "游览秩序", major: "游览秩序", minor: "店外经营" },
-      level: "较重", locationDesc: "百岁宫索道下站商业步道口", spatialUnit: "九华山全山", path: "大循环",
+      level: "较重", locationDesc: "百岁宫索道下站商业步道口", spatialUnit: "九华山全山", path: "小循环",
       camera: "百岁宫索道下站-03 相机", hasCoords: true,
       status: "PENDING_DISPOSE", subStage: "DISPOSE_DOING", createdAt: hAgo(5),
       orgId: "o-j-zx", postId: "p-j-zx", handlerId: "u-j-linan",
@@ -858,10 +858,10 @@ export function seedJHS(): TenantState {
 
 export function seedJN(): TenantState {
   const roles: RoleDef[] = [
-    { id: "r-n-acceptor", name: "中心受理员", desc: "向 Agent 认领待受理件，按相机所属行政街道派发责任单位（无网格图层）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:void_apply"] },
+    { id: "r-n-acceptor", name: "中心受理员", desc: "向 Agent 认领待受理件，按相机所属行政街道派发责任单位（无网格图层）", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["accept"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [], actions: ["accept:dispatch", "accept:void_apply", "app:event_view"] },
     { id: "r-n-unit", name: "街道综合处置员", desc: "街道外勤处置：App 端现场处置反馈", menus: [M.rt], liveTabs: ["dispose", "verify"], statTabs: [], appModules: APP_TASK_ONLY, configPages: [], actions: ["dispose:execute", "dispose:return_accept", "dispose:void_apply", "verify:supplement"] },
-    { id: "r-n-final", name: "区核查终审员", desc: "向 Agent 认领待核查与作废审核件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void"] },
-    { id: "r-n-admin", name: "客户管理员", desc: "租户配置管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: [] },
+    { id: "r-n-final", name: "区核查终审员", desc: "向 Agent 认领待核查与作废审核件", menus: [M.dash, M.rt, M.arch, M.stat, M.wb], liveTabs: ["verify", "voidreview"], statTabs: ["process", "quality"], appModules: APP_MGR, configPages: [], actions: ["verify:approve_close", "verify:approve_void", "app:event_view"] },
+    { id: "r-n-admin", name: "客户管理员", desc: "租户配置管理员", menus: [M.dash, M.rt, M.arch, M.stat, M.wb, M.cfg], liveTabs: ["recognition", "accept", "dispose", "verify", "voidreview"], statTabs: [...ALL_STAT_TABS], appModules: APP_MGR, configPages: [...ALL_CFG_PAGES], actions: ["app:event_view"] },
   ]
   const orgs: OrgNode[] = [
     { id: "o-n-root", name: "江宁区政务服务数据管理局", type: "区", parentId: null },
@@ -1164,7 +1164,7 @@ export function buildInitialState(): V20State {
       enabledMenus: ["dashboard", "realtime", "archive", "statistics", "workbench", "config"],
     },
   ]
-  return {
+  return appendDchAdd01({
     rev: 1,
     tenants: { dc: seedDC(), jhs: seedJHS(), jn: seedJN(), seetime: seedSuper(customers) },
     currentTenantId: "dc",
@@ -1172,5 +1172,5 @@ export function buildInitialState(): V20State {
     appAccountId: "u-wanglei",
     appOpen: false,
     appFocusCaseId: null,
-  }
+  })
 }

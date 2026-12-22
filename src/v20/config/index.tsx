@@ -1307,31 +1307,51 @@ function fmtRoleMenuTag(r: RoleDef, m: MenuId, strictVoidOn = true): { text: str
   return { text: base }
 }
 
-function appModeSummary(mods?: AppModuleId[]): { badge: React.ReactNode; desc: string } {
-  const list = mods && mods.length > 0 ? mods : ["app_home", "app_warn", "app_chat", "app_stats"]
-  const hasTask = list.includes("app_task") || list.includes("app_overview")
-  const hasSitu = list.some((m) => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
-  if (hasTask && !hasSitu) {
+const APP_FIXED_5TAB: AppModuleId[] = ["app_home", "app_warn", "app_chat", "app_stats"]
+const APP_FIXED_3TAB: AppModuleId[] = ["app_overview", "app_task"]
+
+function detectAppMode(mods?: AppModuleId[]): "none" | "5tab" | "3tab" {
+  if (!mods || mods.length === 0) return "none"
+  const hasSitu = mods.some((m) => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
+  if (hasSitu) return "5tab"
+  if (mods.includes("app_overview") || mods.includes("app_task")) return "3tab"
+  return "none"
+}
+
+function appModeSummary(mods?: AppModuleId[], acts?: ActionCode[]): { badge: React.ReactNode; desc: string } {
+  const mode = detectAppMode(mods)
+  const list = acts ?? []
+  if (mode === "none") {
     return {
-      badge: chipOf("底栏：概览 | 任务 | 我的", "#0B9289", "rgba(36,214,210,0.14)"),
-      desc: "一线作业工作台（概览 + 任务 + 我的）",
+      badge: chipOf("App：未开通", "var(--muted-foreground)", "var(--control-bg)"),
+      desc: "纯 Web 角色（未开通移动端）",
     }
   }
-  if (hasTask && hasSitu) {
+  if (mode === "3tab") {
+    const caps: string[] = []
+    if (list.includes("app:report")) caps.push("上报")
+    if (list.includes("dispose:execute") || list.includes("app:dispose_supplement") || list.includes("app:dispose_void_apply")) caps.push("处置")
+    if (list.includes("verify:field_feedback")) caps.push("外场核查")
+    const capText = caps.length > 0 ? `（${caps.join(" / ")}）` : ""
     return {
-      badge: chipOf("底栏：5 Tab + 首页任务入口", "var(--purple)", "rgba(117,104,216,0.13)"),
-      desc: "保留态势 5 Tab，并在首页透出任务/上报直达入口",
+      badge: chipOf(`3 Tab 作业版${capText}`, "#0B9289", "rgba(36,214,210,0.14)"),
+      desc: "固定底栏：概览 / 任务 / 我的",
     }
   }
+  const caps: string[] = []
+  if (list.includes("app:event_view")) caps.push("查看")
+  if (list.includes("app:warn_dispatch")) caps.push("派发")
+  if (list.includes("dispose:execute") || list.includes("app:dispose_supplement") || list.includes("app:dispose_void_apply")) caps.push("处置")
+  const capText = caps.length > 0 ? `（${caps.join(" / ")}）` : ""
   return {
-    badge: chipOf("底栏：首页 | 预警 | Chat | 统计 | 我的", "var(--primary)", "rgba(50,109,255,0.12)"),
-    desc: "标准态势浏览导航",
+    badge: chipOf(`5 Tab 态势版${capText}`, "var(--primary)", "rgba(50,109,255,0.12)"),
+    desc: "固定底栏：首页 / 预警 / Chat✦ / 统计 / 我的",
   }
 }
 
 function InheritedRolePreview({ role }: { role?: RoleDef }) {
   if (!role) return null
-  const appInfo = appModeSummary(role.appModules)
+  const appInfo = appModeSummary(role.appModules, role.actions)
   const actDefs = ACTION_DEFS.filter((a) => role.actions.includes(a.code))
   return (
     <div
@@ -1792,33 +1812,33 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   }
 
   const APP_DISPOSE_CODES: ActionCode[] = ["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply"]
-  const APP_FIELD_VERIFY_CODES: ActionCode[] = ["verify:field_feedback"]
-  const APP_MGR_AUDIT_CODES: ActionCode[] = ["app:verify_self_check", "app:verify_apply_close", "app:verify_local_close"]
+  const APP_5TAB_ONLY_CODES: ActionCode[] = ["app:event_view", "app:warn_dispatch"]
+  const APP_3TAB_ONLY_CODES: ActionCode[] = ["app:report", "verify:field_feedback"]
 
+  const appMode = detectAppMode(appModules)
+  const hasAppEventView = actions.includes("app:event_view")
+  const hasAppWarnDispatch = actions.includes("app:warn_dispatch")
   const hasAppReport = actions.includes("app:report")
   const hasAppDispose = APP_DISPOSE_CODES.some((c) => actions.includes(c))
   const hasAppFieldVerify = actions.includes("verify:field_feedback")
-  const hasAppMgrAudit = APP_MGR_AUDIT_CODES.some((c) => actions.includes(c))
 
-  const toggleAppMod = (k: AppModuleId) => {
-    setAppModules((prev) => {
-      const exists = prev.includes(k)
-      const next = exists ? prev.filter((x) => x !== k) : [...prev, k]
-      if (next.length === 0) return [k]
-      if (exists) {
-        if (k === "app_warn") {
-          setActions((p) => removeCodes(p, ["app:warn_dispatch"]))
-        }
-        if (k === "app_task") {
-          setActions((p) => removeCodes(p, ["app:report", ...APP_DISPOSE_CODES, ...APP_FIELD_VERIFY_CODES, ...APP_MGR_AUDIT_CODES]))
-        }
-      }
-      return next
-    })
-  }
-
-  const ensureAppTaskOn = () => {
-    setAppModules((prev) => (prev.includes("app_task") ? prev : [...prev, "app_task"]))
+  const switchAppMode = (nextMode: "none" | "5tab" | "3tab") => {
+    setErr("")
+    if (nextMode === "none") {
+      setAppModules([])
+      setActions((p) => removeCodes(p, [...APP_5TAB_ONLY_CODES, ...APP_3TAB_ONLY_CODES, ...APP_DISPOSE_CODES]))
+      return
+    }
+    if (nextMode === "5tab") {
+      setAppModules([...APP_FIXED_5TAB])
+      setActions((p) => {
+        const cleaned = removeCodes(p, APP_3TAB_ONLY_CODES)
+        return cleaned.includes("app:event_view") ? cleaned : [...cleaned, "app:event_view"]
+      })
+      return
+    }
+    setAppModules([...APP_FIXED_3TAB])
+    setActions((p) => removeCodes(p, APP_5TAB_ONLY_CODES))
   }
 
   // 一键常用角色预设模板（按当前租户已启用流程自动裁剪）
@@ -1833,15 +1853,15 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       setLiveTabs(keepTabs(["recognition", "accept"]))
       setStatTabs([])
       setConfigPages([])
-      setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])
-      setActions(keepActs(["clue:audit", "accept:dispatch", "accept:void_apply"]))
+      setAppModules([...APP_FIXED_5TAB])
+      setActions(keepActs(["clue:audit", "accept:dispatch", "accept:void_apply", "app:event_view"]))
     } else if (key === "street_mgr") {
       if (!name.trim()) setName(`${t.meta.unitTerm ?? "街道"}主管`)
       setMenus(keepMenus(["realtime", "archive", "statistics"]))
       setLiveTabs(keepTabs(["dispose", "verify"]))
       setStatTabs(STAT_TABS.map((x) => x.k))
       setConfigPages([])
-      setAppModules(["app_home", "app_warn", "app_chat", "app_stats", "app_task"])
+      setAppModules([...APP_FIXED_5TAB])
       setActions(
         keepActs([
           "dispose:return_accept",
@@ -1851,10 +1871,8 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           "verify:apply_close",
           "verify:supplement",
           "verify:local_close",
+          "app:event_view",
           "app:warn_dispatch",
-          "app:verify_self_check",
-          "app:verify_apply_close",
-          "app:verify_local_close",
         ]),
       )
     } else if (key === "worker") {
@@ -1863,7 +1881,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       setLiveTabs([])
       setStatTabs([])
       setConfigPages([])
-      setAppModules(["app_overview", "app_task"])
+      setAppModules([...APP_FIXED_3TAB])
       setActions(keepActs(["dispose:execute", "app:dispose_supplement", "app:dispose_void_apply"]))
     } else if (key === "field") {
       if (!name.trim()) setName("外场监督员")
@@ -1871,7 +1889,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       setLiveTabs([])
       setStatTabs([])
       setConfigPages([])
-      setAppModules(["app_overview", "app_task"])
+      setAppModules([...APP_FIXED_3TAB])
       setActions(keepActs(["app:report", "verify:field_feedback"]))
     } else if (key === "final_verify") {
       if (!name.trim()) setName("中心终审员")
@@ -1879,16 +1897,16 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       setLiveTabs(keepTabs(["verify", "voidreview"]))
       setStatTabs([])
       setConfigPages([])
-      setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])
-      setActions(keepActs(["verify:approve_close", "verify:approve_void"]))
+      setAppModules([...APP_FIXED_5TAB])
+      setActions(keepActs(["verify:approve_close", "verify:approve_void", "app:event_view"]))
     } else if (key === "leader") {
       if (!name.trim()) setName("领导/只读督导")
       setMenus(keepMenus(["dashboard", "realtime", "archive", "statistics", "workspace"]))
       setLiveTabs(availLiveTabs.map((x) => x.k))
       setStatTabs(STAT_TABS.map((x) => x.k))
       setConfigPages([])
-      setAppModules(["app_home", "app_warn", "app_chat", "app_stats"])
-      setActions([])
+      setAppModules([...APP_FIXED_5TAB])
+      setActions(keepActs(["app:event_view"]))
     }
   }
 
@@ -1897,9 +1915,14 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
       setErr("请填写角色名称")
       return
     }
+    if (appMode === "3tab" && !hasAppReport && !hasAppDispose && !hasAppFieldVerify) {
+      setErr("3 Tab 一线作业版请至少勾选 1 项作业权限（事件上报 / 事件处置 / 外场核查）")
+      return
+    }
     const finalLive = menus.includes("realtime") ? (liveTabs.length > 0 ? liveTabs : [availLiveTabs[0]?.k ?? "accept"]) : []
     const finalStat = menus.includes("statistics") ? (statTabs.length > 0 ? statTabs : STAT_TABS.map((x) => x.k)) : []
     const finalCfg = menus.includes("config") ? (configPages.length > 0 ? configPages : CFG_SUB_PAGES.map((x) => x.k)) : []
+    const finalAppMods = appMode === "5tab" ? [...APP_FIXED_5TAB] : appMode === "3tab" ? [...APP_FIXED_3TAB] : []
     act.editConfig((tt) => {
       if (editing) {
         const r = tt.roles.find((x) => x.id === editing.id)
@@ -1910,7 +1933,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           r.liveTabs = finalLive
           r.statTabs = finalStat
           r.configPages = finalCfg
-          r.appModules = appModules
+          r.appModules = finalAppMods
           r.actions = actions
         }
       } else {
@@ -1921,7 +1944,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           menus,
           liveTabs: finalLive,
           statTabs: finalStat,
-          appModules,
+          appModules: finalAppMods,
           configPages: finalCfg,
           actions,
         })
@@ -1930,26 +1953,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
     onClose()
   }
 
-  const appPreview = appModeSummary(appModules)
-  const hasAppOverview = appModules.includes("app_overview")
-  const hasAppTask = appModules.includes("app_task")
-  const hasAppWarn = appModules.includes("app_warn")
-  const hasAppSitu = appModules.some((m) => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
-  const isWorker3Tab = (hasAppTask || hasAppOverview) && !hasAppSitu
-
-  const phoneBottomTabs = isWorker3Tab
-    ? [
-        { k: "ov", label: "概览", icon: "◫", active: hasAppOverview || hasAppTask },
-        { k: "tk", label: "任务", icon: "✓", active: hasAppTask },
-        { k: "me", label: "我的", icon: "●", active: true },
-      ]
-    : [
-        { k: "app_home", label: "首页", icon: "⌂", active: appModules.includes("app_home") },
-        { k: "app_warn", label: "预警", icon: "⚡", active: appModules.includes("app_warn") },
-        { k: "app_chat", label: "Chat✦", icon: "✦", active: appModules.includes("app_chat") },
-        { k: "app_stats", label: "统计", icon: "▤", active: appModules.includes("app_stats") },
-        { k: "me", label: "我的", icon: "●", active: true },
-      ]
+  const appPreview = appModeSummary(appModules, actions)
 
   const sectionCard: React.CSSProperties = {
     border: "1px solid var(--border)",
@@ -2444,7 +2448,7 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                                         )}
                                         {visibleSet.has("verify:local_close") && (
                                           <label
-                                            title={hasFieldReport ? "已勾选现场核查上报，不可兼任确认属地闭环" : "小循环确认属地闭环 / 退回重做（Web + App 双端生效）"}
+                                            title={hasFieldReport ? "已勾选外场核查上报，不可兼任确认属地闭环" : "快速办理确认属地闭环 / 退回重做（仅 Web 端生效）"}
                                             style={{
                                               display: "inline-flex",
                                               alignItems: "center",
@@ -2599,424 +2603,433 @@ function RoleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
               </div>
             </div>
 
-            {/* 分区 3：治理 App 端功能与操作权限（与 Web 端同构的全宽两级菜单-权限树） */}
+            {/* 分区 3：治理 App 端配置（总开关 + 2 套固定独立导航形态二选一 + 形态专属扩展权限） */}
             <div style={sectionCard}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
                 <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
                   <span style={{ width: 4, height: 14, borderRadius: 2, backgroundColor: "#0B9289" }} />
-                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>3. 治理 App 端功能与操作权限</span>
+                  <span style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--foreground)" }}>3. 治理 App 端配置</span>
                   {platformBadge("App")}
+                  {appPreview.badge}
                 </div>
-                {appPreview.badge}
-              </div>
-
-              {/* 顶部一行：App 底部导航实时预览条（与 Web 顶栏预览同源，不挤占下方空间） */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                  padding: "6px 10px",
-                  borderRadius: "8px",
-                  backgroundColor: "var(--card)",
-                  border: "1px solid var(--border)",
-                  flexWrap: "wrap",
-                }}
-              >
-                <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", marginRight: "3px" }}>
-                    底栏预览：
-                  </span>
-                  {phoneBottomTabs.map((tb) => (
-                    <span
-                      key={tb.k}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "3px",
-                        padding: "2px 8px",
-                        borderRadius: "6px",
-                        fontSize: "11px",
-                        fontWeight: tb.active ? 700 : 500,
-                        border: tb.active ? "1px solid rgba(11,146,137,0.38)" : "1px dashed var(--border-strong)",
-                        backgroundColor: tb.active ? "rgba(36,214,210,0.12)" : "transparent",
-                        color: tb.active ? "#0B9289" : "var(--muted-foreground)",
-                        opacity: tb.active ? 1 : 0.5,
-                      }}
-                    >
-                      <span>{tb.icon}</span>
-                      <span>{tb.label}</span>
-                    </span>
-                  ))}
-                </div>
-                {(hasAppReport || (hasAppTask && hasAppSitu)) && (
-                  <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--primary)" }}>
-                    {hasAppReport ? "含「快速上报」入口" : "首页含「任务」直达入口"}
-                  </span>
-                )}
-              </div>
-
-              {/* 全宽两级菜单-权限合一树 */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                {/* 态势查看类：态势首页 / 预警中心 / Chat / 统计 */}
-                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", paddingLeft: "2px" }}>
-                  态势与辅助菜单（无办案权限角色默认拥有）
-                </div>
-                {(["app_home", "app_warn", "app_chat", "app_stats"] as AppModuleId[]).map((mk) => {
-                  const m = APP_MODULES.find((x) => x.k === mk)!
-                  const on = appModules.includes(mk)
-                  const isWarn = mk === "app_warn"
-                  return (
-                    <div
-                      key={mk}
-                      style={{
-                        borderRadius: "8px",
-                        border: on ? "1px solid rgba(11,146,137,0.35)" : "1px solid var(--border)",
-                        backgroundColor: on ? "rgba(36,214,210,0.04)" : "var(--card)",
-                        padding: "7px 10px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: on ? 700 : 500, color: on ? "#0B9289" : "var(--foreground)" }}>
-                        <input type="checkbox" checked={on} onChange={() => toggleAppMod(mk)} style={{ margin: 0 }} />
-                        <span>{m.label}</span>
-                      </label>
-
-                      {isWarn && on ? (
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: "2px", padding: "2px", borderRadius: "6px", backgroundColor: "var(--control-bg)", border: "1px solid var(--border)" }}>
-                          <button
-                            type="button"
-                            style={segBtn(!actions.includes("app:warn_dispatch"), "view")}
-                            onClick={() => setActions((p) => removeCodes(p, ["app:warn_dispatch"]))}
-                          >
-                            仅浏览
-                          </button>
-                          <button
-                            type="button"
-                            style={segBtn(actions.includes("app:warn_dispatch"), "edit")}
-                            onClick={() => setActions((p) => addCodes(p, ["app:warn_dispatch"]))}
-                          >
-                            派发处置
-                          </button>
-                        </div>
-                      ) : (
-                        <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                          {on ? "已开放访问" : "未开放"}
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
-
-                {/* 作业执行类：概览 + 任务（二级子功能：事件上报 / 事件处置 / 事件核查） */}
-                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted-foreground)", paddingLeft: "2px", marginTop: "4px" }}>
-                  一线作业与移动核查菜单（处置与核查互斥，且与 Web 独立开关）
-                </div>
-
-                {/* 概览 */}
-                <div
+                <label
                   style={{
-                    borderRadius: "8px",
-                    border: hasAppOverview ? "1px solid rgba(11,146,137,0.35)" : "1px solid var(--border)",
-                    backgroundColor: hasAppOverview ? "rgba(36,214,210,0.04)" : "var(--card)",
-                    padding: "7px 10px",
-                    display: "flex",
+                    display: "inline-flex",
                     alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
+                    gap: "6px",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    color: appMode !== "none" ? "#0B9289" : "var(--muted-foreground)",
+                    cursor: "pointer",
                   }}
                 >
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: hasAppOverview ? 700 : 500, color: hasAppOverview ? "#0B9289" : "var(--foreground)" }}>
-                    <input type="checkbox" checked={hasAppOverview} onChange={() => toggleAppMod("app_overview")} style={{ margin: 0 }} />
-                    <span>概览</span>
-                  </label>
-                  <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                    {hasAppOverview ? (hasAppReport ? "个人工作台 · 含快速上报入口" : "个人待办/已办工作台") : "未开放"}
-                  </span>
-                </div>
+                  <input
+                    type="checkbox"
+                    checked={appMode !== "none"}
+                    onChange={(e) => switchAppMode(e.target.checked ? "5tab" : "none")}
+                    style={{ margin: 0 }}
+                  />
+                  <span>{appMode !== "none" ? "已开通 App 端" : "未开通 App 端"}</span>
+                </label>
+              </div>
 
-                {/* 任务（展开二级子功能：事件上报 / 事件处置 / 事件核查） */}
+              {appMode === "none" ? (
                 <div
                   style={{
+                    padding: "12px",
                     borderRadius: "8px",
-                    border: hasAppTask ? "1px solid rgba(11,146,137,0.38)" : "1px solid var(--border)",
-                    backgroundColor: hasAppTask ? "rgba(36,214,210,0.04)" : "var(--card)",
-                    padding: "8px 10px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "7px",
+                    border: "1px dashed var(--border-strong)",
+                    backgroundColor: "var(--card)",
+                    fontSize: "12px",
+                    color: "var(--muted-foreground)",
+                    textAlign: "center",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: "7px", cursor: "pointer", fontSize: "12.5px", fontWeight: hasAppTask ? 700 : 500, color: hasAppTask ? "#0B9289" : "var(--foreground)" }}>
-                      <input type="checkbox" checked={hasAppTask} onChange={() => toggleAppMod("app_task")} style={{ margin: 0 }} />
-                      <span>任务</span>
-                    </label>
-                    <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
-                      事件上报 / 事件处置 / 事件核查 / 事件审核
-                    </span>
-                  </div>
-
-                  {/* 任务二级子功能树 */}
-                  <div
-                    style={{
-                      marginLeft: "8px",
-                      paddingLeft: "10px",
-                      borderLeft: hasAppTask ? "2px solid rgba(11,146,137,0.38)" : "2px solid var(--border)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "6px",
-                    }}
-                  >
-                    {/* 二级 1：事件上报 */}
-                    <div
-                      style={{
-                        borderRadius: "7px",
-                        border: hasAppReport ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
-                        backgroundColor: hasAppReport ? "var(--card)" : "var(--control-bg)",
-                        padding: "6px 10px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "12px", fontWeight: hasAppReport ? 700 : 500, color: hasAppReport ? "var(--foreground)" : "var(--muted-foreground)" }}>
-                        <input
-                          type="checkbox"
-                          checked={hasAppReport}
-                          onChange={() => {
-                            if (hasAppReport) {
-                              setActions((p) => removeCodes(p, ["app:report"]))
-                            } else {
-                              ensureAppTaskOn()
-                              setActions((p) => addCodes(p, ["app:report"]))
-                            }
-                          }}
-                          style={{ margin: 0 }}
-                        />
-                        <span>事件上报</span>
-                      </label>
-                      <span style={{ fontSize: "11px", color: hasAppReport ? "#0B9289" : "var(--muted-foreground)" }}>
-                        {hasAppReport ? "✓ 快速上报 + 我的上报（概览/首页露出入口）" : "监督员巡查拍照上报"}
-                      </span>
-                    </div>
-
-                    {/* 二级 2：事件处置（与事件核查、事件审核强互斥） */}
-                    {(() => {
-                      const disposeDisabled = hasAppFieldVerify || hasAppMgrAudit
+                  当前角色仅使用 Web 端；勾选右上角「已开通 App 端」即可选择 5 Tab 或 3 Tab 导航形态。
+                </div>
+              ) : (
+                <>
+                  {/* 第一步：2 套独立导航形态互斥单选卡 */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                    {[
+                      {
+                        k: "5tab" as const,
+                        title: "5 Tab · 态势管理版",
+                        accent: "var(--primary)",
+                        bg: "rgba(50,109,255,0.06)",
+                        border: "rgba(50,109,255,0.45)",
+                        tabs: ["⌂ 首页", "⚡ 预警", "✦ Chat", "▤ 统计", "● 我的"],
+                        hint: "适用于领导、调度与单位管理人员",
+                      },
+                      {
+                        k: "3tab" as const,
+                        title: "3 Tab · 一线作业版",
+                        accent: "#0B9289",
+                        bg: "rgba(36,214,210,0.07)",
+                        border: "rgba(11,146,137,0.45)",
+                        tabs: ["◫ 概览", "✓ 任务", "● 我的"],
+                        hint: "适用于一线处置员、外场监督员",
+                      },
+                    ].map((opt) => {
+                      const active = appMode === opt.k
                       return (
-                        <div
-                          title={disposeDisabled ? "已勾选核查或审核权限，处置与核查/审核互斥，不可同角色兼任" : undefined}
+                        <button
+                          key={opt.k}
+                          type="button"
+                          onClick={() => switchAppMode(opt.k)}
                           style={{
-                            borderRadius: "7px",
-                            border: hasAppDispose ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
-                            backgroundColor: hasAppDispose ? "var(--card)" : "var(--control-bg)",
-                            padding: "6px 10px",
+                            textAlign: "left",
+                            padding: "10px 12px",
+                            borderRadius: "9px",
+                            cursor: "pointer",
+                            border: active ? `1.5px solid ${opt.border}` : "1px solid var(--border)",
+                            backgroundColor: active ? opt.bg : "var(--card)",
                             display: "flex",
                             flexDirection: "column",
                             gap: "6px",
-                            opacity: disposeDisabled ? 0.48 : 1,
+                            transition: "all 120ms ease",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px", fontWeight: 800, color: active ? opt.accent : "var(--foreground)" }}>
+                              <span
+                                style={{
+                                  width: 14,
+                                  height: 14,
+                                  borderRadius: "50%",
+                                  border: `1.5px solid ${active ? opt.accent : "var(--border-strong)"}`,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {active && <span style={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: opt.accent }} />}
+                              </span>
+                              {opt.title}
+                            </span>
+                            <span style={{ fontSize: "10.5px", color: "var(--muted-foreground)" }}>固定底栏</span>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                            {opt.tabs.map((lb) => (
+                              <span
+                                key={lb}
+                                style={{
+                                  fontSize: "10.5px",
+                                  padding: "2px 6px",
+                                  borderRadius: "5px",
+                                  fontWeight: active ? 700 : 500,
+                                  backgroundColor: active ? "var(--card)" : "var(--control-bg)",
+                                  border: active ? `1px solid ${opt.border}` : "1px solid var(--border)",
+                                  color: active ? opt.accent : "var(--muted-foreground)",
+                                }}
+                              >
+                                {lb}
+                              </span>
+                            ))}
+                          </div>
+                          <div style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>{opt.hint}</div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* 第二步：当前形态扩展权限 */}
+                  <div
+                    style={{
+                      borderRadius: "8px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--card)",
+                      padding: "10px 12px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "7px",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <span style={{ fontSize: "11.5px", fontWeight: 800, color: "var(--foreground)" }}>
+                        {appMode === "5tab" ? "5 Tab 形态扩展权限（可选补充）" : "3 Tab 形态作业权限（独立开关，至少选 1 项）"}
+                      </span>
+                      <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>
+                        {appMode === "5tab" ? "事件查看 / 事件派发 / 事件处置" : "事件上报 / 事件处置 / 外场核查"}
+                      </span>
+                    </div>
+
+                    {appMode === "5tab" ? (
+                      <>
+                        {/* 5 Tab - 1：事件查看 */}
+                        <div
+                          style={{
+                            borderRadius: "7px",
+                            border: hasAppEventView ? "1px solid rgba(50,109,255,0.34)" : "1px solid var(--border)",
+                            backgroundColor: hasAppEventView ? "rgba(50,109,255,0.04)" : "var(--control-bg)",
+                            padding: "7px 10px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "8px",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "12px", fontWeight: hasAppEventView ? 700 : 500, color: hasAppEventView ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                            <input
+                              type="checkbox"
+                              checked={hasAppEventView}
+                              onChange={() => {
+                                if (hasAppEventView) {
+                                  setActions((p) => removeCodes(p, ["app:event_view", "app:warn_dispatch"]))
+                                } else {
+                                  setActions((p) => addCodes(p, ["app:event_view"]))
+                                }
+                              }}
+                              style={{ margin: 0 }}
+                            />
+                            <span>事件查看</span>
+                          </label>
+                          <span style={{ fontSize: "11px", color: hasAppEventView ? "var(--primary)" : "var(--muted-foreground)" }}>
+                            {hasAppEventView ? "✓ 在预警与事件详情查看流转进展与现场影像" : "仅查看态势汇总，不可点开事件明细"}
+                          </span>
+                        </div>
+
+                        {/* 5 Tab - 2：事件派发 */}
+                        <div
+                          style={{
+                            borderRadius: "7px",
+                            border: hasAppWarnDispatch ? "1px solid rgba(50,109,255,0.34)" : "1px solid var(--border)",
+                            backgroundColor: hasAppWarnDispatch ? "rgba(50,109,255,0.04)" : "var(--control-bg)",
+                            padding: "7px 10px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "8px",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "12px", fontWeight: hasAppWarnDispatch ? 700 : 500, color: hasAppWarnDispatch ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                            <input
+                              type="checkbox"
+                              checked={hasAppWarnDispatch}
+                              onChange={() => {
+                                if (hasAppWarnDispatch) {
+                                  setActions((p) => removeCodes(p, ["app:warn_dispatch"]))
+                                } else {
+                                  setActions((p) => addCodes(p, ["app:event_view", "app:warn_dispatch"]))
+                                }
+                              }}
+                              style={{ margin: 0 }}
+                            />
+                            <span>事件派发</span>
+                          </label>
+                          <span style={{ fontSize: "11px", color: hasAppWarnDispatch ? "var(--primary)" : "var(--muted-foreground)" }}>
+                            {hasAppWarnDispatch ? "✓ 预警详情支持掌上派发至责任单位/经办人" : "勾选时自动联动开通「事件查看」"}
+                          </span>
+                        </div>
+
+                        {/* 5 Tab - 3：事件处置 */}
+                        <div
+                          style={{
+                            borderRadius: "7px",
+                            border: hasAppDispose ? "1px solid rgba(50,109,255,0.34)" : "1px solid var(--border)",
+                            backgroundColor: hasAppDispose ? "rgba(50,109,255,0.04)" : "var(--control-bg)",
+                            padding: "7px 10px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
                           }}
                         >
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: disposeDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppDispose ? 700 : 500, color: hasAppDispose ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "12px", fontWeight: hasAppDispose ? 700 : 500, color: hasAppDispose ? "var(--foreground)" : "var(--muted-foreground)" }}>
                               <input
                                 type="checkbox"
                                 checked={hasAppDispose}
-                                disabled={disposeDisabled}
                                 onChange={() => {
-                                  if (disposeDisabled) return
                                   if (hasAppDispose) {
                                     setActions((p) => removeCodes(p, APP_DISPOSE_CODES))
                                   } else {
-                                    ensureAppTaskOn()
-                                    setActions((p) => addCodes(p, APP_DISPOSE_CODES))
+                                    const defaults = APP_DISPOSE_CODES.filter((c) => visibleSet.has(c))
+                                    setActions((p) => addCodes(p, ["app:event_view", ...defaults]))
                                   }
                                 }}
                                 style={{ margin: 0 }}
                               />
                               <span>事件处置</span>
                             </label>
-                            <span style={{ fontSize: "11px", color: disposeDisabled ? "var(--amber)" : "var(--muted-foreground)" }}>
-                              {disposeDisabled ? "与核查 / 审核互斥" : "一线处置员执行权限"}
+                            <span style={{ fontSize: "11px", color: hasAppDispose ? "var(--primary)" : "var(--muted-foreground)" }}>
+                              {hasAppDispose ? "✓ 预警/详情页可直接认领并提交处置反馈" : "允许管理者在移动端直接参与现场处置"}
                             </span>
                           </div>
 
                           {hasAppDispose && (
                             <div style={{ paddingTop: "5px", borderTop: "1px dashed var(--border)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
                               <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
-                                <input
-                                  type="checkbox"
-                                  checked={actions.includes("dispose:execute")}
-                                  onChange={() => toggleSingleAction("dispose:execute")}
-                                  style={{ margin: 0 }}
-                                />
+                                <input type="checkbox" checked={actions.includes("dispose:execute")} onChange={() => toggleSingleAction("dispose:execute")} style={{ margin: 0 }} />
                                 <span>提交处置反馈</span>
                               </label>
                               {visibleSet.has("app:dispose_supplement") && (
                                 <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={actions.includes("app:dispose_supplement")}
-                                    onChange={() => toggleSingleAction("app:dispose_supplement")}
-                                    style={{ margin: 0 }}
-                                  />
+                                  <input type="checkbox" checked={actions.includes("app:dispose_supplement")} onChange={() => toggleSingleAction("app:dispose_supplement")} style={{ margin: 0 }} />
                                   <span>提交补齐材料</span>
                                 </label>
                               )}
                               {visibleSet.has("app:dispose_void_apply") && (
                                 <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={actions.includes("app:dispose_void_apply")}
-                                    onChange={() => toggleSingleAction("app:dispose_void_apply")}
-                                    style={{ margin: 0 }}
-                                  />
+                                  <input type="checkbox" checked={actions.includes("app:dispose_void_apply")} onChange={() => toggleSingleAction("app:dispose_void_apply")} style={{ margin: 0 }} />
                                   <span>申请作废</span>
                                 </label>
                               )}
                             </div>
                           )}
                         </div>
-                      )
-                    })()}
-
-                    {/* 二级 3：事件核查（专指监督员外场实勘核查上报，与事件处置、终审/主管审核互斥） */}
-                    {visibleSet.has("verify:field_feedback") && (() => {
-                      const fieldDisabled = hasAppDispose || hasFinalClose
-                      return (
+                      </>
+                    ) : (
+                      <>
+                        {/* 3 Tab - 1：事件上报 */}
                         <div
-                          title={fieldDisabled ? "已勾选处置或审核/终审权限，不可兼任监督员外场核查" : "监督员对指定事件执行外场实勘并提交现场核查上报"}
                           style={{
                             borderRadius: "7px",
-                            border: hasAppFieldVerify ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
-                            backgroundColor: hasAppFieldVerify ? "var(--card)" : "var(--control-bg)",
-                            padding: "6px 10px",
+                            border: hasAppReport ? "1px solid rgba(11,146,137,0.34)" : "1px solid var(--border)",
+                            backgroundColor: hasAppReport ? "rgba(36,214,210,0.05)" : "var(--control-bg)",
+                            padding: "7px 10px",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "space-between",
                             gap: "8px",
                             flexWrap: "wrap",
-                            opacity: fieldDisabled ? 0.48 : 1,
                           }}
                         >
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: fieldDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppFieldVerify ? 700 : 500, color: hasAppFieldVerify ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "12px", fontWeight: hasAppReport ? 700 : 500, color: hasAppReport ? "var(--foreground)" : "var(--muted-foreground)" }}>
                             <input
                               type="checkbox"
-                              checked={hasAppFieldVerify}
-                              disabled={fieldDisabled}
+                              checked={hasAppReport}
                               onChange={() => {
-                                if (fieldDisabled) return
-                                if (hasAppFieldVerify) {
-                                  setActions((p) => removeCodes(p, ["verify:field_feedback"]))
-                                } else {
-                                  ensureAppTaskOn()
-                                  setActions((p) => addCodes(p, ["verify:field_feedback"]))
-                                }
+                                setErr("")
+                                if (hasAppReport) setActions((p) => removeCodes(p, ["app:report"]))
+                                else setActions((p) => addCodes(p, ["app:report"]))
                               }}
                               style={{ margin: 0 }}
                             />
-                            <span>事件核查</span>
+                            <span>事件上报</span>
                           </label>
-                          <span style={{ fontSize: "11px", color: fieldDisabled ? "var(--amber)" : hasAppFieldVerify ? "#0B9289" : "var(--muted-foreground)" }}>
-                            {fieldDisabled ? "与处置 / 审核互斥" : hasAppFieldVerify ? "✓ 监督员外场核查 · 现场核查上报" : "监督员外场实勘核查"}
+                          <span style={{ fontSize: "11px", color: hasAppReport ? "#0B9289" : "var(--muted-foreground)" }}>
+                            {hasAppReport ? "✓ 概览页露出「快速上报」+ 我的上报进度" : "独立开关，开启后支持巡查拍照上报"}
                           </span>
                         </div>
-                      )
-                    })()}
 
-                    {/* 二级 4：事件审核（街道/部门主管移动审核一线处置结果，独立开关与 Web 解耦） */}
-                    {(visibleSet.has("app:verify_self_check") || visibleSet.has("app:verify_apply_close") || visibleSet.has("app:verify_local_close")) && (() => {
-                      const auditDisabled = hasAppDispose || hasFieldReport
-                      return (
-                        <div
-                          title={auditDisabled ? "已勾选事件处置或外场事件核查，不可兼任主管审核" : undefined}
-                          style={{
-                            borderRadius: "7px",
-                            border: hasAppMgrAudit ? "1px solid rgba(11,146,137,0.32)" : "1px solid var(--border)",
-                            backgroundColor: hasAppMgrAudit ? "var(--card)" : "var(--control-bg)",
-                            padding: "6px 10px",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "6px",
-                            opacity: auditDisabled ? 0.48 : 1,
-                          }}
-                        >
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: auditDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppMgrAudit ? 700 : 500, color: hasAppMgrAudit ? "var(--foreground)" : "var(--muted-foreground)" }}>
-                              <input
-                                type="checkbox"
-                                checked={hasAppMgrAudit}
-                                disabled={auditDisabled}
-                                onChange={() => {
-                                  if (auditDisabled) return
-                                  if (hasAppMgrAudit) {
-                                    setActions((p) => removeCodes(p, APP_MGR_AUDIT_CODES))
-                                  } else {
-                                    ensureAppTaskOn()
-                                    const defaults = APP_MGR_AUDIT_CODES.filter((c) => visibleSet.has(c))
-                                    setActions((p) => addCodes(p, defaults))
-                                  }
-                                }}
-                                style={{ margin: 0 }}
-                              />
-                              <span>事件审核</span>
-                            </label>
-                            <span style={{ fontSize: "11px", color: auditDisabled ? "var(--amber)" : "var(--muted-foreground)" }}>
-                              {auditDisabled ? "与处置 / 外场核查互斥" : "主管移动审核 · 与 Web 独立开关"}
-                            </span>
-                          </div>
+                        {/* 3 Tab - 2：事件处置（与外场核查互斥） */}
+                        {(() => {
+                          const disposeDisabled = hasAppFieldVerify
+                          return (
+                            <div
+                              title={disposeDisabled ? "已勾选外场核查，处置与外场核查互斥，不可同角色兼任" : undefined}
+                              style={{
+                                borderRadius: "7px",
+                                border: hasAppDispose ? "1px solid rgba(11,146,137,0.34)" : "1px solid var(--border)",
+                                backgroundColor: hasAppDispose ? "rgba(36,214,210,0.05)" : "var(--control-bg)",
+                                padding: "7px 10px",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "6px",
+                                opacity: disposeDisabled ? 0.48 : 1,
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: disposeDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppDispose ? 700 : 500, color: hasAppDispose ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={hasAppDispose}
+                                    disabled={disposeDisabled}
+                                    onChange={() => {
+                                      if (disposeDisabled) return
+                                      setErr("")
+                                      if (hasAppDispose) {
+                                        setActions((p) => removeCodes(p, APP_DISPOSE_CODES))
+                                      } else {
+                                        const defaults = APP_DISPOSE_CODES.filter((c) => visibleSet.has(c))
+                                        setActions((p) => addCodes(p, defaults))
+                                      }
+                                    }}
+                                    style={{ margin: 0 }}
+                                  />
+                                  <span>事件处置</span>
+                                </label>
+                                <span style={{ fontSize: "11px", color: disposeDisabled ? "var(--amber)" : "var(--muted-foreground)" }}>
+                                  {disposeDisabled ? "与外场核查互斥" : "一线处置员认领与现场反馈"}
+                                </span>
+                              </div>
 
-                          {hasAppMgrAudit && (
-                            <div style={{ paddingTop: "5px", borderTop: "1px dashed var(--border)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-                              {visibleSet.has("app:verify_self_check") && (
-                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={actions.includes("app:verify_self_check")}
-                                    onChange={() => toggleSingleAction("app:verify_self_check")}
-                                    style={{ margin: 0 }}
-                                  />
-                                  <span>自核通过 / 退回重做</span>
-                                </label>
-                              )}
-                              {visibleSet.has("app:verify_apply_close") && (
-                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={actions.includes("app:verify_apply_close")}
-                                    onChange={() => toggleSingleAction("app:verify_apply_close")}
-                                    style={{ margin: 0 }}
-                                  />
-                                  <span>提交结案申请</span>
-                                </label>
-                              )}
-                              {visibleSet.has("app:verify_local_close") && (
-                                <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={actions.includes("app:verify_local_close")}
-                                    onChange={() => toggleSingleAction("app:verify_local_close")}
-                                    style={{ margin: 0 }}
-                                  />
-                                  <span>确认闭环</span>
-                                </label>
+                              {hasAppDispose && (
+                                <div style={{ paddingTop: "5px", borderTop: "1px dashed var(--border)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                                  <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                    <input type="checkbox" checked={actions.includes("dispose:execute")} onChange={() => toggleSingleAction("dispose:execute")} style={{ margin: 0 }} />
+                                    <span>提交处置反馈</span>
+                                  </label>
+                                  {visibleSet.has("app:dispose_supplement") && (
+                                    <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                      <input type="checkbox" checked={actions.includes("app:dispose_supplement")} onChange={() => toggleSingleAction("app:dispose_supplement")} style={{ margin: 0 }} />
+                                      <span>提交补齐材料</span>
+                                    </label>
+                                  )}
+                                  {visibleSet.has("app:dispose_void_apply") && (
+                                    <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", fontWeight: 600, color: "var(--foreground)" }}>
+                                      <input type="checkbox" checked={actions.includes("app:dispose_void_apply")} onChange={() => toggleSingleAction("app:dispose_void_apply")} style={{ margin: 0 }} />
+                                      <span>申请作废</span>
+                                    </label>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          )}
-                        </div>
-                      )
-                    })()}
+                          )
+                        })()}
+
+                        {/* 3 Tab - 3：外场核查（与事件处置及 Web 端终审互斥） */}
+                        {visibleSet.has("verify:field_feedback") && (() => {
+                          const fieldDisabled = hasAppDispose || hasFinalClose
+                          return (
+                            <div
+                              title={fieldDisabled ? "已勾选事件处置或 Web 端审核/终审权限，不可兼任外场核查" : "监督员承接外场核查任务并拍照提交核查上报"}
+                              style={{
+                                borderRadius: "7px",
+                                border: hasAppFieldVerify ? "1px solid rgba(11,146,137,0.34)" : "1px solid var(--border)",
+                                backgroundColor: hasAppFieldVerify ? "rgba(36,214,210,0.05)" : "var(--control-bg)",
+                                padding: "7px 10px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "8px",
+                                flexWrap: "wrap",
+                                opacity: fieldDisabled ? 0.48 : 1,
+                              }}
+                            >
+                              <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", cursor: fieldDisabled ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: hasAppFieldVerify ? 700 : 500, color: hasAppFieldVerify ? "var(--foreground)" : "var(--muted-foreground)" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={hasAppFieldVerify}
+                                  disabled={fieldDisabled}
+                                  onChange={() => {
+                                    if (fieldDisabled) return
+                                    setErr("")
+                                    if (hasAppFieldVerify) setActions((p) => removeCodes(p, ["verify:field_feedback"]))
+                                    else setActions((p) => addCodes(p, ["verify:field_feedback"]))
+                                  }}
+                                  style={{ margin: 0 }}
+                                />
+                                <span>外场核查</span>
+                              </label>
+                              <span style={{ fontSize: "11px", color: fieldDisabled ? "var(--amber)" : hasAppFieldVerify ? "#0B9289" : "var(--muted-foreground)" }}>
+                                {fieldDisabled ? "与处置 / Web 审核互斥" : hasAppFieldVerify ? "✓ 承接外场核查任务并拍照上报" : "监督员外场实勘核查上报"}
+                              </span>
+                            </div>
+                          )
+                        })()}
+                      </>
+                    )}
+
+                    <div style={{ fontSize: "11px", color: "var(--muted-foreground)", paddingTop: "3px", borderTop: "1px dashed var(--border)" }}>
+                      说明：中心办理与快速办理的「事件审核（自核 / 申请结案 / 属地闭环）」已统一收口至 Web 端「AI 实时治理 → 待核查」，移动端不再提供审核操作。
+                    </div>
                   </div>
-                </div>
-              </div>
+                </>
+              )}
             </div>
           </FormStack>
         </div>
@@ -3074,7 +3087,7 @@ function RolePage({ goTo: _goTo }: { goTo: (k: string) => void }) {
             <tbody>
               {rows.map((r) => {
                 const ref = refCheck(t, "role", r.id)
-                const appInfo = appModeSummary(r.appModules)
+                const appInfo = appModeSummary(r.appModules, r.actions)
                 const actList = ACTION_DEFS.filter((a) => r.actions.includes(a.code))
                 return (
                   <tr key={r.id}>
@@ -4344,7 +4357,7 @@ function EventRuleDrawer({
                     checked={defaultPath === "小循环"}
                     onChange={() => setDefaultPath("小循环")}
                   />
-                  <span style={{ fontWeight: 700, color: "#0B9289" }}>允许快速直派</span>
+                  <span style={{ fontWeight: 700, color: "#0B9289" }}>允许快速办理</span>
                   <span style={{ fontSize: "11px", color: "var(--muted-foreground)" }}>（不满足快处范围时自动转中心）</span>
                 </label>
               </div>
@@ -4395,7 +4408,7 @@ function EventRuleDrawer({
                   }}
                 >
                   <span>
-                    {r.source} · {r.area} → <strong>{ruleOrgDisplay(t, r.org)}</strong>（{r.path === "小循环" ? "快速直派" : "中心受理"}）
+                    {r.source} · {r.area} → <strong>{ruleOrgDisplay(t, r.org)}</strong>（{r.path === "小循环" ? "快速办理" : "中心受理"}）
                   </span>
                   <button type="button" style={S.btnLink} onClick={() => setOpenExcRuleId(r.id)}>
                     编辑
@@ -4983,11 +4996,11 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
     "中心受理",
     ...(mainWf?.enableDutyReview ? ["值班长复核（按需）"] : []),
     "责任单位处置",
-    ...(mainWf?.enableFieldCheck ? ["外场外场核查（按需）"] : []),
+    ...(mainWf?.enableFieldCheck ? ["外场核查（按需）"] : []),
     ...(mainWf?.verifyLevel === "two_stage_strict" ? ["单位自审", "中心终审结案"] : ["中心直接审核结案"]),
   ].join(" → ")
 
-  const fastLabel = hasSubArea ? `${unitTerm}小循环` : "部门直派快处"
+  const fastLabel = hasSubArea ? `${unitTerm}快速办理` : "部门快速办理"
   const fastChain = fastWf?.enabled
     ? [
         "自动直派已开通责任单位",

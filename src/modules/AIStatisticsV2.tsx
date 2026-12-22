@@ -1488,7 +1488,7 @@ export default function AIStatisticsV2({
   const v20Ctx = useV20()
   const tier = spatialTierOf(v20Ctx.t?.meta)
   const unitTerm = v20Ctx.t?.meta.unitTerm ?? "街道"
-  const execUnitWord = tier === "grid" ? "网格" : tier === "flat" ? "承办部门" : "责任单位"
+  const execUnitWord = tier === "grid" ? "网格" : tier === "flat" ? "责任部门" : "责任单位"
   const allowedStatTabs = v20Ctx.myRole?.statTabs
   const visibleCats = useMemo(
     () =>
@@ -2776,7 +2776,7 @@ export default function AIStatisticsV2({
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                   <div>
                     {tier === "flat" && v.effectiveGran === "street"
-                      ? "按发现时间计 · 已分派承办部门口径（未分派待立案事件不漏计入发现总量，切至「按采集相机」可看全量点位）"
+                      ? "按发现时间计 · 已分派责任部门口径（未分派待立案事件不漏计入发现总量，切至「按采集相机」可看全量点位）"
                       : "按发现时间计"}
                   </div>
                   <RankNote by="件数" restCount={v.spaceTop.restCount} restSum={v.spaceTop.restSum} />

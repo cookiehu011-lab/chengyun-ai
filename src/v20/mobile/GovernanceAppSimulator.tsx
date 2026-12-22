@@ -1122,10 +1122,9 @@ function AppEventDetail({
   const cur = t.cases.find(x => x.id === c.id) ?? c
 
   const [imgStage, setImgStage] = useState<"before" | "during">("during")
-  const [sheet, setSheet] = useState<null | "dispose" | "void" | "field" | "supplement" | "reject">(null)
+  const [sheet, setSheet] = useState<null | "dispose" | "void" | "field" | "supplement">(null)
   const [pickedImgs, setPickedImgs] = useState<string[]>([])
   const [note, setNote] = useState("")
-  const [rejectNote, setRejectNote] = useState("")
   const [fieldStatus, setFieldStatus] = useState<"已恢复" | "未恢复">("已恢复")
   const [voidReason, setVoidReason] = useState(VOID_REASON_OPTIONS[0])
   const [voidDetail, setVoidDetail] = useState("")
@@ -1133,7 +1132,7 @@ function AppEventDetail({
   const [toast, setToast] = useState<string | null>(null)
 
   useEffect(() => {
-    setSheet(null); setPickedImgs([]); setNote(""); setRejectNote(""); setVoidDetail(""); setToast(null)
+    setSheet(null); setPickedImgs([]); setNote(""); setVoidDetail(""); setToast(null)
   }, [cur.id, cur.subStage])
 
   const occur = cur.sources[0]
@@ -1149,15 +1148,11 @@ function AppEventDetail({
     inScope
   const canFieldReport = can(t, meId, "verify:field_feedback")
   const canSupplement = (can(t, meId, "app:dispose_supplement") || can(t, meId, "verify:supplement")) && inScope
-  const canLocalClose = cur.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "app:verify_local_close") && inScope
-  const canSelfCheck = cur.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "app:verify_self_check") && inScope
-  const canApplyClose = cur.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "app:verify_apply_close") && inScope
-  const canAppEscalate =
-    cur.path === "小循环" &&
-    ["DISPOSE_WAIT_CLAIM", "DISPOSE_DOING", "VERIFY_LOCAL_LOOP"].includes(cur.subStage) &&
-    (can(t, meId, "dispose:escalate") || can(t, meId, "app:verify_local_close")) &&
-    inScope
-  const canAppVerify = canLocalClose || canSelfCheck || canApplyClose
+  const isWebAuditStage =
+    cur.subStage === "VERIFY_LOCAL_LOOP" ||
+    cur.subStage === "VERIFY_UNIT_SELF" ||
+    cur.subStage === "VERIFY_WAIT_APPLY_CLOSE" ||
+    cur.subStage === "VERIFY_DISTRICT_CLOSE"
   const isClaimedByOther = cur.subStage === "DISPOSE_DOING" && Boolean(cur.handlerId) && cur.handlerId !== meId
   const currentHandlerName = cur.handlerId ? (t.accounts.find(a => a.id === cur.handlerId)?.name ?? "同事") : ""
 
@@ -1545,68 +1540,6 @@ function AppEventDetail({
           </div>
         )}
 
-        {sheet === "reject" && canAppVerify && (
-          <div style={{ backgroundColor: "#FFFFFF", borderRadius: 16, padding: 14, border: "1.5px solid #EA580C", display: "flex", flexDirection: "column", gap: 9 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 800, color: "#C2410C" }}>
-              {canLocalClose ? "属地核查不通过 · 退回一线重做" : "单位审核不通过 · 退回一线重做"}
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {[
-                "现场未清理彻底，请重新处置后回传全景照",
-                "照片拍摄模糊/角度不全，请补拍清晰前后对比照",
-                "周边散落杂物未同步清扫，请整改到位",
-              ].map(qn => (
-                <button
-                  key={qn}
-                  type="button"
-                  onClick={() => setRejectNote(qn)}
-                  style={{
-                    border: "1px solid #FED7AA", backgroundColor: "#FFF7ED", color: "#9A3412",
-                    borderRadius: 999, padding: "3px 9px", fontSize: 10.5, fontWeight: 600, cursor: "pointer", textAlign: "left",
-                  }}
-                >
-                  + {qn}
-                </button>
-              ))}
-            </div>
-            <textarea
-              value={rejectNote}
-              onChange={e => setRejectNote(e.target.value)}
-              placeholder="请填写退回重做具体要求（必填，将置顶展示在一线 App 详情首屏）…"
-              rows={2}
-              style={{ width: "100%", boxSizing: "border-box", borderRadius: 8, border: "1px solid #CBD5E1", padding: 8, fontSize: 12, outline: "none", fontFamily: "inherit" }}
-            />
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                disabled={!meId || !rejectNote.trim()}
-                onClick={() => {
-                  if (!meId || !rejectNote.trim()) return
-                  if (canLocalClose) {
-                    act.localFail(cur.id, rejectNote.trim(), meId)
-                    setToast("已退回一线重办，退回要求已推送至处置员 App")
-                  } else {
-                    act.selfCheckFail(cur.id, meId, rejectNote.trim())
-                    setToast("已拦截退回本单位池重办，降低区级退回风险")
-                  }
-                  setSheet(null); setRejectNote("")
-                }}
-                style={{
-                  flex: 1, padding: "9px 0", borderRadius: 10, border: "none",
-                  backgroundColor: rejectNote.trim() ? "#EA580C" : "#CBD5E1",
-                  color: "#fff", fontSize: 12.5, fontWeight: 800,
-                  cursor: rejectNote.trim() ? "pointer" : "not-allowed",
-                }}
-              >
-                确认退回重做
-              </button>
-              <button type="button" onClick={() => setSheet(null)} style={{ width: 68, borderRadius: 10, border: "1px solid #CBD5E1", background: "#fff", color: "#64748B", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-                取消
-              </button>
-            </div>
-          </div>
-        )}
-
         {toast && (
           <div style={{ textAlign: "center", fontSize: 12, color: "#16A34A", fontWeight: 700, padding: "4px 0" }}>
             {toast}
@@ -1614,7 +1547,7 @@ function AppEventDetail({
         )}
       </div>
 
-      {/* 底部真机固定操作栏（按当前环节 + 原子权限精准呈现；街道/单位级核查双端共用极简两键底栏） */}
+      {/* 底部真机固定操作栏（事件审核已统一收口至 Web 端，App 仅保留现场处置 / 外场核查 / 补齐材料） */}
       {sheet === null && (
         <div style={{ padding: "10px 14px 14px", backgroundColor: "#FFFFFF", borderTop: "1px solid #EEF2F6", display: "flex", gap: 10, flexShrink: 0 }}>
           {cur.subStage === "DISPOSE_WAIT_CLAIM" && canDispose ? (
@@ -1670,102 +1603,11 @@ function AppEventDetail({
                 <button
                   type="button"
                   onClick={() => setSheet("void")}
-                  style={{ width: 78, height: 42, borderRadius: 12, border: "none", backgroundColor: "#FEF2F2", color: "#DC2626", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}
+                  style={{ width: 82, height: 42, borderRadius: 12, border: "none", backgroundColor: "#FEF2F2", color: "#DC2626", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}
                 >
-                  申作废
+                  申请作废
                 </button>
               )}
-            </>
-          ) : canLocalClose ? (
-            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ display: "flex", gap: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!meId) return
-                    act.localConfirm(cur.id, meId)
-                    setToast(`✓ 已确认闭环，归档至「${t.meta.localClosedLabel}」`)
-                  }}
-                  style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#16A34A", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(22,163,74,0.26)" }}
-                >
-                  确认闭环
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSheet("reject")}
-                  style={{ width: 96, height: 42, borderRadius: 12, border: "1px solid #FDBA74", backgroundColor: "#FFF7ED", color: "#C2410C", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
-                >
-                  退回重做
-                </button>
-              </div>
-              {canAppEscalate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!meId) return
-                    act.escalate(cur.id, meId, "确需区级介入，街道负责人于治理 App 发起转区级办理")
-                    setToast("↗ 已转区级办理（进入中心待受理池）")
-                  }}
-                  style={{ width: "100%", height: 34, borderRadius: 10, border: "1px dashed #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
-                >
-                  转区级办理
-                </button>
-              )}
-            </div>
-          ) : canAppEscalate && (cur.subStage === "DISPOSE_WAIT_CLAIM" || cur.subStage === "DISPOSE_DOING") ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (!meId) return
-                act.escalate(cur.id, meId, "处置确认不了/需区级介入，街道负责人于治理 App 转区级办理")
-                setToast("↗ 已转区级办理（进入中心待受理池）")
-              }}
-              style={{ flex: 1, height: 42, borderRadius: 12, border: "1px solid #8B5CF6", backgroundColor: "#F5F3FF", color: "#6D28D9", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
-            >
-              转区级办理
-            </button>
-          ) : canSelfCheck ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!meId) return
-                  const alsoApply = can(t, meId, "app:verify_apply_close")
-                  act.selfCheckPass(cur.id, meId)
-                  setToast(alsoApply ? "✓ 自核通过并已申请结案，已推入区中心待核查池" : "✓ 本单位自核通过，等待主管申请结案")
-                }}
-                style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#5856D6", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(88,86,214,0.28)" }}
-              >
-                {can(t, meId, "app:verify_apply_close") ? "通过并申结" : "自核通过"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSheet("reject")}
-                style={{ width: 96, height: 42, borderRadius: 12, border: "1px solid #FDBA74", backgroundColor: "#FFF7ED", color: "#C2410C", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
-              >
-                退回重做
-              </button>
-            </>
-          ) : canApplyClose ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!meId) return
-                  act.applyClose(cur.id, meId)
-                  setToast("✓ 已提交结案申请，进入区中心待核查池")
-                }}
-                style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#5856D6", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(88,86,214,0.28)" }}
-              >
-                ✓ 申请结案
-              </button>
-              <button
-                type="button"
-                onClick={() => setSheet("reject")}
-                style={{ width: 96, height: 42, borderRadius: 12, border: "1px solid #FDBA74", backgroundColor: "#FFF7ED", color: "#C2410C", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
-              >
-                退回重做
-              </button>
             </>
           ) : cur.subStage === "VERIFY_FIELD_CHECK" && canFieldReport ? (
             <button
@@ -1773,7 +1615,7 @@ function AppEventDetail({
               onClick={() => setSheet("field")}
               style={{ flex: 1, height: 42, borderRadius: 12, border: "none", backgroundColor: "#7C3AED", color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer", boxShadow: "0 6px 16px rgba(124,58,237,0.28)" }}
             >
-              📷 现场核查上报
+              📷 外场核查上报
             </button>
           ) : cur.subStage === "VERIFY_WAIT_SUPPLEMENT" && canSupplement ? (
             <button
@@ -1784,11 +1626,11 @@ function AppEventDetail({
               补拍上传材料
             </button>
           ) : (
-            <div style={{ width: "100%", textAlign: "center", fontSize: 12, color: "#94A3B8", padding: "6px 0" }}>
-              ✓ {cur.status === "ENDED"
-                ? (cur.result === "LOCAL_CLOSED" ? `本事件已归档（${t.meta.localClosedLabel}）` : "本事件已结案归档")
-                : cur.subStage === "VERIFY_DISTRICT_CLOSE"
-                  ? "已申请结案 · 待区中心在 Web 端终审核查"
+            <div style={{ width: "100%", textAlign: "center", fontSize: 12, color: "#64748B", padding: "6px 4px", lineHeight: 1.5 }}>
+              {cur.status === "ENDED"
+                ? (cur.result === "LOCAL_CLOSED" ? `✓ 本事件已归档（${t.meta.localClosedLabel}）` : "✓ 本事件已结案归档")
+                : isWebAuditStage
+                  ? "💻 事件审核已统一收口至 Web 端，请在 Web「AI 实时治理 → 待核查」处理"
                   : "当前环节等待平台或其他角色处理"}
             </div>
           )}
@@ -1804,30 +1646,21 @@ export default function GovernanceAppSimulator() {
   const meId = appMe?.id
 
   const appMods = appRole?.appModules ?? ["app_home", "app_warn", "app_chat", "app_stats"]
+  const appDisabled = appMods.length === 0
   const hasSituMods = appMods.some(m => m === "app_home" || m === "app_warn" || m === "app_chat" || m === "app_stats")
-  const isTaskOnly = !hasSituMods && (appMods.includes("app_task") || appMods.includes("app_overview"))
-  const hasTaskAccess =
-    appMods.includes("app_task") ||
-    appMods.includes("app_overview") ||
-    can(t, meId, "dispose:execute") ||
-    can(t, meId, "app:report") ||
-    can(t, meId, "verify:field_feedback") ||
-    can(t, meId, "app:verify_local_close") ||
-    can(t, meId, "app:verify_self_check") ||
-    can(t, meId, "app:verify_apply_close")
+  const isTaskOnly = !appDisabled && !hasSituMods && (appMods.includes("app_task") || appMods.includes("app_overview"))
+  const canAppEventView =
+    can(t, meId, "app:event_view") ||
+    can(t, meId, "app:warn_dispatch") ||
+    can(t, meId, "dispose:execute")
+  const has5TabDisposeAccess = !isTaskOnly && !appDisabled && can(t, meId, "dispose:execute")
   const isFieldInspectorOnly = can(t, meId, "verify:field_feedback") && !can(t, meId, "dispose:execute")
 
-  const firstEnabledTab: TabKey = isTaskOnly
-    ? "overview"
-    : appMods.includes("app_home")
-      ? "home"
-      : appMods.includes("app_warn")
-        ? "warn"
-        : appMods.includes("app_chat")
-          ? "chat"
-          : appMods.includes("app_stats")
-            ? "stats"
-            : "mine"
+  const firstEnabledTab: TabKey = appDisabled
+    ? "mine"
+    : isTaskOnly
+      ? "overview"
+      : "home"
   const [tab, setTab] = useState<TabKey>(firstEnabledTab)
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("all")
   const [period, setPeriod] = useState<"day" | "week" | "month">("day")
@@ -1843,7 +1676,7 @@ export default function GovernanceAppSimulator() {
   const [chatQuestions, setChatQuestions] = useState<string[]>(["生成一份事件报告"])
   const [reportModalOpen, setReportModalOpen] = useState(false)
 
-  const canSupervisorReport = can(t, meId, "app:report") || can(t, meId, "verify:field_feedback")
+  const canSupervisorReport = can(t, meId, "app:report")
 
   // 切换账号或修改角色模块勾选时自动对齐默认底栏 Tab
   useEffect(() => {
@@ -1896,20 +1729,10 @@ export default function GovernanceAppSimulator() {
     () => myVisibleCases.filter(c => c.returnedCount > 0 || c.subStage === "VERIFY_WAIT_SUPPLEMENT").length,
     [myVisibleCases],
   )
-  const myPendingVerifyCount = useMemo(
-    () =>
-      myVisibleCases.filter(c =>
-        (c.subStage === "VERIFY_LOCAL_LOOP" && can(t, meId, "app:verify_local_close")) ||
-        (c.subStage === "VERIFY_UNIT_SELF" && can(t, meId, "app:verify_self_check")) ||
-        (c.subStage === "VERIFY_WAIT_APPLY_CLOSE" && can(t, meId, "app:verify_apply_close")),
-      ).length,
-    [myVisibleCases, t, meId],
-  )
   const actionableCount = isFieldInspectorOnly
     ? myVisibleCases.filter(c => c.subStage === "VERIFY_FIELD_CHECK").length
     : (can(t, meId, "dispose:execute") ? todoDisposeList.length : 0) +
-      myVisibleCases.filter(c => c.subStage === "VERIFY_WAIT_SUPPLEMENT" && can(t, meId, "verify:supplement")).length +
-      myPendingVerifyCount
+      myVisibleCases.filter(c => c.subStage === "VERIFY_WAIT_SUPPLEMENT" && (can(t, meId, "app:dispose_supplement") || can(t, meId, "verify:supplement"))).length
 
   /* ── 组装预警中心统一列表（融合线索池与案件池，明确区分『发生中』与『已消散』，并按账号辖区隔离） ── */
   const warnItems = useMemo<WarnUnifiedItem[]>(() => {
@@ -2569,8 +2392,8 @@ export default function GovernanceAppSimulator() {
         {/* 大屏 AI 明日高峰预置指令承接卡（有指令时置顶展示，支持一键签收联动大屏） */}
         {renderAiDirectiveBanner()}
 
-        {/* 复合角色（如街道负责人陈静 / 片区主管程敏）专属任务直达入口！ */}
-        {hasTaskAccess && (
+        {/* 5 Tab 模式下若补充勾选了「事件处置」，首页透出轻量待处置直达入口（不改变固定 5 Tab 底栏） */}
+        {has5TabDisposeAccess && (
           <div
             onClick={() => setTab("task")}
             style={{
@@ -2583,13 +2406,13 @@ export default function GovernanceAppSimulator() {
             <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
               <span style={{ fontSize: 16 }}>📋</span>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>本辖区事件处理与核查</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>我的待处置事件</div>
                 <div style={{ fontSize: 10.5, color: "#64748B" }}>
-                  待核查 {myPendingVerifyCount} 件 · 待处置 {todoDisposeList.length} 件 · 点击进入办理
+                  待处置 {todoDisposeList.length} 件 · 点击进入现场处置反馈
                 </div>
               </div>
             </div>
-            <span style={{ fontSize: 14, fontWeight: 800, color: "#5856D6" }}>办理 ›</span>
+            <span style={{ fontSize: 14, fontWeight: 800, color: "#5856D6" }}>处置 ›</span>
           </div>
         )}
 
@@ -2740,13 +2563,18 @@ export default function GovernanceAppSimulator() {
 
         <div style={{ flex: 1, overflowY: "auto", padding: "6px 16px 12px", display: "flex", flexDirection: "column", gap: 9 }}>
           {renderAiDirectiveBanner()}
+          {!canAppEventView && (
+            <div style={{ padding: "8px 12px", borderRadius: 10, backgroundColor: "#F1F5F9", border: "1px dashed #CBD5E1", fontSize: 11.5, color: "#64748B", lineHeight: 1.5 }}>
+              🔒 当前角色未开通「事件查看」权限，仅展示预警列表摘要；如需查看详情或派发/处置，请在角色权限中勾选对应能力。
+            </div>
+          )}
           {rows.map(w => {
             const active = w.sceneState === "发生中"
             return (
               <div
                 key={w.id}
-                onClick={() => setWarnDetailId(w.id)}
-                style={{ backgroundColor: "#FFFFFF", borderRadius: 14, padding: 10, display: "flex", gap: 10, cursor: "pointer", position: "relative" }}
+                onClick={() => { if (canAppEventView) setWarnDetailId(w.id) }}
+                style={{ backgroundColor: "#FFFFFF", borderRadius: 14, padding: 10, display: "flex", gap: 10, cursor: canAppEventView ? "pointer" : "default", position: "relative" }}
               >
                 <div style={{ position: "relative", width: 78, height: 60, borderRadius: 10, overflow: "hidden", flexShrink: 0 }}>
                   <img src={assetUrl(w.duringImg)} alt="" onError={handleImgError} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -3072,7 +2900,7 @@ export default function GovernanceAppSimulator() {
             </select>
           </div>
           <div style={{ fontSize: 11, color: "#94A3B8", marginTop: 8, lineHeight: 1.6 }}>
-            切换后，您的 App 底部导航形态（3 Tab 一线作业态 vs 5 Tab 管理态势态）、操作按钮（现场处置反馈 / 核查上报）及数据范围将实时同步切换。
+            切换后，App 固定导航形态（5 Tab 态势管理版 vs 3 Tab 一线作业版）、扩展权限及数据范围将实时同步切换。事件审核已统一收口至 Web 端。
           </div>
         </div>
       </div>
@@ -3094,21 +2922,36 @@ export default function GovernanceAppSimulator() {
         onTapIdentity={() => setTab("mine")}
       />
 
-      {tab === "overview" && renderOverview()}
-      {tab === "task" && renderTaskList()}
-      {tab === "home" && renderSituationalHome()}
-      {tab === "warn" && renderWarnCenter()}
-      {tab === "chat" && renderChat()}
-      {tab === "stats" && renderStats()}
-      {tab === "mine" && renderMine()}
+      {appDisabled ? (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "20px 16px", gap: 14, overflowY: "auto" }}>
+          <div style={{ backgroundColor: "#FFFFFF", borderRadius: 18, padding: "22px 16px", textAlign: "center", border: "1px dashed #CBD5E1" }}>
+            <div style={{ fontSize: 28, marginBottom: 8 }}>🔒</div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: "#0F172A" }}>当前角色未开通治理 App 端</div>
+            <div style={{ fontSize: 12, color: "#64748B", marginTop: 6, lineHeight: 1.6 }}>
+              角色「{roleName}」当前仅配置了 Web 端权限。请在 Web 端办理，或在下方切换其他已开通 App 的演示身份。
+            </div>
+          </div>
+          {renderMine()}
+        </div>
+      ) : (
+        <>
+          {tab === "overview" && renderOverview()}
+          {tab === "task" && renderTaskList()}
+          {tab === "home" && renderSituationalHome()}
+          {tab === "warn" && renderWarnCenter()}
+          {tab === "chat" && renderChat()}
+          {tab === "stats" && renderStats()}
+          {tab === "mine" && renderMine()}
 
-      <FloatingCapsuleTabBar
-        isTaskOnly={isTaskOnly}
-        appMods={appMods}
-        active={tab}
-        pendingCount={actionableCount}
-        onSelect={setTab}
-      />
+          <FloatingCapsuleTabBar
+            isTaskOnly={isTaskOnly}
+            appMods={appMods}
+            active={tab}
+            pendingCount={actionableCount}
+            onSelect={setTab}
+          />
+        </>
+      )}
     </div>
   )
 }

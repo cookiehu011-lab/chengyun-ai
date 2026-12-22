@@ -243,7 +243,9 @@ export default function VoidDetail({
               </div>
             ) : !canVoid ? (
               <div style={{ padding: 12, border: `1px solid ${T.border}`, borderRadius: 8, backgroundColor: T.card2, fontSize: 12, color: T.textSub }}>
-                当前环节由 {handlerLabel(t, c)} 办理，您的账号为只读查阅视图。
+                {c.voidReviewerId
+                  ? `当前环节由 ${handlerLabel(t, c)} 办理，您的账号为只读查阅视图。`
+                  : "当前案件正在待作废审核池等待审核员认领，您的账号为只读查阅视图。"}
               </div>
             ) : !c.voidReviewerId ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

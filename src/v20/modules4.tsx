@@ -22,7 +22,7 @@ const resultColor: Record<CloseResult, string> = {
   LOCAL_CLOSED: "#16865F",
   VOIDED: "#66758A",
   INVALID: "#D63D4A",
-  SPECIAL_NO_ISSUE: "#D63D4A",
+  SPECIAL_NO_ISSUE: "#2563EB",
 }
 
 /* ─────────────────────── 范围隔离（P0-1）共用 ─────────────────────── */
@@ -348,7 +348,7 @@ function ArchiveRow({ c, tier, localLabel, onOpen }: { c: CaseRec; tier: "grid" 
               </span>
               {r === "LOCAL_CLOSED" && (
                 <span style={{ fontSize: 11, color: "var(--muted-foreground)" }}>
-                  快速办理(小循环) · {c.sources[0]?.source ?? c.source}
+                  快速办理 · {c.sources[0]?.source ?? c.source}
                 </span>
               )}
             </div>
@@ -933,7 +933,7 @@ function ArchiveDetailDrawer({
         <Card>
           <SectionTitle extra={
             <span style={{ fontSize: 11.5, color: "var(--muted-foreground)" }}>
-              {c.path === "小循环" ? "快速办理" : "大循环闭环"}
+              {c.path === "小循环" ? "快速办理" : "中心办理"}
             </span>
           }>
             事件全生命周期
@@ -982,7 +982,7 @@ function ArchiveDetailDrawer({
               "立案派发",
               isNoDispatchBranch
                 ? <Tag c="#6E8197">{noDispatchLabel}</Tag>
-                : <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path === "小循环" ? "快速办理" : "大循环"}</Tag>,
+                : <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path === "小循环" ? "快速办理" : "中心办理"}</Tag>,
               !isNoDispatchBranch && dispatchTime ? fmtTime(dispatchTime) : undefined,
               isNoDispatchBranch ? (
                 <span style={{ color: "var(--muted-foreground)" }}>
@@ -1527,7 +1527,7 @@ function WorkbenchCasePanel({ c }: { c: CaseRec }) {
           #{c.id}
         </span>
         {c.result && <Tag c={resultColor[c.result]}>{RESULT_LABEL[c.result]}</Tag>}
-        <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path}</Tag>
+        <Tag c={c.path === "小循环" ? "#35B985" : "#326DFF"}>{c.path === "小循环" ? "快速办理" : "中心办理"}</Tag>
       </div>
 
       {/* SLA 账本速览 */}
