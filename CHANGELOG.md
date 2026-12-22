@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## V2.0（2026-12-22）· App 双形态角色权限、移动端去审核与 ADD01 基线对齐（`f7a7c5b`）
+
+- **角色管理「治理 App 端配置」重构**（`src/v20/config/index.tsx` / `types.ts` / `seed.ts` / `matching.ts`）：
+  - 新增顶部「已开通 App 端」总开关（关闭即为纯 Web 角色）；
+  - 收敛为 **2 套独立固定导航形态互斥单选卡**：
+    - **5 Tab · 态势管理版**（固定底栏 `首页 / 预警 / Chat✦ / 统计 / 我的`）：补充配置 `事件查看`、`事件派发`、`事件处置`；
+    - **3 Tab · 一线作业版**（固定底栏 `概览 / 任务 / 我的`）：独立配置 `事件上报`、`事件处置`、`外场核查`（处置与外场核查强互斥，`app:report` 与 `verify:field_feedback` 彻底解耦）；
+  - 角色列表 App 形态标签精简为 `5 Tab 态势版（…）` / `3 Tab 作业版（…）` / `App：未开通`。
+- **移动端移除事件审核，统一收口至 Web 端**（`src/v20/mobile/GovernanceAppSimulator.tsx` / `store.tsx`）：
+  - 移除 `app:verify_self_check`、`app:verify_apply_close`、`app:verify_local_close` 及 App 端自核/申结/确认闭环/退回重做按钮；中心办理与快速办理的事件审核统一在 Web 端「AI 实时治理 → 待核查」处理。
+- **合并 `DCH-202612-ADD01` 增量数据与图片**：合入 `src/v20/data/dchAdd01.ts` 与 `public/event-images/dch-add/`（24 张图片），升级 `STORE_KEY` 为 `seetime_v20_release_20261222_v3`。
+- **全量走查口径与细节修复**：统一 `外场核查` / `责任单位` / `快速办理` / `申请作废`，修正 `JHS-2026-1003` 快速办理路径、`modules4.tsx` 归档标签与 `专项无问题` 配色、`VoidDetail.tsx` 只读提示插值及 `Agent池·待审` 胶囊防折行。
+
 ## V2.0（2026-12-01）· 04 指令：完整修复与 UI 标准化重构
 
 ### 基础层契约（src/v20/ types / store / seed）
