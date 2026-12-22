@@ -306,7 +306,7 @@
 
   <div class="toast" id="toast">已复制</div>
 
-  <script src="./viewer-data.js?v=7"></script>
+  <script src="./viewer-data.js?v=8"></script>
   <script>
     const D = window.SEETIME_SPRINT1_DATA;
     // 顺序翻页列表：0.总览 -> 每个一级模块整体说明 -> 该模块下全部子功能点
@@ -472,39 +472,39 @@
                 <g class="svg-node" data-flow-jump="cfg-workflow">
                   <rect x="115" y="10" width="330" height="44" rx="9" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
                   <text x="280" y="29" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D4ED8">1. 治理配置（组织/角色/账号 · 快速办理 · 事件规则）</text>
-                  <text x="280" y="45" text-anchor="middle" font-size="10.5" fill="#475569">开通试点街道（如永外街道）+ 设定允许快速直派的事件小类</text>
+                  <text x="280" y="45" text-anchor="middle" font-size="10.5" fill="#475569">开通试点街道（如永外街道）+ 设定允许快速办理的事件小类</text>
                 </g>
                 <line x1="280" y1="54" x2="280" y2="76" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arr-blue)"/>
 
                 <!-- 2. 四条件分流判断菱形 -->
                 <g class="svg-node" data-flow-jump="cfg-workflow">
                   <polygon points="280,78 408,118 280,158 152,118" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
-                  <text x="280" y="114" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400E">有效事件进入 · 四条件同时满足？</text>
-                  <text x="280" y="130" text-anchor="middle" font-size="10" fill="#B45309">总开关开 ∧ 事件允许 ∧ 来源允许 ∧ 街道已开通</text>
+                  <text x="280" y="114" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400E">有效事件进入 · C2–C5 同时满足？</text>
+                  <text x="280" y="130" text-anchor="middle" font-size="10" fill="#B45309">C2 总开关 ∧ C3 快速办理 ∧ C4 来源 ∧ C5 街道</text>
                 </g>
 
-                <!-- 分支：否 -> 现网老待立案（右侧） -->
+                <!-- 分支：否 -> 中心办理待受理池（右侧） -->
                 <path d="M408,118 L480,118 L480,184" fill="none" stroke="#D97706" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-amber)"/>
                 <text x="444" y="111" text-anchor="middle" font-size="10" font-weight="700" fill="#B45309">任一不满足</text>
                 <g>
                   <rect x="406" y="186" width="144" height="58" rx="9" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 2"/>
-                  <text x="478" y="208" text-anchor="middle" font-size="12" font-weight="700" fill="#334155">现网老「待立案」</text>
+                  <text x="478" y="208" text-anchor="middle" font-size="12" font-weight="700" fill="#334155">中心办理「待受理」</text>
                   <text x="478" y="224" text-anchor="middle" font-size="10" fill="#64748B">沿用原案号 · 不重计件</text>
-                  <text x="478" y="237" text-anchor="middle" font-size="10" fill="#64748B">零影响现网大循环</text>
+                  <text x="478" y="237" text-anchor="middle" font-size="10" fill="#64748B">零影响现网主流程</text>
                 </g>
 
-                <!-- 分支：是 -> 街道待处置动态认领池 -->
+                <!-- 分支：是 -> 街道待派发动态认领池 -->
                 <line x1="280" y1="158" x2="280" y2="188" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
-                <rect x="200" y="162" width="160" height="17" rx="4" fill="#ECFDF5"/>
-                <text x="280" y="174" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">全部满足 · 免区受理直派</text>
+                <rect x="195" y="162" width="170" height="17" rx="4" fill="#ECFDF5"/>
+                <text x="280" y="174" text-anchor="middle" font-size="10" font-weight="700" fill="#047857">全部满足 · 免中心受理快速办理</text>
 
-                <!-- 3. 待处置动态认领池 -->
+                <!-- 3. 待派发动态认领池 -->
                 <g class="svg-node" data-flow-jump="rt-dispose">
                   <rect x="92" y="190" width="286" height="52" rx="9" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
-                  <text x="235" y="211" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065F46">2. 街道「待处置」动态认领池</text>
-                  <text x="235" y="228" text-anchor="middle" font-size="10.5" fill="#047857">Web 街道主管可「确认指派」免抢单 / 处置期转上级协调</text>
+                  <text x="235" y="211" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065F46">2. 街道「待派发」动态认领池</text>
+                  <text x="235" y="228" text-anchor="middle" font-size="10.5" fill="#047857">Web 指派经办人 / 隐藏退回作废 / 可转区级办理</text>
                 </g>
-                <!-- 待处置 -> 转上级协调 -->
+                <!-- 待派发 -> 转区级办理 -->
                 <line x1="378" y1="216" x2="404" y2="216" stroke="#7C3AED" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr-purple)"/>
 
                 <line x1="235" y1="242" x2="235" y2="268" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
@@ -513,7 +513,7 @@
                 <g class="svg-node" data-flow-jump="app-frontline">
                   <rect x="92" y="270" width="286" height="54" rx="9" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6"/>
                   <text x="235" y="291" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3730A3">3. 一线处置员 · 治理 App（3 Tab）</text>
-                  <text x="235" y="308" text-anchor="middle" font-size="10.5" fill="#4338CA">并发抢单防撞(同事已领只读) → 拍照 + 文字回传</text>
+                  <text x="235" y="308" text-anchor="middle" font-size="10.5" fill="#4338CA">抢单防撞(同事已领只读) · 隐藏申请作废 → 回传</text>
                 </g>
                 <line x1="235" y1="324" x2="235" y2="352" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-blue)"/>
 
@@ -521,30 +521,30 @@
                 <g class="svg-node" data-flow-jump="rt-verify">
                   <polygon points="235,354 365,392 235,430 105,392" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
                   <text x="235" y="388" text-anchor="middle" font-size="12" font-weight="700" fill="#1E40AF">4. 街道负责人「待属地核查」</text>
-                  <text x="235" y="404" text-anchor="middle" font-size="10" fill="#1D4ED8">Web 三出口 / App 两键快审（角标实时联动）</text>
+                  <text x="235" y="404" text-anchor="middle" font-size="10" fill="#1D4ED8">Web + App 三出口（角标实时联动）</text>
                 </g>
 
-                <!-- 回退折线：退回重做 -> 回到待处置池（左侧红线） -->
+                <!-- 回退折线：退回重做 -> 回到待派发池（左侧红线） -->
                 <path d="M105,392 L36,392 L36,216 L90,216" fill="none" stroke="#DC2626" stroke-width="1.6" marker-end="url(#arr-red)"/>
                 <rect x="8" y="286" width="60" height="40" rx="5" fill="#FEF2F2" stroke="#FECACA"/>
                 <text x="38" y="302" text-anchor="middle" font-size="10" font-weight="700" fill="#B91C1C">退回重做</text>
                 <text x="38" y="317" text-anchor="middle" font-size="9" fill="#991B1B">App首屏提醒</text>
 
-                <!-- 提级折线：转上级中心协调 -> 现网老待立案（右侧紫线） -->
+                <!-- 提级折线：转区级办理 -> 中心办理待受理（右侧紫线） -->
                 <path d="M365,392 L480,392 L480,246" fill="none" stroke="#7C3AED" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-purple)"/>
                 <rect x="424" y="302" width="112" height="32" rx="5" fill="#F5F3FF" stroke="#DDD6FE"/>
-                <text x="480" y="316" text-anchor="middle" font-size="10" font-weight="700" fill="#6D28D9">转上级中心协调</text>
-                <text x="480" y="328" text-anchor="middle" font-size="9" fill="#7C3AED">（仅 Web 端专属）</text>
+                <text x="480" y="316" text-anchor="middle" font-size="10" font-weight="700" fill="#6D28D9">转区级办理</text>
+                <text x="480" y="328" text-anchor="middle" font-size="9" fill="#7C3AED">（Web + App 双端）</text>
 
                 <!-- 通过 -> 归档街道闭环 -->
                 <line x1="235" y1="430" x2="235" y2="462" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
-                <text x="286" y="450" font-size="10" font-weight="700" fill="#047857">✓ 确认属地闭环</text>
+                <text x="280" y="450" font-size="10" font-weight="700" fill="#047857">确认闭环</text>
 
                 <!-- 6. 事件档案 · 街道闭环 -->
                 <g class="svg-node" data-flow-jump="arch-local">
                   <rect x="82" y="464" width="306" height="58" rx="10" fill="#065F46" stroke="#047857" stroke-width="1.5"/>
-                  <text x="235" y="487" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">5. 已归档 · 「街道闭环」（事件档案单列）</text>
-                  <text x="235" y="506" text-anchor="middle" font-size="10.5" fill="#A7F3D0">100% 剔除出区级立案考核分母 · 动作流水同事务落库</text>
+                  <text x="235" y="487" text-anchor="middle" font-size="12.5" font-weight="700" fill="#FFFFFF">5. 已归档 · 「结案 → 街道闭环」</text>
+                  <text x="235" y="506" text-anchor="middle" font-size="10.5" fill="#A7F3D0">4 页签方案 B · 剔除出区级考核分母</text>
                 </g>
               </svg>
             </div>
