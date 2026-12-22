@@ -2744,7 +2744,7 @@ export default function AIStatisticsV2({
           <div className="stats-kpi-grid cols-1">
             <KpiCard2
               label="发现事件" value={v.total} unit="件" color={C.primary} icon="archive" ruleId="ev_total"
-              sub={`${filterMeta} · 按发现时间归日 · 本版发现均来自相机`}
+              sub={`${filterMeta} · 按发现时间归日 · 含相机识别与人工上报`}
               onClick={v.total >= 1 ? () => openSlice("发现事件", v.total, "flow", sliceRows({ stages: EVENT_POOL.map((e) => e.stage) })) : undefined}
             />
           </div>

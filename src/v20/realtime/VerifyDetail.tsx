@@ -1220,7 +1220,7 @@ export default function VerifyDetail({
               <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 5 }}>
                 {hasResidualRisk ? (
                   <>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, backgroundColor: "rgba(255,255,255,0.55)", border: `1px solid ${T.border}` }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>
                       <span style={{ color: T.textSub }}>原识别位复检</span>
                       <span style={{ color: "#059669", fontWeight: 700 }}>✓ 已恢复常态</span>
                     </div>
@@ -1231,11 +1231,11 @@ export default function VerifyDetail({
                   </>
                 ) : (
                   <>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, backgroundColor: "rgba(255,255,255,0.55)", border: `1px solid ${T.border}` }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>
                       <span style={{ color: T.textSub }}>原识别位复检</span>
                       <span style={{ color: "#059669", fontWeight: 700 }}>✓ 目标已消失，路面恢复常态</span>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, backgroundColor: "rgba(255,255,255,0.55)", border: `1px solid ${T.border}` }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "4px 8px", borderRadius: 6, backgroundColor: T.card2, border: `1px solid ${T.border}` }}>
                       <span style={{ color: T.textSub }}>周边边缘扫描</span>
                       <span style={{ color: "#059669", fontWeight: 700 }}>✓ 未见残留与二次回潮</span>
                     </div>

@@ -55,6 +55,10 @@ const ORG_TYPE_BY_TPL: Record<TenantTemplate, OrgType[]> = {
 }
 
 const SOURCE_OPTIONS = ["摄像头识别", "群众上报", "消防上报", "监督员上报", "专项点位", "片区日常巡检", "游客投诉上报"]
+const sourceOptionsForTenant = (t: TenantState) =>
+  spatialTierOf(t.meta) === "flat"
+    ? SOURCE_OPTIONS
+    : SOURCE_OPTIONS.filter((s) => s !== "游客投诉上报")
 
 function templateLabel(x: TenantTemplate) {
   return x === "city" ? "城市治理" : x === "scenic" ? "智慧景区" : "轻量直派"
@@ -3552,7 +3556,7 @@ function RuleDrawer({ id, onClose }: { id: string | null; onClose: () => void })
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
           <Field label="线索来源">
             <CfgSelect value={source} onChange={(e) => { setSource(e.target.value); setErr("") }}>
-              {SOURCE_OPTIONS.map((s) => (
+              {sourceOptionsForTenant(t).map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -3778,7 +3782,7 @@ function RuleSimDrawer({ onClose, initialMinor }: { onClose: () => void; initial
         )}
         <Field label="事件来源">
           <CfgSelect value={dsrc} onChange={(e) => setDsrc(e.target.value)}>
-            {SOURCE_OPTIONS.map((s) => (
+            {sourceOptionsForTenant(t).map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
@@ -4133,7 +4137,7 @@ function EventRuleDrawer({
           ? "中心受理坐席人工指定的单位"
           : (t.orgs.find((o) => o.id === effectiveOrgSpec)?.name ?? "指定单位")
     if (fastEnabled && defaultPath === "小循环" && effectiveOrgSpec !== "manual") {
-      const allowedSrc = SOURCE_OPTIONS.filter((s) => !gates.forceCenterSources.includes(s)).join("、") || "快速办理来源"
+      const allowedSrc = sourceOptionsForTenant(t).filter((s) => !gates.forceCenterSources.includes(s)).join("、") || "快速办理来源"
       const closeDesc = fastWf?.verifyLevel === "zero" ? "处置提交即结案" : "由单位主管审核结案"
       const kpiDesc = fastWf?.kpiScope === "global_kpi" ? "计入正式绩效考核" : "仅记内部台账"
       return hasSubArea
@@ -4545,7 +4549,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
     setSelectedIds([])
   }
 
-  const allowedFastSources = SOURCE_OPTIONS.filter((s) => !gates.forceCenterSources.includes(s))
+  const allowedFastSources = sourceOptionsForTenant(t).filter((s) => !gates.forceCenterSources.includes(s))
   const delStd = delId ? t.stds.find((x) => x.id === delId) ?? null : null
 
   return (
@@ -4646,7 +4650,7 @@ function EventRulesPage({ goTo }: { goTo: (k: string) => void }) {
 
         {/* 事件规则四合一主表格 */}
         <div style={{ overflowX: "auto" }}>
-          <table style={S.table}>
+          <table style={{ ...S.table, minWidth: "1060px" }}>
             <thead>
               <tr>
                 <th style={{ ...S.th, width: "36px" }}>
@@ -5314,7 +5318,7 @@ function WorkflowMechanismPage({ goTo }: { goTo: (k: string) => void }) {
                       2. 允许直接派发的事件来源
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                      {SOURCE_OPTIONS.map((src) => {
+                      {sourceOptionsForTenant(t).map((src) => {
                         const allowed = !gates.forceCenterSources.includes(src)
                         return (
                           <label

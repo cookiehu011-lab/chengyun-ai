@@ -56,7 +56,7 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
     const ended = valid.filter(c => c.status === "ENDED")
     const pendingAccept = active.filter(c => c.status === "PENDING_ACCEPT")
     const pendingDispose = active.filter(c => c.status === "PENDING_DISPOSE")
-    const pendingVerify = active.filter(c => c.status === "PENDING_VERIFY")
+    const pendingVerify = active.filter(c => c.status === "PENDING_VERIFY" && c.subStage !== "VERIFY_VOID_REVIEW")
     const overdueList = active.filter(c => isOverdue(t, c))
     const returnedList = active.filter(c => c.returnedCount > 0 || c.subStage === "VERIFY_WAIT_SUPPLEMENT")
     const highConfVerify = pendingVerify.filter(c => c.subStage === "VERIFY_DISTRICT_CLOSE" || c.subStage === "VERIFY_UNIT_SELF")
@@ -789,12 +789,11 @@ export default function GlobalAiCopilot({ activeModule, onNavigate }: GlobalAiCo
           style={{
             position: "fixed",
             right: tabRightOffset,
-            top: "52%",
-            transform: "translateY(-50%)",
+            bottom: 18,
             zIndex: 45,
             minWidth: 40,
-            padding: "10px 10px 10px 13px",
-            borderRadius: "22px 0 0 22px",
+            padding: "8px 10px 8px 12px",
+            borderRadius: "20px 0 0 20px",
             border: "1px solid rgba(165,180,252,0.52)",
             borderRight: "none",
             background:

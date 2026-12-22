@@ -1369,7 +1369,7 @@ export default function V20Realtime() {
                       pointerEvents: "none",
                     }}
                   >
-                    {isCritical ? `⚠️ ${fmtCountdown(remMs)} 将收回` : `⏱ 认领保护剩 ${fmtCountdown(remMs)}`}
+                    {remMs <= 0 ? "⏳ 正在回收…" : isCritical ? `⚠️ ${fmtCountdown(remMs)} 将收回` : `⏱ 认领保护剩 ${fmtCountdown(remMs)}`}
                   </span>
                 )}
                 {/* 1. 现场图 / 事件编号 */}

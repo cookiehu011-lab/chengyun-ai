@@ -426,7 +426,7 @@ export function seedDC(): TenantState {
   {
     const t = hAgo(8)
     cases.push(mk({
-      id: "DC-2026-8010", sources: [src("监督员上报", "SRC-S118", [img("work-during")], t, "监督员 026")],
+      id: "DC-2026-8010", sources: [src("监督员上报", "SRC-S118", [img("trash-during")], t, "监督员 026")],
       source: "监督员上报", type: { category: "市容环境", major: "市容环境", minor: "绿地脏乱" },
       level: "一般", locationDesc: "南二环辅路绿地（市管养护界）", spatialUnit: "永外街道", gridName: "永外-03网格", path: "大循环",
       status: "PENDING_VERIFY", subStage: "VERIFY_VOID_REVIEW", createdAt: t,

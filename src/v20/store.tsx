@@ -389,6 +389,15 @@ function makeActions(mut: Mut) {
       mut(s => {
         s.appOpen = v ?? !s.appOpen
         if (focusCaseId !== undefined) s.appFocusCaseId = focusCaseId
+        // 打开 App 且未指定具体案件时，优先与当前 Web 登录身份同步（若该角色已开通 App 端）
+        if (s.appOpen && !focusCaseId) {
+          const t = T(s)
+          const webAcc = t.accounts.find(a => a.id === s.webAccountId && a.status === "启用")
+          const webRole = webAcc ? accountRole(t, webAcc.id) : undefined
+          if (webAcc && (webRole?.appModules?.length ?? 0) > 0) {
+            s.appAccountId = webAcc.id
+          }
+        }
         // 若指定了目标案件且有对应经办人/单位处置人，自动帮演示切到可办理该单的 App 账号
         if (focusCaseId && s.appOpen) {
           const t = T(s)

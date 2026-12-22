@@ -319,6 +319,12 @@ html:root[data-skin="tech"] .cy-sync-tag {
   width: 100% !important;
 }
 
+select.cy-rq-trigger {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+
 .cy-rq-trigger {
   height: 36px;
   box-sizing: border-box;
