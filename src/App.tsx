@@ -299,7 +299,7 @@ function KpiCell({
         >
           {label}
         </span>
-        {ruleId && <RuleChip id={ruleId} />}
+        {/* 治理大屏不展示“?”计算口径 */}
         {delta && (
           <span
             style={{
@@ -3065,7 +3065,7 @@ function GovernanceDashboard({
           presentationMode={presentationMode}
           setPresentationMode={setPresentationMode}
           ruleChipNode={
-            <RuleChip id="page" label="本页口径" />
+            {/* 治理大屏移除“本页口径” */}
           }
           kpiSlot={
             <div
@@ -3088,7 +3088,7 @@ function GovernanceDashboard({
                   predict={dayIndex >= PREDICT_INDEX}
                   activeDistrict={activeDistrict}
                 />
-                {dayIndex < PREDICT_INDEX && <RuleChip id="kpi" />}
+                {/* 治理大屏移除 KPI 口径 ? */}
               </div>
             </div>
           }
@@ -3168,7 +3168,7 @@ function GovernanceDashboard({
                   >
                     生命周期脉冲
                   </span>
-                  <RuleChip id="pulse" />
+                  {/* 治理大屏移除脉动口径 ? */}
                 </div>
               </div>
               <div
@@ -3316,7 +3316,7 @@ function GovernanceDashboard({
                   >
                     {tier === "grid" ? "高发网格 TOP 5" : "高频告警相机 TOP 5"}
                   </span>
-                  <RuleChip id="top5" />
+                  {/* 治理大屏移除 TOP5 口径 ? */}
                 </div>
               </div>
               {filteredTopGrids.length > 0 ? (
@@ -3474,7 +3474,7 @@ function GovernanceDashboard({
                   setActiveDistrict(street)
                   setActiveGridId(gridId)
                 }}
-                headerExtra={<RuleChip id="strip" />}
+                headerExtra={null}
               />
             </div>
           </div>
@@ -3535,7 +3535,7 @@ function GovernanceDashboard({
                 </span>
                 {/* 地图块算法口径（见 DASH_RULES.heat）：与主标题同行内联，避免孤立折行或被筛选条遮挡 */}
                 <span style={{ display: "inline-flex", alignItems: "center", pointerEvents: "auto", flexShrink: 0 }}>
-                  <RuleChip id="heat" />
+                  {/* 治理大屏移除热力口径 ? */}
                 </span>
               </div>
               <div
@@ -3942,7 +3942,7 @@ function GovernanceDashboard({
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontSize: 11, color: T.text, fontWeight: 700 }}>热力回放与预测</span>
-                    <RuleChip id="replay" />
+                    {/* 治理大屏移除回放口径 ? */}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <button

@@ -40,18 +40,21 @@ const CLASSIC_RAMP = [
   "rgba(240, 80, 70, 0.82)",
 ] as unknown as Parameters<Map["setPaintProperty"]>[2]
 
-// 底图瓦片：Esri 街道/深灰底图（免 API Key、稳定），常规 2D 地图
-// 清爽 = World_Street_Map 降饱和柔亮画布（确保东城/江宁/九华山均渲染清晰城区路网，不再出现江宁纯白底图）
-// 科技 = 深灰画布，各自叠加矢量层
+// 底图瓦片：CartoDB Positron（浅色极简高清） / CartoDB Dark Matter（科技深色高清），免 API Key、2x 视网膜清晰路网
 const ESRI_LIGHT_TILES = [
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
+  "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
+  "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
+  "https://d.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
 ]
 const ESRI_DARK_TILES = [
   "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+  "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+  "https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
 ]
 const ESRI_ATTRIBUTION =
-  "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, FAO, NOAA, USGS"
+  "&copy; OpenStreetMap &copy; CARTO"
 
 // 江宁城区矢量路网与水系兜底底图（秦淮河、百家湖、双龙大道、天元路、金箔路、胜太路、麒麟智汇路等）
 // 与在线瓦片叠加融合，即使外部瓦片加载慢或离线，江宁依然呈现清晰城区路网与水系
@@ -473,12 +476,12 @@ export default function DongchengHeatmapMap({
           minzoom: 0,
           maxzoom: 22,
           paint: {
-            // 科技皮肤压暗降饱和偏蓝，与藏蓝 UI 融合；清爽皮肤柔亮低饱和，路网清晰且不抢热力前景
-            "raster-brightness-min": techInit ? 0 : 0.14,
-            "raster-brightness-max": techInit ? 0.66 : 1,
-            "raster-saturation": techInit ? -0.32 : -0.58,
-            "raster-contrast": techInit ? 0 : -0.1,
-            "raster-opacity": techInit ? 1 : 0.92,
+            // 清爽皮肤：CartoDB Positron 保持高清通透路网；科技皮肤：CartoDB Dark Matter 增强路网对比度
+            "raster-brightness-min": techInit ? 0.04 : 0,
+            "raster-brightness-max": techInit ? 0.94 : 1,
+            "raster-saturation": techInit ? -0.05 : 0.08,
+            "raster-contrast": techInit ? 0.1 : 0.08,
+            "raster-opacity": 1,
           },
         })
 
@@ -549,8 +552,8 @@ export default function DongchengHeatmapMap({
           type: "fill",
           source: "streets",
           paint: {
-            "fill-color": techInit ? "#0E2347" : "#F3FAFF",
-            "fill-opacity": 0.82,
+            "fill-color": techInit ? "#102A54" : "#326DFF",
+            "fill-opacity": techInit ? 0.24 : 0.06,
           },
         })
 
@@ -559,8 +562,8 @@ export default function DongchengHeatmapMap({
           type: "line",
           source: "streets",
           paint: {
-            "line-color": techInit ? "#1D3A63" : "#DDEDF8",
-            "line-width": 1,
+            "line-color": techInit ? "#2B4F82" : "#94B4E8",
+            "line-width": 1.2,
           },
         })
 
@@ -784,8 +787,14 @@ export default function DongchengHeatmapMap({
       map.setPaintProperty("street-fills", "fill-color", [
         "case",
         ["==", ["get", "id"], activeDistrict ? (targetId ?? "") : ""],
-        tech ? "#16305C" : "#EAF6FF",
-        tech ? "#0E2347" : "#F3FAFF",
+        tech ? "#1E40AF" : "#2563EB",
+        tech ? "#102A54" : "#326DFF",
+      ])
+      map.setPaintProperty("street-fills", "fill-opacity", [
+        "case",
+        ["==", ["get", "id"], activeDistrict ? (targetId ?? "") : ""],
+        tech ? 0.34 : 0.15,
+        tech ? 0.24 : 0.06,
       ])
 
       map.setPaintProperty("street-hover", "fill-opacity", [
@@ -801,7 +810,7 @@ export default function DongchengHeatmapMap({
         "case",
         ["==", ["get", "id"], targetId ?? ""],
         "#326DFF",
-        tech ? "#1D3A63" : "#DDEDF8",
+        tech ? "#2B4F82" : "#94B4E8",
       ])
 
       map.setPaintProperty("street-lines", "line-width", [
@@ -844,11 +853,11 @@ export default function DongchengHeatmapMap({
             type: "raster",
             source: "carto",
             paint: {
-              "raster-brightness-min": tech ? 0 : 0.14,
-              "raster-brightness-max": tech ? 0.66 : 1,
-              "raster-saturation": tech ? -0.32 : -0.58,
-              "raster-contrast": tech ? 0 : -0.1,
-              "raster-opacity": tech ? 1 : 0.92,
+              "raster-brightness-min": tech ? 0.04 : 0,
+              "raster-brightness-max": tech ? 0.94 : 1,
+              "raster-saturation": tech ? -0.05 : 0.08,
+              "raster-contrast": tech ? 0.1 : 0.08,
+              "raster-opacity": 1,
             },
           },
           map.getLayer("jn-water-fill") ? "jn-water-fill" : "street-fills",
