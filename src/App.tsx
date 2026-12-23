@@ -3064,9 +3064,7 @@ function GovernanceDashboard({
           overrideConclusion={nonGridConclusion}
           presentationMode={presentationMode}
           setPresentationMode={setPresentationMode}
-          ruleChipNode={
-            {/* 治理大屏移除“本页口径” */}
-          }
+          ruleChipNode={null}
           kpiSlot={
             <div
               style={{
