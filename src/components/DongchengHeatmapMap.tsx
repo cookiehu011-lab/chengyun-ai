@@ -40,21 +40,21 @@ const CLASSIC_RAMP = [
   "rgba(240, 80, 70, 0.82)",
 ] as unknown as Parameters<Map["setPaintProperty"]>[2]
 
-// 底图瓦片：CartoDB Positron（浅色极简高清） / CartoDB Dark Matter（科技深色高清），免 API Key、2x 视网膜清晰路网
+// 底图瓦片：Esri Canvas 极简浅灰 / 极简深灰底图 + 标注参考层（免 API Key、零水印、WGS-84 原生精准对齐）
 const ESRI_LIGHT_TILES = [
-  "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
-  "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
-  "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
-  "https://d.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png",
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+]
+const ESRI_LIGHT_REF_TILES = [
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
 ]
 const ESRI_DARK_TILES = [
-  "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-  "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-  "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-  "https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+]
+const ESRI_DARK_REF_TILES = [
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
 ]
 const ESRI_ATTRIBUTION =
-  "&copy; OpenStreetMap &copy; CARTO"
+  "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ"
 
 // 江宁城区矢量路网与水系兜底底图（秦淮河、百家湖、双龙大道、天元路、金箔路、胜太路、麒麟智汇路等）
 // 与在线瓦片叠加融合，即使外部瓦片加载慢或离线，江宁依然呈现清晰城区路网与水系
@@ -476,12 +476,28 @@ export default function DongchengHeatmapMap({
           minzoom: 0,
           maxzoom: 22,
           paint: {
-            // 清爽皮肤：CartoDB Positron 保持高清通透路网；科技皮肤：CartoDB Dark Matter 增强路网对比度
-            "raster-brightness-min": techInit ? 0.04 : 0,
-            "raster-brightness-max": techInit ? 0.94 : 1,
-            "raster-saturation": techInit ? -0.05 : 0.08,
-            "raster-contrast": techInit ? 0.1 : 0.08,
+            // 清爽皮肤：Esri 极简浅灰底图微压亮度（0.93）呈轻盈浅灰，与白色卡片自然分层；科技皮肤：极简深灰增强路网层次
+            "raster-brightness-min": techInit ? 0.02 : 0,
+            "raster-brightness-max": techInit ? 0.96 : 0.93,
+            "raster-saturation": techInit ? 0.05 : 0.08,
+            "raster-contrast": techInit ? 0.14 : 0.13,
             "raster-opacity": 1,
+          },
+        })
+        map.addSource("carto-ref", {
+          type: "raster",
+          tiles: techInit ? ESRI_DARK_REF_TILES : ESRI_LIGHT_REF_TILES,
+          tileSize: 256,
+          maxzoom: 16,
+        })
+        map.addLayer({
+          id: "carto-ref-layer",
+          type: "raster",
+          source: "carto-ref",
+          minzoom: 0,
+          maxzoom: 22,
+          paint: {
+            "raster-opacity": techInit ? 0.78 : 0.85,
           },
         })
 
@@ -552,8 +568,8 @@ export default function DongchengHeatmapMap({
           type: "fill",
           source: "streets",
           paint: {
-            "fill-color": techInit ? "#102A54" : "#326DFF",
-            "fill-opacity": techInit ? 0.24 : 0.06,
+            "fill-color": techInit ? "#102A54" : "#2563EB",
+            "fill-opacity": techInit ? 0.24 : 0.07,
           },
         })
 
@@ -562,8 +578,8 @@ export default function DongchengHeatmapMap({
           type: "line",
           source: "streets",
           paint: {
-            "line-color": techInit ? "#2B4F82" : "#94B4E8",
-            "line-width": 1.2,
+            "line-color": techInit ? "#2B4F82" : "#7EA6E8",
+            "line-width": 1.25,
           },
         })
 
@@ -793,8 +809,8 @@ export default function DongchengHeatmapMap({
       map.setPaintProperty("street-fills", "fill-opacity", [
         "case",
         ["==", ["get", "id"], activeDistrict ? (targetId ?? "") : ""],
-        tech ? 0.34 : 0.15,
-        tech ? 0.24 : 0.06,
+        tech ? 0.34 : 0.16,
+        tech ? 0.24 : 0.07,
       ])
 
       map.setPaintProperty("street-hover", "fill-opacity", [
@@ -810,7 +826,7 @@ export default function DongchengHeatmapMap({
         "case",
         ["==", ["get", "id"], targetId ?? ""],
         "#326DFF",
-        tech ? "#2B4F82" : "#94B4E8",
+        tech ? "#2B4F82" : "#7EA6E8",
       ])
 
       map.setPaintProperty("street-lines", "line-width", [
@@ -838,8 +854,11 @@ export default function DongchengHeatmapMap({
     const applySkin = () => {
       try {
         // maplibre v6 的 setTiles 对 raster 源不触发重绘，直接重建底图源最可靠
+        if (map.getLayer("carto-ref-layer")) map.removeLayer("carto-ref-layer")
+        if (map.getSource("carto-ref")) map.removeSource("carto-ref")
         if (map.getLayer("carto-layer")) map.removeLayer("carto-layer")
         if (map.getSource("carto")) map.removeSource("carto")
+        const beforeLayer = map.getLayer("jn-water-fill") ? "jn-water-fill" : "street-fills"
         map.addSource("carto", {
           type: "raster",
           tiles: tech ? ESRI_DARK_TILES : ESRI_LIGHT_TILES,
@@ -853,14 +872,31 @@ export default function DongchengHeatmapMap({
             type: "raster",
             source: "carto",
             paint: {
-              "raster-brightness-min": tech ? 0.04 : 0,
-              "raster-brightness-max": tech ? 0.94 : 1,
-              "raster-saturation": tech ? -0.05 : 0.08,
-              "raster-contrast": tech ? 0.1 : 0.08,
+              "raster-brightness-min": tech ? 0.02 : 0,
+              "raster-brightness-max": tech ? 0.96 : 0.93,
+              "raster-saturation": tech ? 0.05 : 0.08,
+              "raster-contrast": tech ? 0.14 : 0.13,
               "raster-opacity": 1,
             },
           },
-          map.getLayer("jn-water-fill") ? "jn-water-fill" : "street-fills",
+          beforeLayer,
+        )
+        map.addSource("carto-ref", {
+          type: "raster",
+          tiles: tech ? ESRI_DARK_REF_TILES : ESRI_LIGHT_REF_TILES,
+          tileSize: 256,
+          maxzoom: 16,
+        })
+        map.addLayer(
+          {
+            id: "carto-ref-layer",
+            type: "raster",
+            source: "carto-ref",
+            paint: {
+              "raster-opacity": tech ? 0.78 : 0.85,
+            },
+          },
+          beforeLayer,
         )
 
         // 江宁兜底矢量路网与水系同步皮肤配色
